@@ -55,6 +55,9 @@ export class CloseUp {
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 100; this.mesh.visible = false;
   }
 
+  get showing() { return this.left > 0; }
+  get at() { return this.subject!(); }
+
   /** Films a subject from where the pigeon is heading, because that is where people look and shout. */
   film(subject: () => Subject, seconds: number, heading: number, trace: Trace, reach = 5, ride = false) {
     if (!this.enabled) return;

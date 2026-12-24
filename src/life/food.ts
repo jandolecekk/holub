@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import type { Flight } from '../pigeon/flight.ts';
 import type { Footing } from './footing.ts';
 import type { TableSpot, WalkNet } from './layout.ts';
+import type { Models } from './models.ts';
 import { pick } from './random.ts';
 import { box, join, piece, standing, tube } from './shapes.ts';
 
-export const FOODS = ['rohlík', 'hranolky', 'trdelník'] as const;
+export const FOODS = ['rohlík', 'hranolky', 'trdelník', 'croissant'] as const;
 export type FoodName = (typeof FOODS)[number];
 export interface Bite { food: FoodName; x: number; y: number; z: number; gone: number }
 
@@ -25,11 +26,11 @@ export class Food {
   private readonly spots: { x: number; z: number }[]; private readonly footing: Footing;
   private clock = 0;
 
-  constructor(net: WalkNet, tables: TableSpot[], footing: Footing) {
+  constructor(net: WalkNet, tables: TableSpot[], footing: Footing, models: Models) {
     this.footing = footing;
     this.spots = [...net.starts.filter((s) => net.walks[s.walk].kind !== 'path'), ...tables.map((t) => ({ x: t.x - Math.sin(t.yaw) * 2.6, z: t.z + Math.cos(t.yaw) * 2.6 })).filter((p) => footing.open(p.x, p.z, 0.4))];
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
-    this.meshes = FOODS.map((food) => new THREE.InstancedMesh(foodGeometry(food), material, COUNT));
+    this.meshes = FOODS.map((food) => food === 'croissant' ? new THREE.InstancedMesh(models.geometry.croissant.clone().scale(2, 2, 2), models.material, COUNT) : new THREE.InstancedMesh(foodGeometry(food), material, COUNT));
     this.rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.8, 0.86, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd873, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), COUNT);
     for (const mesh of [...this.meshes, this.rings]) { mesh.frustumCulled = false; this.group.add(mesh); }
     for (const mesh of this.meshes) mesh.castShadow = true;
@@ -48,7 +49,7 @@ export class Food {
   update(dt: number, f: Flight, eaten: (bite: Bite) => void) {
     this.clock += dt;
     if (this.spots.length && this.bites.length < COUNT) { const bite: Bite = { food: 'rohlík', x: 0, y: 0, z: 0, gone: 1 }; this.place(bite, f); if (!bite.gone) this.bites.push(bite); }
-    const counts = [0, 0, 0];
+    const counts = FOODS.map(() => 0);
     let rings = 0;
     for (const bite of this.bites) {
       if (bite.gone > 0) { bite.gone += dt; if (bite.gone > 6) this.place(bite, f); continue; }
@@ -64,7 +65,7 @@ export class Food {
 }
 
 /** About twice real size, so it can be found from the air. */
-function foodGeometry(food: FoodName): THREE.BufferGeometry {
+function foodGeometry(food: Exclude<FoodName, 'croissant'>): THREE.BufferGeometry {
   if (food === 'rohlík') return join([-2, -1, 0, 1, 2].map((k) => piece(new THREE.SphereGeometry(0.13 - Math.abs(k) * 0.025, 8, 6).scale(1.25, 0.85, 1).translate(k * 0.13, 0.05, k * k * 0.035), k % 2 ? 0xc98a3c : 0xdba552)));
   if (food === 'hranolky') return join([piece(tube(0.2, 0.13, 0.3, 0, 0.1, 0, 4), 0xc8202a), ...Array.from({ length: 11 }, (_, i) => piece(box(0.05, 0.36, 0.05), 0xf5c542, (g) => g.rotateZ(((i % 4) - 1.5) * 0.13).translate(((i % 4) - 1.5) * 0.075, 0.3 + (i % 3) * 0.04, (Math.floor(i / 4) - 1) * 0.08)))]);
   return join([piece(new THREE.CylinderGeometry(0.17, 0.17, 0.5, 12, 1, true).rotateZ(Math.PI / 2).translate(0, 0.08, 0), 0xb06a2c), piece(tube(0.13, 0.13, 0.51, 0, 0, 0, 10).rotateZ(Math.PI / 2).translate(0, 0.08, 0), 0xfaf3e2),

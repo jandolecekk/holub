@@ -10,8 +10,9 @@ import { Food } from './food.ts';
 import { Footing } from './footing.ts';
 import { isQuiet, planLayout, planWalks, type TableSpot } from './layout.ts';
 import { say, type Voice } from './lines.ts';
+import { loadModels, type Models } from './models.ts';
 import { createPerson, People, setMood, type Person } from './people.ts';
-import { GEAR } from './person-model.ts';
+import { loadCast, type Cast } from './person-model.ts';
 import { loadRoutes, type Routes } from './routes.ts';
 
 import { patchOn, Skin } from './skin.ts';
@@ -53,7 +54,8 @@ export function createLife(context: GameContext): GameSystem {
   addEventListener('pointerdown', (event) => { if (event.button === 0 && event.pointerType === 'mouse' && event.target instanceof HTMLCanvasElement) requestDrop(); });
 
   let life: Life | null = null;
-  loadRoutes(`${import.meta.env.BASE_URL}data/`).then((routes) => { life = new Life(context, routes); }).catch((error) => console.error('The city stays empty', error));
+  const data = `${import.meta.env.BASE_URL}data/`;
+  Promise.all([loadRoutes(data), loadCast(data), loadModels(data)]).then(([routes, cast, models]) => { life = new Life(context, routes, cast, models); }).catch((error) => console.error('The city stays empty', error));
   return { update: (dt) => life?.update(dt) };
 }
 
@@ -68,7 +70,7 @@ class Life {
   private readonly blobs: THREE.InstancedMesh; private readonly marker: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private sincePause = PAUSE;
 
-  constructor(context: GameContext, routes: Routes) {
+  constructor(context: GameContext, routes: Routes, cast: Cast, models: Models) {
     this.context = context; this.quiet = routes.quiet;
     this.skin = new Skin(context.scene, this.group);
     this.splats = new Splats(this.skin);
@@ -77,14 +79,14 @@ class Life {
     this.city = new CityTrace(heights, (x, z) => footing.water(x, z));
     const layout = planLayout(city.map, routes, footing), net = planWalks(routes, footing);
 
-    this.people = new People(net, footing);
-    this.cars = new Cars(layout.cars);
-    for (const car of layout.cars) if (car.owner) { const owner = this.people.add(createPerson('tourist', car.owner)); owner.gear = GEAR.sponge; }
+    this.people = new People(net, footing, cast);
+    this.cars = new Cars(layout.cars, models);
+    for (const car of layout.cars) if (car.owner) { this.people.add(createPerson('tourist', car.owner, { carries: 'sponge' })); }
     this.trams = new Trams(routes, footing);
     this.statues = new Statues(layout.statues, heights);
-    this.terraces = new Terraces(layout.tables, this.people, footing);
+    this.terraces = new Terraces(layout.tables, this.people, footing, models);
     this.wedding = new Wedding(layout.weddings, this.people, footing);
-    this.food = new Food(net, layout.tables, footing);
+    this.food = new Food(net, layout.tables, footing, models);
 
     this.blobs = new THREE.InstancedMesh(dropGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, envMapIntensity: 1.3 }), MAX_FALLING * (TRAIL.length + 1));
     this.blobs.frustumCulled = false; this.blobs.count = 0; this.blobs.castShadow = true;
@@ -96,7 +98,7 @@ class Life {
     const { group } = this;
     group.name = 'life';
     this.bubbles = new Bubbles(group);
-    group.add(this.people.group, this.cars.group, this.trams.group, this.terraces.mesh, this.wedding.group, this.food.group, this.splats.group, this.blobs, this.marker, this.closeUp.mesh, this.closeUp.probe);
+    group.add(this.people.group, this.cars.group, this.trams.group, this.terraces.group, this.wedding.group, this.food.group, this.splats.group, this.blobs, this.marker, this.closeUp.mesh, this.closeUp.probe);
     scene.add(group);
     // Done once ahead of time, because the first look at the whole city is slow.
     this.skin.patch({ t: 0, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, water: false }, new THREE.Vector3(0, -1, 0), 1);
@@ -105,6 +107,7 @@ class Life {
 
   update(dt: number) {
     const f = this.context.flight();
+    this.people.focus = this.closeUp.showing ? this.closeUp.at : null;
     this.people.update(dt, f);
     this.cars.update(dt, f.x, f.z);
     this.trams.update(dt);

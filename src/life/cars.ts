@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { hitBox, type Contact, type Segment } from './ballistics.ts';
 import { CAR, type CarSpot } from './layout.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Models } from './models.ts';
 import { curve, loft } from './loft.ts';
 import { box, join, mark, NearInstances, piece, standing, tube } from './shapes.ts';
 
@@ -97,15 +98,15 @@ export class Cars {
   readonly cars: Car[];
   readonly geometry = carGeometry();
   private readonly sets: { near: NearInstances<Car>; flash: THREE.InstancedBufferAttribute }[] = [];
-  private readonly buckets: NearInstances<Car>;
+  private readonly buckets: NearInstances<Car>; private readonly covered: NearInstances<Car>;
   private readonly sparkles: THREE.Points; private readonly time = { value: 0 };
   private flashing = false;
 
-  constructor(spots: CarSpot[]) {
+  constructor(spots: CarSpot[], models: Models) {
     this.cars = spots.map((spot) => ({ ...spot, alarm: 0 }));
     const color = new THREE.Color(), { geometry } = this;
     for (const washed of [false, true]) {
-      const items = this.cars.filter((car) => car.washed === washed), own = geometry.clone();
+      const items = this.cars.filter((car) => car.washed === washed && !car.covered), own = geometry.clone();
       const flash = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, items.length)), 1);
       own.setAttribute('flash', flash);
       const near = new NearInstances(own, carMaterial(washed), items, 330, (car, i, mesh) => {
@@ -115,6 +116,8 @@ export class Cars {
       this.sets.push({ near, flash });
       this.group.add(near.mesh);
     }
+    this.covered = new NearInstances(models.geometry.coveredCar, models.material, this.cars.filter((car) => car.covered), 200, (car, i, mesh) => mesh.setMatrixAt(i, standing(car.x, car.y, car.z, car.yaw, car.pitch, car.roll)));
+    this.group.add(this.covered.mesh);
     const washed = this.cars.filter((car) => car.washed && car.owner);
     this.buckets = new NearInstances(bucketGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }), washed, 120,
       (car, i, mesh) => mesh.setMatrixAt(i, standing(car.x, car.y, car.z, car.yaw)));
@@ -136,6 +139,7 @@ export class Cars {
     }
     this.flashing = any;
     this.buckets.update(x, z);
+    this.covered.update(x, z);
   }
 
   matrix(car: Car) { return standing(car.x, car.y, car.z, car.yaw, car.pitch, car.roll).clone(); }
@@ -144,7 +148,7 @@ export class Cars {
 
   trace(s: Segment): { contact: Contact; car: Car } | null {
     let found: { contact: Contact; car: Car } | null = null;
-    for (const { near } of this.sets) for (const car of near.shown) {
+    for (const near of [...this.sets.map((set) => set.near), this.covered]) for (const car of near.shown) {
       if (Math.abs(car.x - s.x1) > 7 || Math.abs(car.z - s.z1) > 7) continue;
       // Two boxes: the body, and the cabin set back on top of it.
       const cabin = 0.45, cx = car.x - Math.sin(car.yaw) * cabin, cz = car.z + Math.cos(car.yaw) * cabin;

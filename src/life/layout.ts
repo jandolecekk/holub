@@ -5,7 +5,7 @@ import { between, pick, seeded, type Random } from './random.ts';
 import type { Routes } from './routes.ts';
 
 export interface Spot { x: number; y: number; z: number; yaw: number }
-export interface CarSpot extends Spot { pitch: number; roll: number; washed: boolean; owner: Spot | null; color: number }
+export interface CarSpot extends Spot { pitch: number; roll: number; washed: boolean; /** Under a tarpaulin. */ covered: boolean; owner: Spot | null; color: number }
 export interface StatueSpot extends Spot { name: string | null }
 export interface TableSpot extends Spot { site: number; color: number }
 export interface Layout {
@@ -14,8 +14,8 @@ export interface Layout {
   skippedStatues: number;
 }
 
-const CAR_PAINT = [0xd8d8d4, 0x1b1d22, 0x8b9097, 0x27405f, 0x8e1f22, 0x5c6a4c, 0xe9e5da, 0x44484f, 0xc08a2b];
-const PARASOLS = [0xe8dfc8, 0xb3282d, 0x2f6b4f, 0xe0a030, 0x34507a];
+const CAR_PAINT = [0xb9bab8, 0x15161a, 0x74787d, 0x1c2c42, 0x5e1417, 0x3f4a3a, 0xcfccc4, 0x34373c, 0x5a4a38, 0x8a8d90];
+const PARASOLS = [0xb8ac92, 0x6b2023, 0x26443a, 0xa39a86, 0x2a3547];
 export const CAR = { halfWidth: 0.92, halfLength: 2.15, height: 1.45 };
 export const QUIET_REACH = 14;
 
@@ -96,7 +96,7 @@ function placeCars(routes: Routes, footing: Footing, random: Random): CarSpot[] 
       const washed = random() < 0.12;
       cars.push({
         x, y: (front + back) / 2, z, yaw, pitch: Math.atan2(front - back, 2.8), roll: Math.atan2(right - left, 1.6),
-        washed, owner: null, color: washed ? pick([0xb01218, 0x0d3d8c, 0x101114, 0xe0a010], random) : pick(CAR_PAINT, random),
+        washed, covered: !washed && random() < 0.05, owner: null, color: washed ? pick([0xb01218, 0x0d3d8c, 0x101114, 0xe0a010], random) : pick(CAR_PAINT, random),
       });
       footing.take(x + fx * 1.2, z + fz * 1.2, 1); footing.take(x - fx * 1.2, z - fz * 1.2, 1);
     }
