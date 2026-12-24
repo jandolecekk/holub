@@ -17,12 +17,18 @@ npm run dev
 - `npm run build` type-checks and builds
 - `npm run data` rebuilds `public/data` from the open data services
 
+- `npm run data:photo` rebuilds the bundled part of the photographed city (run it after `npm run data`)
+
+## The city
+
+What you see is IPR Praha's textured 3D mesh of Prague, made from aerial photos in summer 2023. A rough version comes with the game; sharper pieces stream from the city's public service while you fly, about 100 MB per minute over new places. The daylight photos are relit for sunset in the shader: old shadows are evened out, then a low sun, sky light, real shadows and haze go on top. The river is drawn separately. Without the service the rough version stays.
+
 ## Status
 
-Works: the city with its surroundings, sunset, flight, landing. Next: targets, scoring, sound. Later: Brno as a second level. See [docs/plan.md](docs/plan.md).
+Works: the photographed city, sunset, flight, landing. Next: targets, scoring, sound. Later: Brno as a second level. See [docs/plan.md](docs/plan.md).
 
 ## Data
 
-- Buildings, bridges, terrain and aerial images: [© IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), CC BY 4.0, converted and simplified
-- Water, weirs, churches, trees, statues, lamps and the buildings around the centre: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
-- Everything else you see (facades, roof tiles, leaves, water, sky, lamps, pedestals) is made in code. No other assets.
+- Photographed 3D mesh `praha2023_merged_WM`, terrain, simple bridge and building shapes: [© IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), CC BY 4.0, converted, simplified and relit
+- Water, weirs, trees, statues and other points: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
+- Sky, water, haze and the fine grain up close are made in code. Shapes are unpacked with [Draco](https://github.com/google/draco) (Apache 2.0), which comes with three.js.
