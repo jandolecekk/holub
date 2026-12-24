@@ -1,11 +1,135 @@
-html, body { margin: 0; height: 100%; overflow: hidden; background: #2b2130; color: #fff4e2; font: 15px/1.4 system-ui, sans-serif; }
+/* The interface is made of Prague street plates: red enamel for the street, blue for the house number, white for notes. */
+:root {
+  --red: #ae1620; --blue: #143c80; --blue-lit: #1d51a8; --white: #f3f5f3; --ink: #20243a; --night: #2b2130; --dropping: #eceee4;
+  --plate: "Avenir Next Condensed", Bahnschrift, "Roboto Condensed", "Arial Narrow", "Liberation Sans Narrow", sans-serif;
+  --edge: max(16px, env(safe-area-inset-left));
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); color: var(--white); font: 500 17px/1.4 var(--plate); }
+[hidden] { display: none !important; }
 #view { display: block; width: 100vw; height: 100vh; }
-#loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 22px; background: #2b2130; }
-#loading[hidden] { display: none; }
-#speed, #help, footer { position: fixed; text-shadow: 0 1px 3px #0009; }
-#speed { right: 20px; bottom: 44px; font-size: 20px; font-variant-numeric: tabular-nums; }
-#help { left: 20px; bottom: 44px; }
-#help b { margin-left: 10px; }
-#help b:first-child { margin-left: 0; }
-footer { left: 20px; bottom: 14px; font-size: 12px; opacity: 0.8; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 24px; background: var(--night); }
+:focus-visible { outline: 3px solid #ffd34d; outline-offset: 3px; }
+
+/* Enamel: a white line runs just inside the edge, light catches the upper rim. */
+.plate, .score, .time {
+  background: var(--blue); color: var(--white); border: 0; border-radius: 5px;
+  box-shadow: inset 0 0 0 3px var(--blue), inset 0 0 0 5px var(--white), inset 0 9px 8px -5px #fff5, 0 2px 5px #0007;
+}
+.plate { font: 600 19px/1.1 var(--plate); padding: 14px 22px; min-height: 48px; cursor: pointer; }
+.plate:hover { background: var(--blue-lit); }
+.plate:active { transform: translateY(1px); }
+.big { font-size: 27px; padding: 17px 26px; }
+
+/* Title */
+#title { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 26px; padding: 24px clamp(16px, 6vw, 96px) 56px; pointer-events: none; }
+#title > * { width: min(460px, 100%); margin: 0; }
+.sign svg { display: block; width: 100%; filter: drop-shadow(0 5px 9px #0008); }
+.enamel { fill: var(--red); }
+.line { fill: none; stroke: var(--white); stroke-width: 4; }
+.screws { fill: #d9c9c0; stroke: #6d0d14; stroke-width: 1.5; }
+.letters { fill: none; stroke: var(--white); stroke-width: 18; }
+.sign text { fill: var(--white); font: 600 33px var(--plate); }
+.dropping { fill: var(--dropping); stroke: #8d907c; stroke-width: 2.5; stroke-linejoin: round; }
+.bird { fill: #4a5166; }
+.bird .legs { stroke: #c9604f; stroke-width: 3; }
+.bird .eye { fill: #f08a3c; }
+.menu { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; pointer-events: auto; }
+.menu p { width: 100%; margin: 0; padding: 12px 16px; background: var(--white); color: var(--ink); border-radius: 5px; font-size: 18px; box-shadow: 0 2px 5px #0007; }
+.menu #best { width: auto; padding: 10px 14px; font-weight: 700; }
+
+/* In flight */
+#hud { position: fixed; inset: 0; pointer-events: none; font-variant-numeric: tabular-nums; }
+#hud button { pointer-events: auto; }
+.score, .time, #pause, #ammo { position: absolute; top: max(14px, env(safe-area-inset-top)); }
+/* The upper left corner stays free: part 3 shows its close-up there. */
+.score { right: calc(var(--edge) + 64px); min-width: 116px; padding: 11px 18px; background: var(--red); text-align: center; font-size: 34px; font-weight: 700; line-height: 1;
+  box-shadow: inset 0 0 0 3px var(--red), inset 0 0 0 5px var(--white), inset 0 9px 8px -5px #fff5, 0 2px 5px #0007; }
+.time { left: 50%; translate: -50%; padding: 9px 18px 8px; text-align: center; line-height: 1; }
+.time time { display: block; font-size: 30px; font-weight: 700; }
+.time small { font-size: 14px; }
+.time.late { background: var(--red); box-shadow: inset 0 0 0 3px var(--red), inset 0 0 0 5px var(--white), 0 2px 5px #0007; }
+#pause { right: var(--edge); width: 52px; height: 52px; padding: 0; }
+#pause svg { width: 18px; fill: currentColor; vertical-align: middle; }
+#ammo { right: var(--edge); margin-top: 68px; display: flex; gap: 2px; padding: 5px 7px; background: #2b2130c9; border-radius: 5px; }
+#ammo svg { width: 13px; height: 18px; fill: none; stroke: var(--dropping); stroke-width: 1.5; opacity: 0.55; }
+#ammo svg.full { fill: var(--dropping); opacity: 1; }
+#ammo.empty { background: var(--red); }
+#combo { position: absolute; top: 92px; left: 50%; translate: -50%; width: 124px; color: var(--ink); text-align: center; }
+#combo svg { display: block; fill: var(--dropping); filter: drop-shadow(0 2px 3px #0008); }
+#combo b { position: absolute; inset: 21px 0 auto; font-size: 38px; line-height: 1; }
+#combo i { position: absolute; left: 34px; right: 34px; top: 60px; height: 5px; background: #20243a33; border-radius: 3px; overflow: hidden; }
+#combo s { display: block; height: 100%; background: var(--red); transform-origin: left; }
+#toast { position: absolute; top: 198px; left: 50%; translate: -50%; display: grid; gap: 5px; justify-items: center; width: min(92vw, 420px); }
+#toast div { padding: 6px 14px; background: var(--white); color: var(--ink); border-radius: 4px; font-size: 18px; line-height: 1.25; text-align: center; box-shadow: 0 2px 5px #0007; animation: toast 2.4s both; }
+#toast strong { font-size: 23px; }
+@keyframes toast { 0% { opacity: 0; scale: 0.8; } 6% { opacity: 1; scale: 1; } 85% { opacity: 1; } 100% { opacity: 0; } }
+#hint { position: absolute; left: 50%; bottom: 84px; translate: -50%; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 32px); padding: 11px 16px; background: var(--white); color: var(--ink); border-radius: 5px; font-size: 19px; line-height: 1.2; box-shadow: 0 2px 5px #0007; }
+#hint kbd { flex: none; padding: 6px 10px; background: var(--blue); color: var(--white); border-radius: 4px; font: 700 17px/1 var(--plate); }
+#hint.done { background: #1f6b4a; color: var(--white); }
+@media (pointer: coarse) { #hint kbd { display: none; } }
+html[data-input=touch] #hint kbd { display: none; }
+/* The touch controls belong to the flight only, not over the menus. */
+body:not([data-phase=flying]) #touch { display: none; }
+
+/* Dialogs */
+dialog { width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 26px; border: 0; border-radius: 6px; background: var(--white); color: var(--ink); box-shadow: 0 8px 30px #000a; }
+dialog[open] { display: grid; gap: 12px; }
+dialog::backdrop { background: #1d152680; }
+dialog h2 { margin: 0 0 6px; font: 700 30px/1.1 var(--plate); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 44px; font-size: 19px; }
+.row input { accent-color: var(--blue); }
+.row input[type="range"] { flex: 1; max-width: 200px; height: 30px; }
+.row input[type="checkbox"] { width: 26px; height: 26px; }
+fieldset { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 8px; padding: 0; border: 0; }
+legend { padding: 0 0 6px; font-size: 19px; }
+fieldset label { position: relative; }
+fieldset input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+fieldset span { display: grid; place-items: center; min-height: 44px; border: 2px solid var(--blue); border-radius: 4px; }
+fieldset input:checked + span { background: var(--blue); color: var(--white); }
+fieldset input:focus-visible + span { outline: 3px solid #c98a00; outline-offset: 2px; }
+dialog :focus-visible { outline-color: #c98a00; }
+
+/* Newspaper */
+#paper { position: fixed; inset: 0; z-index: 2; overflow: auto; display: flex; align-items: center; justify-content: safe center; gap: 32px; padding: 24px; background: #1d1526b8; outline: 0; }
+.sheet { flex: none; margin: auto 0; animation: spin-in 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.sheet canvas { display: block; box-shadow: 0 10px 40px #000b; }
+.actions { display: grid; gap: 12px; }
+@keyframes spin-in { from { transform: scale(0.05) rotate(-900deg); } to { transform: none; } }
+
+footer { position: fixed; left: var(--edge); bottom: max(10px, env(safe-area-inset-bottom)); padding: 3px 8px; background: #2b2130b3; border-radius: 4px; font-size: 13px; }
 footer a { color: inherit; }
+
+@media (max-width: 1000px) {
+  #paper { flex-direction: column; justify-content: flex-start; gap: 0; padding: 12px 12px 0; }
+  .sheet { margin: 0; }
+  .actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; padding: 12px 0; margin-top: auto; background: linear-gradient(#1d152600, #1d1526 30%); }
+  .actions .plate { font-size: 17px; padding: 12px 16px; }
+}
+@media (max-width: 600px) {
+  #title { justify-content: space-between; padding-top: 20px; }
+  .menu .big { flex: 1; }
+  .score { right: calc(var(--edge) + 54px); min-width: 84px; padding: 10px 12px; font-size: 26px; }
+  .time { left: var(--edge); translate: none; padding: 7px 14px; }
+  .time time { font-size: 24px; }
+  #pause { width: 46px; height: 46px; }
+  #ammo { margin-top: 58px; }
+  #ammo svg { width: 11px; height: 15px; }
+  #combo { top: 108px; }
+  #toast { top: 212px; }
+  html[data-input=touch] #hint { bottom: 290px; }
+}
+@media (max-height: 560px) {
+  #title { flex-direction: row; align-items: center; justify-content: flex-start; padding: 12px 16px 40px; }
+  #title > * { width: 46%; }
+  .menu .big { font-size: 22px; padding: 12px 20px; }
+  #combo { top: 66px; scale: 0.7; }
+  #toast { top: 152px; }
+  dialog { padding: 16px 20px; }
+  dialog[open] { gap: 7px; }
+  dialog .big { font-size: 21px; padding: 12px; }
+  dialog h2 { margin: 0; font-size: 24px; }
+  #hint { bottom: 40px; }
+}
+@media (prefers-reduced-motion: reduce) { .sheet { animation: none; } @keyframes toast { 0%, 85% { opacity: 1; } 100% { opacity: 0; } } }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadCity } from './city/load.ts';
 import { buildCityMeshes, cityTime } from './city/meshes.ts';
+import { game } from './game/index.ts';
 import { Keyboard } from './input.ts';
 import { ChaseCamera } from './pigeon/chase-camera.ts';
 import { startFlight, stepFlight } from './pigeon/flight.ts';
@@ -27,37 +28,35 @@ async function start() {
   let flight = spawn();
   const pigeon = new PigeonModel(), chase = new ChaseCamera();
   scene.add(pigeon.object);
-  const keyboard = new Keyboard(() => { flight = spawn(); chase.reset(); });
+  const keyboard = new Keyboard(() => game.restart());
 
   const systems = createSystems({ scene, city, flight: () => flight });
 
   const resize = () => {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.setPixelRatio(game.pixelRatio);
     renderer.setSize(innerWidth, innerHeight, false);
     chase.camera.aspect = innerWidth / innerHeight;
   };
   addEventListener('resize', resize);
   resize();
 
-  const speed = element('speed');
   let last = performance.now(), owed = 0;
   const frame = (now: number) => {
-    const dt = Math.min((now - last) / 1000, 0.1);
+    const dt = game.paused ? 0 : Math.min((now - last) / 1000, 0.1);
     last = now; owed += dt;
-    const controls = keyboard.read();
+    const controls = game.steer(keyboard.read());
     for (; owed >= STEP; owed -= STEP) stepFlight(flight, controls, city.heights, STEP);
     cityTime.value = now / 1000;
     pigeon.update(flight, now / 1000);
     for (const system of systems) system.update(dt);
     chase.update(flight, city.heights, dt);
     sunset.follow(pigeon.object.position, chase.camera.position);
-    speed.textContent = flight.perched ? 'sedí' : `${Math.round(flight.speed * 3.6)} km/h`;
     renderer.render(scene, chase.camera);
   };
   renderer.setAnimationLoop(frame);
 
   element('loading').hidden = true;
-  element('help').hidden = speed.hidden = false;
+  game.open({ renderer, camera: chase.camera, resize, respawn: () => { flight = spawn(); chase.reset(); } });
   if (import.meta.env.DEV) Object.assign(window, { holub: { city, renderer, scene, chase, flight: () => flight } });
 }
 

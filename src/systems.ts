@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { City } from './city/load.ts';
+import { game } from './game/index.ts';
 import type { Flight } from './pigeon/flight.ts';
 
 /** What every part of the game may use. */
@@ -9,6 +10,8 @@ export interface GameContext { scene: THREE.Scene; city: City; flight: () => Fli
 export interface GameSystem { update(dt: number): void }
 
 /** Register new parts here; main.ts stays as it is. */
-export function createSystems(_context: GameContext): GameSystem[] {
-  return [];
+export function createSystems(context: GameContext): GameSystem[] {
+  return [
+    game.attach(context),
+  ];
 }

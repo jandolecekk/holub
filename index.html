@@ -2,20 +2,93 @@
 <html lang="cs">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#2b2130" />
     <title>Holub nad Prahou</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
-  <body>
-    <canvas id="view"></canvas>
+  <body data-phase="loading">
+    <canvas id="view" aria-label="Večerní Praha z pohledu holuba"></canvas>
     <div id="loading" role="status">Holub se protahuje…</div>
-    <div id="speed" hidden></div>
-    <div id="help" hidden>
-      <b>W S</b> nahoru, dolů <b>A D</b> zatáčení <b>Mezerník</b> mávání <b>Shift</b> střemhlav <b>R</b> znovu
-    </div>
+
+    <main id="title" hidden>
+      <h1 class="sign">
+        <span class="unseen">Holub nad Prahou</span>
+        <svg viewBox="0 0 460 262" aria-hidden="true">
+          <rect class="enamel" x="2" y="56" width="456" height="190" rx="7" />
+          <rect class="line" x="13" y="67" width="434" height="168" rx="3" />
+          <g class="screws"><circle cx="24" cy="78" r="3.5" /><circle cx="436" cy="78" r="3.5" /><circle cx="24" cy="224" r="3.5" /><circle cx="436" cy="224" r="3.5" /></g>
+          <g class="letters">
+            <path d="M52 88v90M106 88v90M52 133h54" />
+            <path d="M165 97a26 36 0 0 1 0 72a26 36 0 0 1 0-72z" />
+            <path d="M224 88v81h45" />
+            <path d="M290 88v53a26 28 0 0 0 52 0v-53" />
+            <path d="M372 97h22a17 17 0 0 1 0 34h-22M372 131h27a19 19 0 0 1 0 38h-27M372 88v90" />
+          </g>
+          <text x="230" y="219" text-anchor="middle">nad Prahou</text>
+          <path class="dropping" d="M338 54c14-5 58-6 76 1 9 4 6 13 0 15-4 2-4 12-4 25 0 9-9 9-9 0 0-10 0-17-5-18-6-1-5 12-5 34 0 26 1 47-6 47s-7-19-6-44c1-20 0-35-6-36-5-1-4 8-5 15-1 8-9 8-9 0 0-9 0-17-6-20-9-3-19-15-15-19z" />
+          <g class="bird">
+            <path d="M330 26c10-8 28-10 44-7 6-12 14-18 23-17 8 1 13 6 14 12l10 5-10 3c-1 12-7 22-19 28-8 4-18 5-28 4l-44 6c-5 0-6-4-1-6l18-9c-9-5-13-13-7-19z" />
+            <path class="legs" d="M372 52v6M382 51v7" />
+            <circle class="eye" cx="400" cy="11" r="2.4" />
+          </g>
+        </svg>
+      </h1>
+      <div class="menu">
+        <p>Do deváté zbývají tři minuty. Město je plné turistů, soch a čerstvě umytých aut. Ty jsi holub.</p>
+        <button class="plate big" id="start">Vzlétnout</button>
+        <button class="plate" data-open="settings">Nastavení</button>
+        <p id="best" hidden></p>
+      </div>
+    </main>
+
+    <section id="hud" aria-label="Stav hry" hidden>
+      <div class="score"><output id="score">0</output><span class="unseen">bodů</span></div>
+      <div class="time"><time id="time">3:00</time><small>do deváté</small></div>
+      <button class="plate" id="pause" aria-label="Pauza" title="Pauza (Esc)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2h4v16H4zM12 2h4v16h-4z" /></svg></button>
+      <div id="ammo" role="img"></div>
+      <div id="combo" hidden>
+        <svg viewBox="0 0 120 96" aria-hidden="true"><path d="M58 6c17-4 28 6 30 14 12-3 24 6 21 19 11 5 10 21-3 23-3 0-4 4-4 10 0 9-9 9-9 0 0-6-2-8-6-6-6 7-14 9-19 8-2 4-1 7-1 11 0 9-10 9-10 0 0-6-1-10-5-13-9 2-17-1-21-8-5-1-6 2-6 6 0 8-9 8-9 0 0-5-1-9-4-11C2 54 4 40 14 37 12 24 22 15 33 18 37 10 47 6 58 6z" /></svg>
+        <b></b><i><s></s></i>
+      </div>
+      <div id="toast" role="status"></div>
+      <div id="hint" role="status" hidden></div>
+    </section>
+
+    <section id="paper" tabindex="-1" aria-label="Titulní strana novin" hidden>
+      <div class="sheet"><canvas aria-hidden="true"></canvas><article class="unseen"></article></div>
+      <div class="actions">
+        <button class="plate big" id="again">Letět znovu</button>
+        <button class="plate" id="save">Uložit jako obrázek</button>
+        <button class="plate" id="home">Zpět na úvod</button>
+      </div>
+    </section>
+
+    <dialog id="paused" aria-labelledby="paused-name">
+      <h2 id="paused-name">Holub si sedl</h2>
+      <button class="plate big" data-do="resume">Pokračovat</button>
+      <button class="plate" data-do="restart">Začít znovu</button>
+      <button class="plate" data-open="settings">Nastavení</button>
+      <button class="plate" data-do="home">Zpět na úvod</button>
+    </dialog>
+
+    <dialog id="settings" aria-labelledby="settings-name">
+      <h2 id="settings-name">Nastavení</h2>
+      <label class="row">Hlasitost <input id="volume" type="range" min="0" max="100" step="5" /></label>
+      <label class="row">Ticho <input id="muted" type="checkbox" /></label>
+      <fieldset>
+        <legend>Kvalita obrazu</legend>
+        <label><input type="radio" name="quality" value="low" /><span>Úsporná</span></label>
+        <label><input type="radio" name="quality" value="medium" /><span>Střední</span></label>
+        <label><input type="radio" name="quality" value="high" /><span>Plná</span></label>
+      </fieldset>
+      <button class="plate" id="relearn">Zopakovat výuku letu</button>
+      <button class="plate big" data-close>Hotovo</button>
+    </dialog>
+
     <footer>
-      Data: <a href="https://geoportalpraha.cz/data-a-sluzby/otevrena-data">© IPR Praha</a> (CC BY, upraveno),
-      <a href="https://www.openstreetmap.org/copyright">© přispěvatelé OpenStreetMap</a>
+      Data: <a href="https://geoportalpraha.cz/data-a-sluzby/otevrena-data" target="_blank" rel="noopener">© IPR Praha</a> (CC BY, upraveno),
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© přispěvatelé OpenStreetMap</a>
     </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
