@@ -4,6 +4,15 @@ import { COMBO_SECONDS, MAX_AMMO, type Round, type ScoredHit } from '../game/rou
 import { el, make } from './dom.ts';
 
 const NAMES: Record<TargetKind, string> = { tourist: 'Turista', statue: 'Socha', car: 'Umyté auto', tram: 'Tramvaj', terrace: 'Zahrádka', wedding: 'Svatba' };
+/** Sound notes, as in subtitles for the hard of hearing. */
+const NOTES: Record<TargetKind, string[]> = {
+  tourist: ['překvapený výkřik', 'nadávky ve čtyřech jazycích', 'šustění papírových kapesníků'],
+  statue: ['kamenné ticho', 'mlčení staletí'],
+  car: ['alarm a tlumený vzlyk', 'alarm, pak dlouhý povzdech'],
+  tram: ['rozhořčené zvonění'],
+  terrace: ['cinknutí, pak dlouhá pauza', 'někdo volá vrchního'],
+  wedding: ['svatební pochod se zadrhl'],
+};
 const DROPLET = '<svg viewBox="0 0 13 18" aria-hidden="true"><path d="M6.5 1.5c3 5 5 7.5 5 10.5a5 5 0 0 1-10 0c0-3 2-5.5 5-10.5z"/></svg>';
 
 /** Shows the round. Touches the page only when a shown value changes. */
@@ -13,7 +22,7 @@ export class Hud {
   private readonly combo = el('#combo'); private readonly times = el('#combo b'); private readonly bar = el('#combo s');
   private readonly toast = el('#toast');
   private shown = { score: -1, seconds: -1, ammo: -1, combo: -1 };
-  private draining: Animation | null = null;
+  private draining: Animation | null = null; private told = 0;
 
   constructor() { this.ammo.innerHTML = DROPLET.repeat(MAX_AMMO); }
 
@@ -48,9 +57,11 @@ export class Hud {
 
   hit(hit: ScoredHit) {
     const card = document.createElement('div');
-    card.append(make('strong', `+${number(hit.points)}`), ` ${capital(hit.name ?? NAMES[hit.kind])}`);
-    if (hit.bonuses.includes('longDrop')) card.append(document.createElement('br'), `Z výšky ${Math.round(hit.fall)} m`);
-    if (hit.bonuses.includes('sameDive')) card.append(document.createElement('br'), 'Další zásah z jednoho náletu');
+    card.append(`${capital(hit.name ?? NAMES[hit.kind])} `, make('strong', `+${number(hit.points)}`));
+    if (hit.bonuses.includes('longDrop')) card.append(document.createElement('br'), `z výšky ${Math.round(hit.fall)} m`);
+    if (hit.bonuses.includes('sameDive')) card.append(document.createElement('br'), 'další zásah z jednoho náletu');
+    const notes = NOTES[hit.kind];
+    card.append(make('em', `[${notes[this.told++ % notes.length]}]`));
     this.say(card);
     this.draining?.cancel();
     this.draining = this.bar.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: COMBO_SECONDS * 1000, fill: 'forwards' });
