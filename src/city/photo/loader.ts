@@ -8,6 +8,7 @@ export class TileLoader {
   bytes = 0; requests = 0;
   private readonly draco = new DRACOLoader().setWorkerLimit(4);
   private readonly source: MeshSource;
+  private readonly files = new Map<number, Promise<{ shape: ArrayBuffer; photo: ArrayBuffer }>>();
   private readonly waiting = new Map<number, (shape: Shape) => void>(); private nextId = 0;
   private readonly workers = [0, 1].map(() => {
     const worker = new Worker(new URL('./shape-worker.ts', import.meta.url), { type: 'module' });
@@ -18,7 +19,7 @@ export class TileLoader {
   constructor(source: MeshSource) { this.source = source; this.draco.preload(); }
 
   async geometry(tile: Tile, signal: AbortSignal): Promise<THREE.BufferGeometry> {
-    const data = await this.get(tile.local ? `${this.source.bundleUrl}/${tile.geometry}.drc` : `${this.source.url}/nodes/${tile.geometry}/geometries/1`, signal);
+    const data = tile.local ? (await this.bundled(tile, signal)).shape : await this.get(`${this.source.url}/nodes/${tile.geometry}/geometries/1`, signal);
     const raw = await new Promise<THREE.BufferGeometry>((resolve, reject) => {
       this.draco.parse(data, resolve, reject);
     });
@@ -32,13 +33,29 @@ export class TileLoader {
   }
 
   async texture(tile: Tile, signal: AbortSignal): Promise<THREE.Texture> {
-    const data = await this.get(tile.local ? `${this.source.bundleUrl}/${tile.texture}.jpg` : `${this.source.url}/nodes/${tile.texture}/textures/0`, signal);
+    const data = tile.local ? (await this.bundled(tile, signal)).photo : await this.get(`${this.source.url}/nodes/${tile.texture}/textures/0`, signal);
     const texture = new THREE.Texture(await createImageBitmap(new Blob([data], { type: 'image/jpeg' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) as never);
     texture.colorSpace = THREE.SRGBColorSpace; texture.flipY = false;
     // The photo is cut into small pieces with black between them; mipmaps would drag that black in.
     texture.generateMipmaps = false; texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     return texture;
+  }
+
+  /** Bundled tiles keep shape and photo in one file: length of the shape, shape, photo. */
+  private bundled(tile: Tile, signal: AbortSignal): Promise<{ shape: ArrayBuffer; photo: ArrayBuffer }> {
+    let file = this.files.get(tile.index);
+    if (!file) {
+      file = this.get(`${this.source.bundleUrl}/${tile.index}.tile`, signal).then((data) => {
+        const length = new DataView(data).getUint32(0, true);
+        return { shape: data.slice(4, 4 + length), photo: data.slice(4 + length) };
+      });
+      this.files.set(tile.index, file);
+      // Shape and photo are asked for together; afterwards the file is not needed.
+      const drop = () => { setTimeout(() => this.files.delete(tile.index), 50); };
+      file.then(drop, () => this.files.delete(tile.index));
+    }
+    return file;
   }
 
   private prepare(raw: THREE.BufferGeometry): Promise<Shape> {

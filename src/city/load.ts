@@ -3,10 +3,12 @@ import { HeightField } from './height-field.ts';
 import { photoMaterial } from './photo/photo-material.ts';
 import { PhotoMesh } from './photo/photo-mesh.ts';
 import { terrainPicture, waterMask } from './water.ts';
-import type { MeshSource } from './photo/tree.ts';
+import type { Bundle, MeshSource } from './photo/tree.ts';
 
 /** Height above sea level that becomes y = 0, about the level of the Vltava. */
 const DATUM = 184;
+/** Where the pigeon starts, see main.ts: this place is sharp first. */
+const START = [230, 62, 40] as const;
 
 export type Point = [x: number, z: number];
 
@@ -53,7 +55,7 @@ export async function loadCity(base: string): Promise<City> {
   const [buildings, bridges, terrain, map, tops, bundle] = await Promise.all([
     load(info.meshes.buildings.file), load(info.meshes.bridges.file), load(info.terrain.file),
     request(info.map).then((r) => r.json() as Promise<CityMap>),
-    request('photo/heights.bin.gz').then(unzip), request('photo/tree.json').then((r) => r.json()),
+    request('photo/heights.bin.gz').then(unzip), request('photo/tree.json.gz').then(unzip).then((data) => JSON.parse(new TextDecoder().decode(data)) as Bundle),
   ]);
 
   const { width, depth } = info;
@@ -68,8 +70,8 @@ export async function loadCity(base: string): Promise<City> {
   const photo = new PhotoMesh(source, photoMaterial({
     size, farSize, terrain: terrainPicture(heights), openWater: waterMasks.open, water: waterMasks.near, arches: heights.arches(),
     farWater: waterMask(water, [], farSize.x, farSize.y, 2048),
-  }));
-  await photo.warmUp();
+  }, bundle.grid));
+  await photo.warmUp(width, depth, new THREE.Vector3(...START));
   return { photo, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, waterMasks };
 }
 

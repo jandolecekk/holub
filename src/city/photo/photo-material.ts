@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { TileMaterial } from './photo-mesh.ts';
+import type { Grid, Tile } from './tree.ts';
 import { noiseTexture } from '../noise.ts';
 
 export interface PhotoSurroundings {
@@ -10,22 +12,25 @@ export interface PhotoSurroundings {
  * Daylight photos relit for sunset. The photo is first flattened towards plain surface colour: its bright sunlit parts
  * come down and its shadows come up. Then the low sun with real shadows, the coloured sky and reflections light it again.
  */
-export function photoMaterial(world: PhotoSurroundings) {
+export function photoMaterial(world: PhotoSurroundings, grid: Grid) {
   const shared = {
     uSize: { value: world.size }, uFarSize: { value: world.farSize }, uTerrain: { value: world.terrain },
     uOpen: { value: world.openWater }, uWater: { value: world.water }, uArches: { value: world.arches }, uFarWater: { value: world.farWater }, uNoise: { value: noiseTexture() },
+    uGrid: { value: new THREE.Vector4(Math.cos(grid.angle), Math.sin(grid.angle), grid.u, grid.v) },
   };
-  return (map: THREE.Texture) => {
+  return (tile: Tile, map: THREE.Texture): TileMaterial => {
+    const mask = new Uint32Array(8).fill(0xffffffff), side = grid.side * 2 ** (10 - tile.depth), square = new THREE.Vector3(tile.column * side, tile.row * side, side);
     // Lambert: the sky light is worked out below, more cheaply than from the environment picture.
     const material = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide });
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, shared);
+      Object.assign(shader.uniforms, shared, { uMaskA: { value: mask.subarray(0, 4) }, uMaskB: { value: mask.subarray(4) }, uSquare: { value: square } });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWorld; varying vec3 vUp;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorld = (modelMatrix * vec4(position, 1.0)).xyz; vUp = normal;');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D uTerrain, uOpen, uArches, uWater, uFarWater, uNoise; uniform vec2 uSize, uFarSize; varying vec3 vWorld; varying vec3 vUp;
+          uniform highp uvec4 uMaskA, uMaskB; uniform vec4 uGrid; uniform vec3 uSquare;
           float river = 0.0, ground = 1000.0; vec3 bump = vec3(0.0);`)
         .replace('void main() {', `
           /**
@@ -66,6 +71,11 @@ export function photoMaterial(world: PhotoSurroundings) {
           }
           void main() {`)
         .replace('#include <map_fragment>', `
+          // Where a finer tile is already here, this one makes room for it.
+          vec2 spot = vec2(vWorld.x * uGrid.x - vWorld.z * uGrid.y, -vWorld.z * uGrid.x - vWorld.x * uGrid.y) - uGrid.zw - uSquare.xy;
+          ivec2 cell = clamp(ivec2(floor(spot / uSquare.z * 16.0)), ivec2(0), ivec2(15));
+          int bit = cell.y * 16 + cell.x, word = bit >> 5;
+          if (((word < 4 ? uMaskA[word] : uMaskB[word - 4]) >> uint(bit & 31) & 1u) == 0u) discard;
           vec2 cityUv = vec2(vWorld.x / uSize.x + 0.5, vWorld.z / uSize.y + 0.5);
           if (abs(cityUv.x - 0.5) < 0.5 && abs(cityUv.y - 0.5) < 0.5) {
             ground = vWorld.y - texture2D(uTerrain, cityUv).r;
@@ -100,6 +110,6 @@ diffuseColor.rgb = grain(diffuseColor.rgb, normalize(vUp), max(length(dFdx(vWorl
           #include <opaque_fragment>`);
     };
     material.customProgramCacheKey = () => 'photo';
-    return material;
+    return { material, mask };
   };
 }

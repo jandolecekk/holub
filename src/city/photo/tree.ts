@@ -9,7 +9,10 @@ export interface MeshSource {
 }
 
 /** Written by scripts/build-photo.mjs. Nodes: centre, half size, threshold, shape, photo, children. */
-export interface Bundle { perPage: number; bundled: number[]; nodes: Record<string, [Vec, Vec, number, number | null, number | null, number[]]> }
+export interface Bundle { perPage: number; bundled: number[]; nodes: Record<string, [Vec, Vec, number, number | null, number | null, number[]]>; grid: Grid }
+
+/** Seen from above, tiles are exact squares, four to a parent, in a grid turned against north. `side` is that of level 10, in metres. */
+export interface Grid { angle: number; u: number; v: number; side: number }
 type Vec = [number, number, number];
 
 /** One piece of the photographed city at one level of detail. */
@@ -25,6 +28,8 @@ export interface Tile {
   depth: number;
   /** Comes with the game. */
   local: boolean;
+  /** Place in the grid of its level. */
+  column: number; row: number;
 }
 
 interface RawNode {
@@ -60,9 +65,11 @@ export class TileTree {
   private tile(index: number, parent: Tile | null): Tile | null {
     const n = this.node(index);
     if (!n) return null;
+    const { angle, u, v, side } = this.source.bundle.grid, depth = parent ? parent.depth + 1 : 0, step = side * 2 ** (10 - depth);
     const { center: c, scale, datum } = this.source, [x, y, z] = n.obb.center, [a, b, h] = n.obb.halfSize;
+    const east = (x - c.x) * scale, north = (y - c.y) * scale;
     return {
-      index, parent, depth: parent ? parent.depth + 1 : 0, children: null, childIndices: n.children ?? [],
+      index, parent, depth, column: Math.floor((east * Math.cos(angle) + north * Math.sin(angle) - u) / step), row: Math.floor((north * Math.cos(angle) - east * Math.sin(angle) - v) / step), children: null, childIndices: n.children ?? [],
       center: new THREE.Vector3((x - c.x) * scale, z - datum, (c.y - y) * scale), radius: Math.hypot(a * scale, b * scale, h),
       limit: Math.sqrt((n.lodThreshold ?? 0) / (Math.PI / 4)),
       local: this.local.has(index), geometry: n.mesh?.geometry.resource ?? null, texture: n.mesh?.material?.resource ?? null,

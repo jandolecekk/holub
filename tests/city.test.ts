@@ -28,10 +28,10 @@ test('the vault of a bridge is known, and only where one can pass', () => {
   assert.equal(town().vault(0.5, 30.5), -Infinity);
 });
 test('bundled tiles are found without the network and in game metres', () => {
-  const bundle: Bundle = { perPage: 64, bundled: [1], nodes: { 0: [[1000, 2000, 200], [100, 100, 10], 0, null, null, [1]], 1: [[1100, 2100, 194], [30, 40, 0], 7854, 5, 6, []] } };
+  const bundle: Bundle = { perPage: 64, grid: { angle: 0, u: 0, v: 0, side: 100 * 2 ** -9 }, bundled: [1], nodes: { 0: [[1000, 2000, 200], [100, 100, 10], 0, null, null, [1]], 1: [[1100, 2100, 194], [30, 40, 0], 7854, 5, 6, []] } };
   const tree = new TileTree({ url: 'http://nowhere.invalid', bundle, bundleUrl: '', center: { x: 1000, y: 2000 }, scale: 0.5, datum: 184 });
   const [tile] = tree.expand(tree.start()!)!;
   assert.deepEqual(tile.center.toArray(), [50, 10, -50]); // east and north of the centre
   assert.equal(tile.radius, 25); assert.equal(Math.round(tile.limit), 100);
-  assert.ok(tile.local); assert.equal(tree.requests, 0);
+  assert.ok(tile.local); assert.deepEqual([tile.column, tile.row], [0, 0]); // the square from 0 to 100 m east and north assert.equal(tree.requests, 0);
 });
