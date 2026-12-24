@@ -25,5 +25,5 @@ Works: the city, sunset, flight, landing, three-minute rounds with scoring, the 
 
 All sound, music and interface graphics are made in code. Fonts are the ones already on the device.
 
-- Buildings, bridges, terrain and aerial image: [© IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), CC BY 4.0, converted and simplified
+- Textured 3D mesh, buildings, bridges, terrain and aerial image: [© IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted and simplified
 - Water, trees, statues and other points: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
