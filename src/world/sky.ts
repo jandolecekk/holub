@@ -1,13 +1,14 @@
 import * as THREE from 'three';
+import { horizonGlsl } from './atmosphere.ts';
 
 /** A painted evening sky: warm around the sun, violet away from it, with thin lit clouds. */
-export function createSky(sun: THREE.Vector3): THREE.Mesh {
+export function createSky(): THREE.Mesh {
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { uSun: { value: sun } },
     vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform vec3 uSun; varying vec3 vDir;
+      varying vec3 vDir;
+      ${horizonGlsl}
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -16,14 +17,12 @@ export function createSky(sun: THREE.Vector3): THREE.Mesh {
       float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; } return v; }
       void main() {
         vec3 d = normalize(vDir);
-        float up = max(d.y, 0.0), facing = dot(d, uSun);
-        float side = dot(normalize(d.xz + 1e-5), normalize(uSun.xz)) * 0.5 + 0.5;
-        vec3 horizon = mix(vec3(0.46, 0.27, 0.34), vec3(1.25, 0.46, 0.13), pow(side, 2.0));
+        float up = max(d.y, 0.0), facing = dot(d, SUN);
+        float side = towardsSun(d);
+        vec3 horizon = horizonColor(side);
         vec3 middle = mix(vec3(0.27, 0.23, 0.42), vec3(0.88, 0.42, 0.29), pow(side, 2.5));
         vec3 color = mix(horizon, middle, smoothstep(0.0, 0.22, up));
         color = mix(color, vec3(0.10, 0.17, 0.38), smoothstep(0.12, 0.75, up));
-        // Below the horizon: evening haze where the map ends.
-        color = mix(color, horizon * vec3(0.62, 0.60, 0.72), smoothstep(0.0, 0.3, -d.y));
         vec2 p = d.xz / (up + 0.13);
         float cloud = smoothstep(0.48, 0.78, fbm(p * vec2(0.9, 1.7) + 3.0)) * smoothstep(0.02, 0.14, up);
         vec3 cloudColor = mix(vec3(0.42, 0.27, 0.38), vec3(1.7, 0.66, 0.30), pow(side, 1.5));
@@ -37,6 +36,7 @@ export function createSky(sun: THREE.Vector3): THREE.Mesh {
       }`,
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(8000, 48, 32), material);
-  mesh.frustumCulled = false; mesh.renderOrder = -1;
+  mesh.frustumCulled = false; 
+  mesh.renderOrder = 10; // last, so the costly clouds are only painted where nothing covers them
   return mesh;
 }
