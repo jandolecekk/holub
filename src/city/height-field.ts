@@ -33,6 +33,23 @@ export class HeightField {
     return top;
   }
 
+  /** Top of a bridge at a point, or -Infinity where there is none. */
+  deck(x: number, z: number): number {
+    const c = Math.floor(x + this.width / 2), r = Math.floor(z + this.depth / 2);
+    return c < 0 || r < 0 || c >= this.cols || r >= this.rows ? -Infinity : this.decks[r * this.cols + c];
+  }
+
+  /** Heights of roofs (red) and bridges (green) as a picture, `step` metres per pixel, 255 = `max` metres. */
+  picture(step: number, max: number) {
+    const width = Math.floor(this.cols / step), height = Math.floor(this.rows / step), data = new Uint8Array(width * height * 2);
+    const byte = (v: number) => Math.max(0, Math.min(255, Math.round((v / max) * 255)));
+    for (let r = 0; r < height; r++) for (let c = 0; c < width; c++) {
+      const x = (c + 0.5) * step - this.width / 2, z = (r + 0.5) * step - this.depth / 2, at = (r * width + c) * 2;
+      data[at] = byte(this.surface(x, z, -Infinity)); data[at + 1] = byte(Math.max(this.deck(x, z), this.deck(x + step, z), this.deck(x - step, z), this.deck(x, z + step), this.deck(x, z - step)));
+    }
+    return { width, height, data };
+  }
+
   private raster(grid: Float32Array, p: Float32Array, indices: Uint32Array) {
     const ox = this.width / 2, oz = this.depth / 2;
     for (let t = 0; t < indices.length; t += 3) {
