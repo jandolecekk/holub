@@ -23,9 +23,9 @@ export class ChaseCamera {
     // Once settled, drift round to a three-quarter view that shows the face.
     const portrait = this.idle > 1.2 ? 1.05 : 0;
 
-    anchor.set(f.x, f.y + f.settle + (f.perched ? 0.35 : 0.4), f.z);
-    const distance = f.perched ? 2.5 : 2.45 + Math.min(f.speed, 32) * 0.028 - f.landing * 0.3;
-    const slope = f.perched ? 0.3 : 0.42 - f.pitch * 0.6;
+    anchor.set(f.x, f.y + (f.perched ? 0.35 : 0.4), f.z);
+    const distance = f.perched ? 2.5 : 2.55 + Math.min(f.speed, 32) * 0.015 - f.landing * 0.3;
+    const slope = f.perched ? 0.3 : 0.42 - f.pitch * (f.pitch < 0 ? 0.7 : 0.6);
 
     // A dizzy pigeon spins round; the camera watches from where it was and follows later.
     const turned = Math.atan2(Math.sin(f.yaw - this.heading), Math.cos(f.yaw - this.heading));
@@ -42,11 +42,13 @@ export class ChaseCamera {
     const share = clearShare(world, anchor.x, anchor.y, anchor.z, smooth.x, smooth.y, smooth.z);
     this.reach = now || share < this.reach ? share : ease(this.reach, share, 3, dt);
     camera.position.copy(anchor).lerp(smooth, this.reach);
+    // Squeezed against a steep roof there is no room at all: look from just above it.
+    camera.position.y = Math.max(camera.position.y, world.surface(camera.position.x, camera.position.z, camera.position.y) + 0.3);
 
-    const sin = Math.sin(this.heading), cos = Math.cos(this.heading), focus = f.perched ? 0.35 : f.dazed > 0 ? 0.6 : lerp(5, 1.2, f.landing) * this.reach;
+    const sin = Math.sin(this.heading), cos = Math.cos(this.heading), fast = clamp((f.speed - 16) / 24, 0, 1), focus = f.perched ? 0.35 : f.dazed > 0 ? 0.6 : lerp(5 - fast * 2, 1.2, f.landing) * this.reach;
     this.focus = now ? focus : ease(this.focus, focus, f.dazed > 0 ? 10 : 4, dt);
     const ahead = this.focus, pitch = f.pitch * 0.65;
-    this.wantedAim.set(f.x + sin * ahead, f.y + f.settle + (f.perched ? 0.12 : 0.3) + Math.sin(pitch) * ahead, f.z - cos * ahead);
+    this.wantedAim.set(f.x + sin * ahead, f.y + (f.perched ? 0.12 : 0.3) + Math.sin(pitch) * ahead, f.z - cos * ahead);
     this.aim.lerp(this.wantedAim, now ? 1 : 1 - Math.exp(-12 * dt));
     camera.lookAt(this.aim);
     camera.rotateZ(-f.roll * 0.18);
@@ -68,7 +70,7 @@ export class ChaseCamera {
       return clearShare(world, this.anchor.x, this.anchor.y, this.anchor.z, p.x, p.y, p.z);
     };
     this.patience -= dt;
-    if (this.patience > 0 && this.started) return;
+    if (this.patience > 0 && this.started && this.reach > 0.35) return;
     this.patience = 0.12;
     if (this.detour !== 0 && free(0) > 0.95) { this.detour = 0; this.patience = 0.4; return; }
     if (free(this.detour) > 0.7) return;
@@ -83,7 +85,7 @@ export class ChaseCamera {
 
   private feelSpeed(f: Flight, dt: number) {
     const { camera, time } = this, fast = clamp((f.speed - 16) / 24, 0, 1);
-    const fov = motion.reduced ? 60 : (f.perched ? 50 : 58 + fast * 20 + f.near * 5);
+    const fov = motion.reduced ? 60 : (f.perched ? 50 : 58 + fast * 16 + f.near * 5);
     this.fov = motion.reduced ? fov : ease(this.fov, fov, f.perched ? 2.5 : 4, dt);
     camera.fov = this.fov;
     camera.updateProjectionMatrix();

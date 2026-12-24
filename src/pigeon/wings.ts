@@ -89,7 +89,7 @@ export class Wings {
     colors.forEach((color, i) => this.mesh.setColorAt(i, color));
     this.bones = new THREE.InstancedMesh(
       new THREE.CapsuleGeometry(1, 2, 4, 10).rotateX(Math.PI / 2).scale(1, 1, 0.25).translate(0, 0, 0.5),
-      new THREE.MeshStandardMaterial({ color: LIGHT, roughness: 0.8 }), 4,
+      new THREE.MeshStandardMaterial({ color: MID, roughness: 0.85 }), 4,
     );
     for (const mesh of [this.mesh, this.bones]) {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -133,7 +133,7 @@ export class Wings {
         const length = this.dir.length();
         this.dir.normalize(); this.up.set(0, 1, 0);
         const thick = 1 - p.fold * 0.95;
-        this.write(this.bones, k * 2 + outer, (outer ? 0.007 : 0.011) * thick, (outer ? 0.006 : 0.009) * thick, length);
+        this.write(this.bones, k * 2 + outer, (outer ? 0.005 : 0.0075) * thick, (outer ? 0.005 : 0.0075) * thick, length);
       }
       this.handPoint(this.tips[k], side, lift, bend, arm, hand, 1.9);
     }

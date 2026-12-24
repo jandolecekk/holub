@@ -1,7 +1,7 @@
 import type { Surroundings } from './flight.ts';
 
-/** Room kept around the camera, so the near plane never cuts a wall. */
-const MARGIN = 0.45;
+/** Room kept around the camera. The height grid is 1 m coarse, so a real wall can be 0.7 m closer than it says. */
+const MARGIN = 0.75;
 
 /** Is there open air around a point? */
 export function open(world: Surroundings, x: number, y: number, z: number, margin = MARGIN): boolean {

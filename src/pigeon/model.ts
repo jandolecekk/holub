@@ -71,7 +71,8 @@ export class PigeonModel {
 
     // The simulation keeps the feet on the ground, the slope tilts what stands on them.
     this.object.position.set(f.x, f.y + f.settle, f.z);
-    this.object.rotation.set(f.pitch + Math.atan(f.slopeAhead) * 0.55 * stand, -f.yaw, -f.roll + Math.atan(f.slopeRight) * 0.55 * stand);
+    // Dives are drawn a little flatter than they are, so the camera sees a pigeon and not a ball with a beak.
+    this.object.rotation.set(f.pitch * (f.pitch < 0 ? 0.72 : 1) + Math.atan(f.slopeAhead) * 0.55 * stand, -f.yaw, -f.roll + Math.atan(f.slopeRight) * 0.55 * stand);
 
     const step = Math.sin(f.stride);
     this.body.rotation.set(0.5 * flare + stand * (0.3 + walking * -0.08) + this.squash * 0.25, 0, step * 0.07 * walking);
