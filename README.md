@@ -27,4 +27,4 @@ Works: the city, sunset, flight, landing. Next: targets, scoring, sound. Later: 
 
 - Buildings, bridges, terrain and aerial image: [© IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), CC BY 4.0, converted and simplified
 - Water, trees, statues and other points: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
-- The pigeon, its feathers, the stars and all flight effects are made in code; no outside assets
+- The pigeon, its feather textures and all flight effects are made in code, after published measurements of the rock dove; no outside assets

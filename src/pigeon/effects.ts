@@ -1,19 +1,19 @@
 import * as THREE from 'three';
-import { DAZE, footing, type Flight, type Surroundings } from './flight.ts';
+import { footing, type Flight, type Surroundings } from './flight.ts';
 import type { PigeonModel } from './model.ts';
 import { motion } from './motion.ts';
 import { featherGeometry, featherMaterial } from './plumage.ts';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
-const LOOSE = 36, STARS = 5, STREAKS = 48, TRAIL = 22;
+const LOOSE = 36, STREAKS = 48, TRAIL = 22;
 
 interface Loose { position: THREE.Vector3; velocity: THREE.Vector3; spin: THREE.Euler; rate: number; life: number; size: number }
 
-/** Lost feathers, dizzy stars, wind streaks, wing-tip trails and the shadow that shows where you will land. */
+/** Lost feathers, wind streaks, wing-tip trails and the shadow that shows where you will land. */
 export class PigeonEffects {
   readonly object = new THREE.Group();
   private readonly loose: Loose[] = [];
-  private readonly feathers: THREE.InstancedMesh; private readonly stars: THREE.InstancedMesh; private readonly streaks: THREE.InstancedMesh;
+  private readonly feathers: THREE.InstancedMesh; private readonly streaks: THREE.InstancedMesh;
   private readonly shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly trails: Trail[] = [];
   private next = 0; private bumps = 0; private misses = 0; private time = 0; private wasPerched = false;
@@ -22,18 +22,17 @@ export class PigeonEffects {
 
   constructor() {
     const geometry = featherGeometry().translate(0, 0, -0.5);
-    geometry.setAttribute('band', new THREE.InstancedBufferAttribute(new Float32Array(LOOSE * 2).fill(2), 2));
+    geometry.setAttribute('band', new THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: LOOSE }, (_, i) => [2, 2, i % 3 ? 0 : 0.4, 0.5]).flat()), 4));
     this.feathers = new THREE.InstancedMesh(geometry, featherMaterial(), LOOSE);
     for (let i = 0; i < LOOSE; i++) {
       this.loose.push({ position: new THREE.Vector3(), velocity: new THREE.Vector3(), spin: new THREE.Euler(), rate: 0, life: 0, size: 0 });
-      this.feathers.setColorAt(i, new THREE.Color(i % 3 ? 0xb4bac7 : 0x5a6072));
+      this.feathers.setColorAt(i, new THREE.Color(i % 3 ? 0xa3a8b2 : 0x7b7f8a));
     }
-    this.stars = new THREE.InstancedMesh(starGeometry(), new THREE.MeshBasicMaterial({ color: 0xffd84a, side: THREE.DoubleSide, toneMapped: false }), STARS);
     this.streaks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xfff1da, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), STREAKS);
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blob(), color: 0x000000, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-    for (const mesh of [this.feathers, this.stars, this.streaks]) { mesh.frustumCulled = false; mesh.visible = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
+    for (const mesh of [this.feathers, this.streaks]) { mesh.frustumCulled = false; mesh.visible = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
     for (let i = 0; i < 2; i++) { const trail = new Trail(); this.trails.push(trail); this.object.add(trail.mesh); }
-    this.object.add(this.feathers, this.stars, this.streaks, this.shadow);
+    this.object.add(this.feathers, this.streaks, this.shadow);
   }
 
   update(f: Flight, pigeon: PigeonModel, world: Surroundings, camera: THREE.Camera, dt: number) {
@@ -44,7 +43,6 @@ export class PigeonEffects {
     if (f.perched && !this.wasPerched && f.jolt > 0.2) this.shed(f, 3, 1.2);
     this.bumps = f.bumps; this.misses = f.nearMisses; this.wasPerched = f.perched;
     this.moveFeathers(dt);
-    this.moveStars(f, pigeon);
     this.moveStreaks(f, camera);
     this.moveTrails(f, pigeon, camera, dt);
     this.dropShadow(f, world);
@@ -78,18 +76,6 @@ export class PigeonEffects {
     });
     this.feathers.visible = any;
     this.feathers.instanceMatrix.needsUpdate = any;
-  }
-
-  private moveStars(f: Flight, pigeon: PigeonModel) {
-    this.stars.visible = f.dazed > 0;
-    if (!this.stars.visible) return;
-    const size = 0.075 * Math.min(1, (f.dazed / DAZE) * 3);
-    for (let i = 0; i < STARS; i++) {
-      const angle = this.time * 6 + (i / STARS) * Math.PI * 2;
-      this.p.copy(pigeon.headPosition); this.p.x += Math.cos(angle) * 0.24; this.p.z += Math.sin(angle) * 0.24; this.p.y += 0.17 + Math.sin(angle * 2) * 0.025;
-      this.stars.setMatrixAt(i, this.m.compose(this.p, this.q.setFromAxisAngle(this.s.set(0, 1, 0), this.time * 5 + i), this.s.setScalar(size)));
-    }
-    this.stars.instanceMatrix.needsUpdate = true;
   }
 
   /** Air rushing past: thin lines in a tube around the flight path. */
@@ -167,14 +153,6 @@ class Trail {
     });
     position.needsUpdate = color.needsUpdate = true;
   }
-}
-
-function starGeometry(): THREE.BufferGeometry {
-  const shape = new THREE.Shape(Array.from({ length: 10 }, (_, i) => {
-    const angle = (i / 10) * Math.PI * 2, r = i % 2 ? 0.42 : 1;
-    return new THREE.Vector2(Math.sin(angle) * r, Math.cos(angle) * r);
-  }));
-  return new THREE.ShapeGeometry(shape);
 }
 
 function blob(): THREE.Texture {

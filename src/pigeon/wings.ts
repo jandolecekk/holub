@@ -17,35 +17,45 @@ export interface WingPose {
   puff: number;
 }
 
-type Row = 'edge' | 'lesser' | 'greater' | 'secondary' | 'primary' | 'tail';
+type Row = 'marginal' | 'lesser' | 'median' | 'greater' | 'secondary' | 'primary' | 'scapular' | 'lining' | 'armpit' | 'tail';
 interface Feather { row: Row; side: number; t: number; length: number; width: number; jitter: number }
 
-const LIGHT = 0xa9b1c0, MID = 0x8b93a5, DARK = 0x3b3f4e, TAIL = 0x7c8497;
+/** Blue-bar plumage, as on most city pigeons. */
+const PALE = 0xb3b7c0, ASH = 0xa4a9b3, QUILL = 0x6c6a6f, TAIL = 0x7d828e, LINING = 0xc3c6cc;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
-/** Rows from the bottom layer up: count, length, width, colour, dark bar. */
-const ROWS: { row: Row; count: number; length: [number, number]; width: number; color: [number, number]; band: [number, number] }[] = [
-  { row: 'primary', count: 10, length: [0.125, 0.175], width: 0.03, color: [MID, DARK], band: [0.62, 1.2] },
-  { row: 'secondary', count: 10, length: [0.112, 0.118], width: 0.03, color: [MID, MID], band: [0.7, 0.93] },
-  { row: 'greater', count: 13, length: [0.082, 0.07], width: 0.031, color: [LIGHT, MID], band: [0.66, 0.92] },
-  { row: 'lesser', count: 13, length: [0.07, 0.055], width: 0.03, color: [LIGHT, LIGHT], band: [2, 2] },
-  { row: 'edge', count: 11, length: [0.06, 0.04], width: 0.028, color: [LIGHT, LIGHT], band: [2, 2] },
+/** Rows from the bottom layer up, in metres of a real pigeon: count, length, width, colour, dark bar, darker tip. */
+const ROWS: { row: Exclude<Row, 'tail'>; count: number; length: [number, number]; width: [number, number]; color: [number, number]; band: [number, number]; tip: [number, number] }[] = [
+  { row: 'armpit', count: 15, length: [0.066, 0.05], width: [0.022, 0.018], color: [LINING, LINING], band: [2, 2], tip: [0, 0] },
+  { row: 'lining', count: 17, length: [0.04, 0.026], width: [0.02, 0.014], color: [LINING, LINING], band: [2, 2], tip: [0, 0] },
+  { row: 'primary', count: 10, length: [0.108, 0.168], width: [0.027, 0.021], color: [ASH, QUILL], band: [2, 2], tip: [0.55, 0.72] },
+  { row: 'secondary', count: 12, length: [0.088, 0.1], width: [0.029, 0.027], color: [PALE, ASH], band: [0.7, 0.9], tip: [0, 0.2] },
+  { row: 'greater', count: 14, length: [0.056, 0.044], width: [0.024, 0.02], color: [PALE, ASH], band: [0.62, 0.95], tip: [0, 0.1] },
+  { row: 'median', count: 15, length: [0.042, 0.032], width: [0.021, 0.017], color: [PALE, PALE], band: [2, 2], tip: [0, 0] },
+  { row: 'lesser', count: 17, length: [0.036, 0.024], width: [0.018, 0.014], color: [PALE, ASH], band: [2, 2], tip: [0, 0] },
+  { row: 'marginal', count: 17, length: [0.03, 0.018], width: [0.016, 0.012], color: [ASH, ASH], band: [2, 2], tip: [0, 0] },
+  { row: 'scapular', count: 14, length: [0.066, 0.046], width: [0.023, 0.02], color: [ASH, PALE], band: [2, 2], tip: [0, 0] },
 ];
 
 /** Where each row lies on a folded wing: distance along the body, angle from the back, height above the skin. */
 const FOLDED: Record<Exclude<Row, 'tail'>, { z: [number, number]; angle: [number, number]; end: [number, number]; lift: number }> = {
-  primary: { z: [0.035, 0.06], angle: [1.15, 0.6], end: [0.85, 0.3], lift: 0.002 },
-  secondary: { z: [0, 0.01], angle: [0.28, 1.6], end: [0.2, 1.25], lift: 0.005 },
-  greater: { z: [-0.045, -0.035], angle: [0.25, 1.8], end: [0.22, 1.65], lift: 0.008 },
-  lesser: { z: [-0.085, -0.075], angle: [0.3, 1.9], end: [0.25, 1.85], lift: 0.011 },
-  edge: { z: [-0.115, -0.108], angle: [0.45, 1.9], end: [0.35, 1.9], lift: 0.013 },
+  // The pale lining of the open wing vanishes under the folded one.
+  armpit: { z: [-0.02, -0.02], angle: [0.6, 1.6], end: [0.6, 1.5], lift: -0.016 },
+  lining: { z: [-0.03, -0.03], angle: [0.6, 1.6], end: [0.6, 1.5], lift: -0.016 },
+  primary: { z: [0.012, 0.02], angle: [1.25, 0.75], end: [0.95, 0.35], lift: 0.0006 },
+  secondary: { z: [0.004, 0.002], angle: [0.1, 1.65], end: [0.1, 1.3], lift: 0.0022 },
+  greater: { z: [-0.018, -0.024], angle: [0.2, 1.78], end: [0.2, 1.66], lift: 0.0034 },
+  median: { z: [-0.036, -0.041], angle: [0.4, 1.82], end: [0.36, 1.76], lift: 0.0043 },
+  lesser: { z: [-0.052, -0.054], angle: [0.46, 1.86], end: [0.42, 1.82], lift: 0.005 },
+  marginal: { z: [-0.06, -0.064], angle: [0.72, 1.84], end: [0.62, 1.86], lift: 0.0054 },
+  scapular: { z: [-0.052, -0.03], angle: [0.02, 0.72], end: [0.04, 0.6], lift: 0.0062 },
 };
 
 /** Skin of the folded wing: z, half width, half height, centre height. Fuller than the body at the back. */
 const SHELL = [
-  [-0.13, 0.04, 0.045, 0.012], [-0.1, 0.06, 0.058, 0.008], [-0.06, 0.074, 0.068, 0.004], [0, 0.079, 0.07, 0.002],
-  [0.05, 0.073, 0.063, 0.004], [0.1, 0.056, 0.047, 0.01], [0.15, 0.036, 0.03, 0.016], [0.21, 0.02, 0.016, 0.02], [0.3, 0.012, 0.01, 0.02],
+  [-0.09, 0.02, 0.018, 0.004], [-0.072, 0.0335, 0.027, 0.003], [-0.05, 0.0455, 0.0375, 0.002], [-0.02, 0.0495, 0.042, 0.001], [0.015, 0.0475, 0.039, 0.001],
+  [0.05, 0.04, 0.032, 0.003], [0.085, 0.028, 0.022, 0.007], [0.12, 0.017, 0.014, 0.01], [0.16, 0.01, 0.009, 0.011], [0.2, 0.007, 0.006, 0.011],
 ];
 
 function skin(out: THREE.Vector3, side: number, angle: number, z: number, lift: number) {
@@ -55,7 +65,8 @@ function skin(out: THREE.Vector3, side: number, angle: number, z: number, lift: 
   return out.set(side * Math.sin(angle) * (mix(a[1], b[1], t) + lift), mix(a[3], b[3], t) + Math.cos(angle) * (mix(a[2], b[2], t) + lift), z);
 }
 
-const ARM = 0.125, HAND = 0.1;
+/** Shoulder to wrist and wrist to the last joint, for a span of about 0.67 m. */
+const ARM = 0.095, HAND = 0.058;
 
 /** Every feather of both wings and the tail in one draw call, posed on the CPU. */
 export class Wings {
@@ -68,28 +79,28 @@ export class Wings {
   constructor() {
     const colors: THREE.Color[] = [], bands: number[] = [];
     let n = 0;
-    const add = (feather: Omit<Feather, 'jitter'>, color: THREE.Color, band: [number, number]) => {
+    const add = (feather: Omit<Feather, 'jitter'>, color: THREE.Color, band: [number, number], tip: number) => {
       const jitter = Math.sin(++n * 12.9898) * 0.5;
       this.feathers.push({ ...feather, jitter });
-      colors.push(color.multiplyScalar(1 + jitter * 0.12)); bands.push(...band);
+      colors.push(color.multiplyScalar(1 + jitter * 0.1)); bands.push(...band, tip, jitter + 0.5);
     };
     for (let i = 0; i < 12; i++) {
       const t = i / 5.5 - 1;
-      add({ row: 'tail', side: 0, t, length: 0.135 - Math.abs(t) * 0.012, width: 0.032 }, new THREE.Color(TAIL), [0.72, 0.93]);
+      add({ row: 'tail', side: 0, t, length: 0.108 - Math.abs(t) * 0.01, width: 0.026 }, new THREE.Color(TAIL), [0.76, 0.93], 0.12);
     }
-    for (const { row, count, length, width, color, band } of ROWS) for (const side of [-1, 1]) for (let i = 0; i < count; i++) {
+    for (const { row, count, length, width, color, band, tip } of ROWS) for (const side of [-1, 1]) for (let i = 0; i < count; i++) {
       const t = i / (count - 1);
-      add({ row, side, t, length: mix(length[0], length[1], row === 'primary' ? Math.min(1, t * 1.35) : t), width },
-        new THREE.Color(color[0]).lerp(new THREE.Color(color[1]), t), band);
+      add({ row, side, t, length: mix(length[0], length[1], row === 'primary' ? Math.min(1, t * 1.25) ** 0.8 : t), width: mix(width[0], width[1], t) },
+        new THREE.Color(color[0]).lerp(new THREE.Color(color[1]), t), row === 'greater' && t > 0.72 ? [2, 2] : band, mix(tip[0], tip[1], t));
     }
 
     const geometry = featherGeometry();
-    geometry.setAttribute('band', new THREE.InstancedBufferAttribute(new Float32Array(bands), 2));
+    geometry.setAttribute('band', new THREE.InstancedBufferAttribute(new Float32Array(bands), 4));
     this.mesh = new THREE.InstancedMesh(geometry, featherMaterial(), this.feathers.length);
     colors.forEach((color, i) => this.mesh.setColorAt(i, color));
     this.bones = new THREE.InstancedMesh(
       new THREE.CapsuleGeometry(1, 2, 4, 10).rotateX(Math.PI / 2).scale(1, 1, 0.25).translate(0, 0, 0.5),
-      new THREE.MeshStandardMaterial({ color: MID, roughness: 0.85 }), 4,
+      new THREE.MeshStandardMaterial({ color: 0x7f828b, roughness: 0.95 }), 4,
     );
     for (const mesh of [this.mesh, this.bones]) {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -119,7 +130,7 @@ export class Wings {
         if (p.fold > 0) this.blendFolded(f, p.fold);
       }
       if (p.puff > 0) { this.dir.addScaledVector(this.up, p.puff * (0.35 + f.jitter)); this.dir.normalize(); }
-      this.write(this.mesh, i, f.width * (f.row === 'tail' ? 1 : mix(1, 0.95, p.fold)), f.length, f.length);
+      this.write(this.mesh, i, f.width, f.length, f.length);
     }
 
     for (const side of [-1, 1]) {
@@ -128,14 +139,14 @@ export class Wings {
         this.joint(this.base, side, lift, arm, outer ? 1 : 0);
         this.joint(this.wrist, side, lift, arm, 1);
         if (outer) this.handPoint(this.dir, side, lift, bend, arm, hand, 0.8); else this.dir.copy(this.wrist);
-        this.base.lerp(this.base2.set(side * 0.03, 0.02, outer ? 0 : -0.05), p.fold);
-        this.dir.lerp(this.base2.set(side * 0.03, 0.02, outer ? 0.03 : 0), p.fold).sub(this.base);
+        this.base.lerp(this.base2.set(side * 0.02, 0.01, outer ? 0 : -0.03), p.fold);
+        this.dir.lerp(this.base2.set(side * 0.02, 0.01, outer ? 0.02 : 0), p.fold).sub(this.base);
         const length = this.dir.length();
         this.dir.normalize(); this.up.set(0, 1, 0);
         const thick = 1 - p.fold * 0.95;
-        this.write(this.bones, k * 2 + outer, (outer ? 0.005 : 0.0075) * thick, (outer ? 0.005 : 0.0075) * thick, length);
+        this.write(this.bones, k * 2 + outer, (outer ? 0.003 : 0.0042) * thick, (outer ? 0.0024 : 0.0036) * thick, length);
       }
-      this.handPoint(this.tips[k], side, lift, bend, arm, hand, 1.9);
+      this.handPoint(this.tips[k], side, lift, bend, arm, hand, 3.7);
     }
     this.mesh.instanceMatrix.needsUpdate = this.bones.instanceMatrix.needsUpdate = true;
   }
@@ -143,7 +154,7 @@ export class Wings {
   /** A point along the arm, shoulder to wrist. */
   private joint(out: THREE.Vector3, side: number, lift: number, arm: number, t: number) {
     const reach = Math.cos(arm) * ARM * t;
-    return out.set(side * (0.045 + reach * Math.cos(lift)), 0.04 + reach * Math.sin(lift), -0.045 - Math.sin(arm) * ARM * t);
+    return out.set(side * (0.032 + reach * Math.cos(lift)), 0.024 + reach * Math.sin(lift), -0.034 - Math.sin(arm) * ARM * t);
   }
 
   private handPoint(out: THREE.Vector3, side: number, lift: number, bend: number, arm: number, hand: number, t: number) {
@@ -154,11 +165,23 @@ export class Wings {
   }
 
   private poseSpread(f: Feather, lift: number, bend: number, flex: number, arm: number, hand: number) {
+    if (f.row === 'scapular') {
+      // Shoulder feathers belong to the back and lie over the root of the wing.
+      const angle = mix(0.08, 1.15, f.t), z = -0.05 + (f.jitter + 0.5) * 0.014;
+      skin(this.base, f.side, angle, z, 0);
+      skin(this.dir, f.side, angle * 1.05, z + f.length, 0.0015).sub(this.base).normalize();
+      this.up.set(f.side * Math.sin(angle), Math.cos(angle), 0);
+      return;
+    }
     // `along` runs 0 to 1 over the arm and 1 to 2 over the hand.
-    let along: number, layer: number, back: number;
-    if (f.row === 'primary') { along = 1 + f.t; layer = -0.001; back = 0; }
-    else if (f.row === 'secondary') { along = f.t * 1.02; layer = 0; back = 0; }
-    else { along = f.t * 1.85; layer = f.row === 'greater' ? 0.004 : f.row === 'lesser' ? 0.008 : 0.011; back = f.row === 'greater' ? 0 : f.row === 'lesser' ? -0.004 : -0.012; }
+    let along: number, layer = 0, back = 0;
+    if (f.row === 'primary') { along = 1 + f.t; layer = -0.0008; }
+    else if (f.row === 'secondary') along = f.t * 1.02;
+    else {
+      along = f.t * (f.row === 'greater' ? 1.95 : 1.9);
+      layer = { greater: 0.002, median: 0.0038, lesser: 0.0055, marginal: 0.0066, armpit: -0.0035, lining: -0.0075 }[f.row as 'greater'];
+      back = { greater: 0, median: -0.002, lesser: -0.006, marginal: -0.013, armpit: -0.004, lining: -0.0145 }[f.row as 'greater'];
+    }
     const outer = along > 1, plane = outer ? lift + bend : lift;
     if (outer) this.handPoint(this.base, f.side, lift, bend, arm, hand, along - 1);
     else this.joint(this.base, f.side, lift, arm, along);
@@ -167,25 +190,27 @@ export class Wings {
     const out = Math.sin(fan), cos = Math.cos(plane), sin = Math.sin(plane);
     this.up.set(-f.side * sin, cos, 0);
     this.dir.set(f.side * out * cos, out * sin, Math.cos(fan)).addScaledVector(this.up, droop - 0.06).normalize();
-    this.base.addScaledVector(this.up, layer + along * 0.001); this.base.z += back;
+    this.base.addScaledVector(this.up, layer + along * 0.0006); this.base.z += back;
+    if (f.row === 'armpit' || f.row === 'lining') this.up.negate();
   }
 
   private blendFolded(f: Feather, fold: number) {
     const at = FOLDED[f.row as Exclude<Row, 'tail'>], angle = mix(at.angle[0], at.angle[1], f.t), end = mix(at.end[0], at.end[1], f.t);
-    const z = mix(at.z[0], at.z[1], f.t), lift = at.lift + (f.t - 0.5) * -0.002;
-    skin(this.base2, f.side, angle, z, lift);
-    skin(this.dir2, f.side, end, z + f.length * 0.97, lift + 0.002).sub(this.base2).normalize();
+    const small = f.row === 'primary' || f.row === 'secondary' ? 0.2 : 1, z = mix(at.z[0], at.z[1], f.t) + f.jitter * 0.009 * small, lift = at.lift + (f.t - 0.5) * -0.002;
+    // The quills are buried, or the front row would bristle at the neck.
+    skin(this.base2, f.side, angle, z, f.row === 'marginal' || f.row === 'scapular' ? -0.0035 : lift * 0.7);
+    skin(this.dir2, f.side, end + f.jitter * 0.09 * small, z + f.length * 0.97, lift + 0.002).sub(this.base2).normalize();
     const middle = (angle + end) / 2;
     this.up2.set(f.side * Math.sin(middle), Math.cos(middle), 0);
     this.base.lerp(this.base2, fold); this.dir.lerp(this.dir2, fold).normalize(); this.up.lerp(this.up2, fold).normalize();
   }
 
   private poseTail(f: Feather, p: WingPose) {
-    const fan = f.t * mix(0.13, 0.72, p.fan) + p.rudder * 0.5, roll = p.rudder * 0.9;
-    this.base.set(f.t * 0.013, 0.016 - Math.abs(f.t) * 0.004, 0.125);
+    const fan = f.t * mix(0.1, 0.72, p.fan) + p.rudder * 0.5, roll = p.rudder * 0.9;
+    this.base.set(f.t * 0.008, 0.0105 - Math.abs(f.t) * 0.003, 0.074);
     this.up.set(Math.sin(roll) + f.t * 0.12, Math.cos(roll), 0).normalize();
     this.dir.set(Math.sin(fan), 0, Math.cos(fan));
-    this.dir.addScaledVector(this.up, p.elevator - Math.abs(f.t) * 0.04 - this.dir.dot(this.up)).normalize();
+    this.dir.addScaledVector(this.up, p.elevator - Math.abs(f.t) * 0.03 - this.dir.dot(this.up)).normalize();
   }
 
   private write(mesh: THREE.InstancedMesh, i: number, width: number, thick: number, length: number) {

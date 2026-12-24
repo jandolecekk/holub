@@ -61,7 +61,7 @@ async function start() {
 
   element('loading').hidden = true;
   element('help').hidden = speed.hidden = false;
-  if (import.meta.env.DEV) Object.assign(window, { holub: { city, renderer, scene, chase, pigeon, effects, flight: () => flight } });
+  if (import.meta.env.DEV) Object.assign(window, { holub: { city, renderer, scene, sunset, chase, pigeon, effects, flight: () => flight } });
 }
 
 start().catch((error) => {

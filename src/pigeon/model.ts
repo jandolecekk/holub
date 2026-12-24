@@ -2,15 +2,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DAZE, FEET, type Flight } from './flight.ts';
 import { plumageMaterial } from './plumage.ts';
+import { eyeTexture, TILE } from './textures.ts';
 import { Wings, type WingPose } from './wings.ts';
 
-/** Bigger than life, so it reads well from the camera. */
-const SCALE = 2;
-const HIP = -0.055;
-/** How far the body sinks onto the legs when standing. */
-const STAND = -0.012;
+/** The model is in metres of a real rock dove (34 cm long, 67 cm span), drawn bigger so it reads well from the camera. */
+const SCALE = 2.6;
+/** Body height when standing, relative to the simulated middle, and where the legs leave it. */
+const STAND = -0.036, HIP = -0.068;
 
-const GREY = new THREE.Color(0x98a1b3), BELLY = new THREE.Color(0xa7aebb), RUMP = new THREE.Color(0xdfe2e6), HEAD = new THREE.Color(0x66728a), CHEST = new THREE.Color(0x7f7b92);
+const BACK = new THREE.Color(0x9297a3), BELLY = new THREE.Color(0x858a97), RUMP = new THREE.Color(0xd5d8dc), HEAD = new THREE.Color(0x656c7a), CHEST = new THREE.Color(0x67646f), THROAT = new THREE.Color(0x474e59);
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
 const ease = (from: number, to: number, rate: number, dt: number) => from + (to - from) * (1 - Math.exp(-rate * dt));
 /** The same number for the same moment, so glances look random but need no memory. */
@@ -19,44 +19,42 @@ const chance = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; retu
 export class PigeonModel {
   readonly object = new THREE.Group();
   readonly wings = new Wings();
-  /** Middle of the head in world space, for the dizzy stars. */
-  readonly headPosition = new THREE.Vector3();
   private readonly body = new THREE.Group();
   private readonly head = new THREE.Group();
-  private readonly pupils: THREE.Mesh[] = [];
+  private readonly eyes: THREE.Mesh[] = [];
   private readonly lids: THREE.Mesh[] = [];
   private readonly legs: { hip: THREE.Group; foot: THREE.Group; side: number }[] = [];
-  private readonly neck = new Neck();
+  private readonly torso = new Torso();
   private readonly pose: WingPose = { fold: 0, sweep: 0, phase: 0, beat: 0, raise: 0.1, fan: 0, rudder: 0, elevator: 0, puff: 0 };
   private stand = 0; private tuck = 0; private time = 0; private squash = 0;
   private readonly look = { x: 0, y: 0, z: 0 };
 
   constructor() {
-    const plumage = plumageMaterial();
-    const body = new THREE.Mesh(bodyGeometry(), plumage), neck = new THREE.Mesh(this.neck.geometry, plumage);
-    neck.frustumCulled = false;
-    const skull = new THREE.Mesh(headGeometry(), plumage);
-    this.head.add(skull);
-    const black = new THREE.MeshStandardMaterial({ color: 0x08080a, roughness: 0.15 }), lid = new THREE.MeshStandardMaterial({ color: HEAD, roughness: 0.8 });
+    const plumage = plumageMaterial(), torso = new THREE.Mesh(this.torso.geometry, plumage);
+    torso.frustumCulled = false;
+    const horn = new THREE.MeshStandardMaterial({ color: 0x2b282a, roughness: 0.42 }), cere = new THREE.MeshStandardMaterial({ color: 0xb5afa9, roughness: 0.95 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0x7d7a80, roughness: 0.8 }), eye = new THREE.MeshPhysicalMaterial({ map: eyeTexture(), roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.03 });
+    this.head.add(new THREE.Mesh(skullGeometry(), plumage), new THREE.Mesh(billGeometry(), horn), new THREE.Mesh(cereGeometry(), cere));
     for (const side of [-1, 1]) {
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 12, 8).scale(0.6, 1, 1), black);
-      const eyelid = new THREE.Mesh(new THREE.SphereGeometry(0.0138, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(side * -0.45), lid);
-      eyelid.position.set(side * 0.0265, 0.009, -0.014);
-      this.pupils.push(pupil); this.lids.push(eyelid); this.head.add(pupil, eyelid);
+      const ball = new THREE.Mesh(eyeGeometry(side), eye), lid = new THREE.Mesh(new THREE.SphereGeometry(0.0051, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(side * -Math.PI / 2), skin);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0041, 0.0004, 8, 28).rotateY(Math.PI / 2), skin);
+      for (const part of [ball, lid]) part.position.set(side * 0.0119, 0.0022, -0.0075);
+      ring.position.set(side * 0.0146, 0.0022, -0.0077); ring.rotation.set(0, side * 0.12, side * 0.1);
+      this.eyes.push(ball); this.lids.push(lid); this.head.add(ball, lid, ring);
     }
 
-    const leg = new THREE.MeshStandardMaterial({ color: 0xd2493f, roughness: 0.6 });
+    const scales = new THREE.MeshStandardMaterial({ color: 0x84403b, roughness: 0.62 }), down = new THREE.MeshStandardMaterial({ color: BELLY, roughness: 0.95 });
     for (const side of [-1, 1]) {
       const hip = new THREE.Group(), foot = new THREE.Group();
-      hip.position.set(side * 0.03, HIP, 0.02); foot.position.y = -0.1;
-      hip.add(new THREE.Mesh(new THREE.CapsuleGeometry(0.0062, 0.09, 4, 8).translate(0, -0.05, 0), leg));
-      hip.add(new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8).scale(0.02, 0.034, 0.024).translate(0, -0.008, 0), lid));
-      foot.add(new THREE.Mesh(footGeometry(), leg)); hip.add(foot);
+      hip.position.set(side * 0.0165, HIP, 0.008);
+      hip.add(new THREE.Mesh(limb([[0, 0.016, -0.004, 0.0135], [0, 0.002, 0.001, 0.0115], [0, -0.014, 0.006, 0.0075], [0, -0.026, 0.0095, 0.0036]]), down));
+      hip.add(new THREE.Mesh(limb([[0, -0.022, 0.009, 0.0024], [0, -0.03, 0.0105, 0.0027], [0, -0.045, 0.0055, 0.0019], [0, -0.0612, 0, 0.0024]]), scales));
+      foot.add(new THREE.Mesh(footGeometry(), scales), new THREE.Mesh(clawGeometry(), horn)); hip.add(foot);
       this.object.add(hip); this.legs.push({ hip, foot, side });
     }
-    this.body.add(body, neck, this.head, this.wings.object);
+    this.body.add(torso, this.head, this.wings.object);
     this.object.add(this.body);
-    this.object.traverse((part) => { if (part instanceof THREE.Mesh) part.castShadow = true; });
+    this.object.traverse((part) => { if (part instanceof THREE.Mesh) { part.castShadow = true; part.receiveShadow = true; } });
     this.object.scale.setScalar(SCALE);
     this.object.rotation.order = 'YXZ';
   }
@@ -75,8 +73,8 @@ export class PigeonModel {
     this.object.rotation.set(f.pitch * (f.pitch < 0 ? 0.72 : 1) + Math.atan(f.slopeAhead) * 0.55 * stand, -f.yaw, -f.roll + Math.atan(f.slopeRight) * 0.55 * stand);
 
     const step = Math.sin(f.stride);
-    this.body.rotation.set(0.5 * flare + stand * (0.3 + walking * -0.08) + this.squash * 0.25, 0, step * 0.07 * walking);
-    this.body.position.set(0, STAND * stand + Math.abs(Math.cos(f.stride)) * 0.006 * walking - this.squash * 0.025 * stand + Math.sin(f.wing) * -0.012 * f.flapping * (1 - stand), 0);
+    this.body.rotation.set(0.5 * flare + stand * (0.42 + walking * -0.14) + this.squash * 0.25, 0, step * 0.07 * walking);
+    this.body.position.set(0, STAND * stand + Math.abs(Math.cos(f.stride)) * 0.004 * walking - this.squash * 0.016 * stand + Math.sin(f.wing) * -0.008 * f.flapping * (1 - stand), 0);
     const flat = this.squash * (1 - stand);
     this.body.scale.set(1 + flat * 0.25, 1 + flat * 0.25 + Math.sin(time * 2.2) * 0.012 * stand, 1 - flat * 0.4);
 
@@ -93,7 +91,6 @@ export class PigeonModel {
     this.poseHead(f, walking, flare, dazed, dt);
     this.poseLegs(f, walking, flare);
     this.object.updateMatrixWorld();
-    this.head.getWorldPosition(this.headPosition);
   }
 
   /** Tip of a wing in world space. */
@@ -111,21 +108,20 @@ export class PigeonModel {
     look.x = ease(look.x, (tilt < 0.16 ? -0.35 : 0) * idle, 16, dt);
     const dizzy = Math.min(1, dazed * 2), spin = time * 9;
 
-    const lean = this.body.rotation.x;
-    head.position.set(
-      Math.cos(spin) * 0.014 * dizzy,
-      lerp(0.052 + flare * 0.03, 0.118, stand) + Math.sin(spin) * 0.006 * dizzy,
-      lerp(-0.196 + flare * 0.03 - this.tuck * 0.015, -0.128, stand) - bob * 0.022 * walking - nod * 0.02 * idle + this.squash * 0.03,
-    );
-    head.rotation.set(-lean - f.pitch * 0.55 * (1 - stand) + look.x + Math.cos(spin) * 0.2 * dizzy, look.y, look.z + Math.sin(spin) * 0.35 * dizzy, 'YXZ');
-    this.neck.follow(head.position);
+    // The head is placed level with the world and then brought into the leaning body.
+    const lean = this.body.rotation.x, cos = Math.cos(lean), sin = Math.sin(lean);
+    const up = lerp(0.0175 + flare * 0.018, 0.083, stand) + Math.sin(spin) * 0.004 * dizzy;
+    const ahead = lerp(0.114 - flare * 0.018 + this.tuck * 0.004, 0.058, stand) + bob * 0.0135 * walking + nod * 0.012 * idle - this.squash * 0.02;
+    head.position.set(Math.cos(spin) * 0.009 * dizzy, up * cos - ahead * sin * stand, -ahead * (stand ? cos : 1) - up * sin * stand);
+    head.rotation.set(-lean - f.pitch * 0.55 * (1 - stand) - 0.06 * stand + look.x + Math.cos(spin) * 0.2 * dizzy, look.y, look.z + Math.sin(spin) * 0.35 * dizzy, 'YXZ');
+    this.torso.follow(head, stand);
 
-    // The eyes never quite agree on where to look.
-    const blink = Math.max(Math.sin(time * 1.3) > 0.992 ? 1 : 0, dizzy * 0.35);
-    this.pupils.forEach((pupil, i) => {
+    // Dizzy eyes roll, each at its own pace; the lids droop with them.
+    const blink = Math.max(Math.sin(time * 1.3) > 0.992 ? 1 : 0, dizzy * 0.42);
+    this.eyes.forEach((eye, i) => {
       const side = i ? 1 : -1, swirl = spin * 1.4 + i * 2.4;
-      pupil.position.set(side * 0.0385, 0.009 + (i ? 0.0035 : -0.001) + Math.sin(swirl) * 0.005 * dizzy, -0.0165 + (i ? -0.0015 : 0.002) + Math.cos(swirl) * 0.005 * dizzy);
-      this.lids[i].rotation.z = side * lerp(i ? 0.3 : 0.75, -0.55, blink);
+      eye.rotation.set(0, side * -0.1 + Math.cos(swirl) * 0.4 * dizzy, Math.sin(swirl) * 0.4 * dizzy);
+      this.lids[i].rotation.z = side * Math.PI * lerp(0.8, 0, blink);
     });
   }
 
@@ -135,116 +131,178 @@ export class PigeonModel {
       const swing = Math.sin(f.stride + (side > 0 ? Math.PI : 0)), lift = Math.max(0, Math.cos(f.stride + (side > 0 ? Math.PI : 0)));
       // Tucked back under the tail in flight, reaching forward to land.
       hip.rotation.set(1.62 * away + 0.75 * flare + swing * 0.5 * walking * stand, 0, side * 0.1 * flare);
-      hip.position.y = HIP + 0.03 * away + lift * 0.014 * walking * stand;
+      hip.position.y = HIP + 0.034 * away + lift * 0.009 * walking * stand;
       // Standing feet touch down exactly at the bottom of the simulated pigeon.
-      foot.position.y = lerp(-0.1, -(FEET / SCALE) - HIP + 0.004, stand);
+      foot.position.y = lerp(-0.0615, -(FEET / SCALE) - HIP + 0.0016, stand);
       foot.rotation.x = 1.2 * away - 0.5 * flare - swing * 0.5 * walking * stand + slope * 0.4 + lift * 0.5 * walking * stand;
-      hip.scale.setScalar(lerp(0.8, 1, 1 - away));
+      // Fully tucked legs disappear in the belly feathers.
+      hip.visible = away < 0.92;
+      hip.scale.setScalar(lerp(0.7, 1, 1 - away));
     }
   }
 }
 
-/** Body rings: z, half width, half height, centre height. */
+/** Body from the tail to the shoulders: z, half width, height above and below the centre, centre height. */
 const BODY = [
-  [-0.142, 0.001, 0.001, 0.008], [-0.138, 0.024, 0.024, 0.008], [-0.125, 0.043, 0.043, 0.007], [-0.1, 0.06, 0.06, 0.004], [-0.06, 0.073, 0.071, 0],
-  [-0.01, 0.077, 0.074, -0.002], [0.045, 0.069, 0.065, 0], [0.09, 0.052, 0.047, 0.005], [0.13, 0.033, 0.027, 0.011], [0.16, 0.017, 0.012, 0.014], [0.172, 0.001, 0.001, 0.014],
+  [0.094, 0.0008, 0.0008, 0.0008, 0.009], [0.09, 0.007, 0.004, 0.0055, 0.009], [0.078, 0.0155, 0.0095, 0.0135, 0.0085], [0.06, 0.0265, 0.0175, 0.0245, 0.006], [0.04, 0.0365, 0.0265, 0.0345, 0.0035],
+  [0.015, 0.0445, 0.035, 0.0425, 0.001], [-0.01, 0.0475, 0.0385, 0.046, 0], [-0.032, 0.0462, 0.0385, 0.0455, 0.0008], [-0.05, 0.0418, 0.036, 0.0412, 0.0025],
 ];
+const AROUND = 40, STATIC = 24, NECK = 26, REPEAT = 2;
 
-function bodyGeometry(): THREE.BufferGeometry {
-  const curve = new THREE.CatmullRomCurve3(BODY.map(([z, w]) => new THREE.Vector3(w, 0, z))), heights = new THREE.CatmullRomCurve3(BODY.map(([z, , h, y]) => new THREE.Vector3(h, y, z)));
-  const rings = 30, around = 26;
-  return loft(rings, around, (u, angle, out, color) => {
-    const w = curve.getPoint(u), h = heights.getPoint(u), up = Math.cos(angle);
-    out.set(Math.sin(angle) * Math.max(0, w.x), h.y + up * Math.max(0, h.x), w.z);
-    color.copy(BELLY).lerp(GREY, smoothstep(up, -0.4, 0.4)).lerp(CHEST, smoothstep(-w.z, 0.03, 0.1));
-    color.lerp(RUMP, smoothstep(w.z, 0.085, 0.105) * (1 - smoothstep(w.z, 0.135, 0.155)) * smoothstep(up, 0, 0.5));
-    return 0.75 * smoothstep(-w.z, 0.06, 0.115) * smoothstep(up, -0.9, 0.1);
-  });
-}
-
-/** The neck is rebuilt every frame, so the head can move freely without a visible joint. */
-class Neck {
-  readonly geometry: THREE.BufferGeometry;
-  private static readonly RINGS = 12;
-  private static readonly AROUND = 22;
-  private readonly middle = new THREE.Vector3(); private readonly tangent = new THREE.Vector3(); private readonly side = new THREE.Vector3();
-  private readonly front = new THREE.Vector3(); private readonly at = new THREE.Vector3(); private readonly normal = new THREE.Vector3();
+/** Body and neck in one skin. The neck part is rebuilt every frame to meet the head, so no joint ever shows. */
+class Torso {
+  readonly geometry = new THREE.BufferGeometry();
+  private readonly position: Float32Array; private readonly normal: Float32Array;
+  private readonly start = new THREE.Vector3(0, 0.0025, -0.05); private readonly end = new THREE.Vector3(); private readonly leave = new THREE.Vector3(); private readonly arrive = new THREE.Vector3();
+  private readonly at = new THREE.Vector3(); private readonly tangent = new THREE.Vector3(); private readonly side = new THREE.Vector3(); private readonly over = new THREE.Vector3(); private readonly turned = new THREE.Vector3();
 
   constructor() {
-    this.geometry = loft(Neck.RINGS, Neck.AROUND, (u, _angle, out, color) => {
-      out.set(0, 0, 0); color.copy(CHEST).lerp(HEAD, smoothstep(u, 0.7, 0.95));
-      return 1 - smoothstep(u, 0.72, 0.95) * 0.95;
-    }, true);
-  }
-
-  follow(head: THREE.Vector3) {
-    const position = this.geometry.attributes.position as THREE.BufferAttribute, normal = this.geometry.attributes.normal as THREE.BufferAttribute;
-    const bx = 0, by = 0.012, bz = -0.07, { middle, tangent, side, front, at } = this;
-    middle.set(head.x * 0.4, lerp(by, head.y, 0.42) + 0.004, lerp(bz, head.z, 0.72));
-    for (let j = 0, v = 0; j <= Neck.RINGS; j++) {
-      const u = j / Neck.RINGS, a = (1 - u) * (1 - u), b = 2 * u * (1 - u), c = u * u;
-      at.set(a * bx + b * middle.x + c * head.x, a * by + b * middle.y + c * head.y, a * bz + b * middle.z + c * head.z);
-      tangent.set((1 - u) * (middle.x - bx) + u * (head.x - middle.x), (1 - u) * (middle.y - by) + u * (head.y - middle.y), (1 - u) * (middle.z - bz) + u * (head.z - middle.z)).normalize();
-      side.set(1, 0, 0).addScaledVector(tangent, -tangent.x).normalize();
-      front.crossVectors(side, tangent);
-      const radius = lerp(0.066, 0.031, smoothstep(u, 0, 0.92));
-      for (let i = 0; i <= Neck.AROUND; i++, v++) {
-        const angle = (i / Neck.AROUND) * Math.PI * 2;
-        this.normal.copy(side).multiplyScalar(-Math.sin(angle)).addScaledVector(front, -Math.cos(angle));
-        position.setXYZ(v, at.x + this.normal.x * radius, at.y + this.normal.y * radius, at.z + this.normal.z * radius);
-        normal.setXYZ(v, this.normal.x, this.normal.y, this.normal.z);
+    const rings = STATIC + NECK, count = (rings + 1) * (AROUND + 1), index: number[] = [];
+    this.position = new Float32Array(count * 3); this.normal = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3), sheen = new Float32Array(count * 2), uv = new Float32Array(count * 2), color = new THREE.Color();
+    const shape = new THREE.CatmullRomCurve3(BODY.map(([z, w, u]) => new THREE.Vector3(z, w, u))), rest = new THREE.CatmullRomCurve3(BODY.map(([z, , , d, y]) => new THREE.Vector3(z, d, y)));
+    let along = 0, before = 0;
+    for (let j = 0, v = 0; j <= rings; j++) {
+      const inNeck = Math.max(0, (j - STATIC) / NECK), a = shape.getPoint(Math.min(1, j / STATIC)), b = rest.getPoint(Math.min(1, j / STATIC));
+      const width = inNeck ? girth(inNeck, 1)[0] : Math.max(0.0006, a.y), place = inNeck ? -0.05 - inNeck * 0.07 : a.x;
+      // Feathers keep their shape: a thinner ring carries smaller ones.
+      if (j) along -= (Math.abs(place - before) * REPEAT) / (Math.PI * 2 * Math.max(width, 0.012)) * 1.15;
+      before = place;
+      for (let i = 0; i <= AROUND; i++, v++) {
+        const angle = (i / AROUND) * Math.PI * 2, up = Math.cos(angle);
+        if (!inNeck) this.position.set([Math.sin(angle) * width, b.z + up * Math.max(0.0006, up > 0 ? a.z : b.y), a.x], v * 3);
+        color.copy(BELLY).lerp(BACK, smoothstep(up, -0.3, 0.45));
+        color.lerp(RUMP, smoothstep(place, 0.02, 0.034) * (1 - smoothstep(place, 0.064, 0.08)) * smoothstep(up, 0.1, 0.55));
+        color.lerp(CHEST, smoothstep(-place, 0.018, 0.062)).lerp(THROAT, smoothstep(inNeck, 0.12, 0.45)).lerp(HEAD, smoothstep(inNeck, 0.78, 0.98));
+        colors.set([color.r, color.g, color.b], v * 3);
+        // Purple gloss on the upper breast, green up the neck, plain grey head.
+        sheen.set([smoothstep(-place, 0.036, 0.066) * (1 - smoothstep(inNeck, 0.74, 0.94)) * (0.8 + 0.2 * up), 1 - smoothstep(inNeck, 0.12, 0.55)], v * 2);
+        uv.set([(i / AROUND) * REPEAT, along], v * 2);
+        if (j < rings && i < AROUND) index.push(v, v + 1, v + AROUND + 1, v + AROUND + 1, v + 1, v + AROUND + 2);
       }
     }
-    position.needsUpdate = normal.needsUpdate = true;
+    this.geometry.setAttribute('position', new THREE.BufferAttribute(this.position, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geometry.setAttribute('normal', new THREE.BufferAttribute(this.normal, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    this.geometry.setAttribute('sheen', new THREE.BufferAttribute(sheen, 2));
+    this.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    this.geometry.setIndex(index);
+    this.smooth(0, STATIC - 2);
+  }
+
+  follow(head: THREE.Object3D, stand: number) {
+    const { start, end, leave, arrive, at, tangent, side, over, position } = this;
+    head.updateMatrix();
+    end.set(0, -0.004, 0.0035).applyMatrix4(head.matrix);
+    const far = end.distanceTo(start);
+    this.turned.set(0, -0.35, -1).normalize().transformDirection(head.matrix);
+    arrive.copy(end).sub(start).normalize().addScaledVector(this.turned, 0.75).normalize().multiplyScalar(far * 0.95);
+    leave.set(0, 0.12, -1).normalize().multiplyScalar(far * 0.95);
+    for (let j = 1; j <= NECK; j++) {
+      const t = j / NECK, t2 = t * t, t3 = t2 * t;
+      at.copy(start).multiplyScalar(2 * t3 - 3 * t2 + 1).addScaledVector(leave, t3 - 2 * t2 + t).addScaledVector(end, 3 * t2 - 2 * t3).addScaledVector(arrive, t3 - t2);
+      tangent.copy(start).multiplyScalar(6 * t2 - 6 * t).addScaledVector(leave, 3 * t2 - 4 * t + 1).addScaledVector(end, 6 * t - 6 * t2).addScaledVector(arrive, 3 * t2 - 2 * t).normalize();
+      side.set(1, 0, 0).addScaledVector(tangent, -tangent.x).normalize();
+      over.crossVectors(side, tangent);
+      const [w, u, d] = girth(t, stand);
+      for (let i = 0, v = (STATIC + j) * (AROUND + 1) * 3; i <= AROUND; i++, v += 3) {
+        const angle = (i / AROUND) * Math.PI * 2, x = Math.sin(angle) * w, cos = Math.cos(angle), y = cos * (cos > 0 ? u : d);
+        position[v] = at.x + side.x * x + over.x * y; position[v + 1] = at.y + side.y * x + over.y * y; position[v + 2] = at.z + side.z * x + over.z * y;
+      }
+    }
+    this.smooth(STATIC - 2, STATIC + NECK);
+    this.geometry.attributes.position.needsUpdate = this.geometry.attributes.normal.needsUpdate = true;
+  }
+
+  /** Normals from the neighbouring points of the grid. */
+  private smooth(from: number, to: number) {
+    const p = this.position, n = this.normal, row = AROUND + 1, last = STATIC + NECK;
+    for (let j = from; j <= to; j++) for (let i = 0; i <= AROUND; i++) {
+      const a = (j * row + ((i + 1) % AROUND)) * 3, b = (j * row + ((i + AROUND - 1) % AROUND)) * 3, c = (Math.min(last, j + 1) * row + i) * 3, d = (Math.max(0, j - 1) * row + i) * 3;
+      const ax = p[a] - p[b], ay = p[a + 1] - p[b + 1], az = p[a + 2] - p[b + 2], bx = p[c] - p[d], by = p[c + 1] - p[d + 1], bz = p[c + 2] - p[d + 2];
+      const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, length = Math.hypot(x, y, z) || 1, v = (j * row + i) * 3;
+      n[v] = x / length; n[v + 1] = y / length; n[v + 2] = z / length;
+    }
   }
 }
 
-type Skin = (u: number, angle: number, out: THREE.Vector3, color: THREE.Color) => number;
+/** Half width and height above and below the middle of the neck, from the shoulders (0) to inside the skull (1). */
+function girth(t: number, stand: number): [number, number, number] {
+  // Stretched out in flight the neck is an even taper, drawn up it swells into a breast.
+  const slim = lerp(t ** 1.25, smoothstep(t, 0, 0.8), stand);
+  return [lerp(0.0418, 0.0138, slim), lerp(0.036, 0.0142, slim), lerp(0.0412, 0.0142, slim ** 0.85)];
+}
 
-/** A closed tube with vertex colours. The callback returns the sheen, 0 to 1. `inward` flips the faces. */
-function loft(rings: number, around: number, shape: Skin, inward = false): THREE.BufferGeometry {
+/** Skull from the back to the base of the bill: z, half width, above, below, centre height. */
+const SKULL = [
+  [0.0165, 0.0006, 0.0006, 0.0006, -0.001], [0.0155, 0.0052, 0.0055, 0.0052, -0.001], [0.0115, 0.0107, 0.0113, 0.0108, -0.001], [0.005, 0.0142, 0.0149, 0.0143, -0.0008], [-0.002, 0.0152, 0.0158, 0.0149, -0.0005], [-0.009, 0.0143, 0.0148, 0.0135, -0.0006],
+  [-0.0155, 0.0117, 0.0121, 0.0111, -0.0016], [-0.021, 0.0082, 0.0083, 0.0079, -0.003], [-0.0255, 0.0053, 0.005, 0.0053, -0.0043], [-0.0275, 0.003, 0.0026, 0.003, -0.0048], [-0.028, 0.0004, 0.0004, 0.0004, -0.0048],
+];
+
+function skullGeometry(): THREE.BufferGeometry {
+  const rings = 30, around = 32, shape = new THREE.CatmullRomCurve3(SKULL.map(([z, w, u]) => new THREE.Vector3(z, w, u))), rest = new THREE.CatmullRomCurve3(SKULL.map(([z, , , d, y]) => new THREE.Vector3(z, d, y)));
   const position: number[] = [], colors: number[] = [], sheen: number[] = [], uv: number[] = [], index: number[] = [];
-  const point = new THREE.Vector3(), color = new THREE.Color();
-  for (let j = 0; j <= rings; j++) for (let i = 0; i <= around; i++) {
-    sheen.push(shape(j / rings, (i / around) * Math.PI * 2, point, color));
-    position.push(point.x, point.y, point.z); colors.push(color.r, color.g, color.b); uv.push(i / around, j / rings);
-    if (j < rings && i < around) { const a = j * (around + 1) + i, b = a + around + 1; index.push(...(inward ? [a, a + 1, b, b, a + 1, b + 1] : [a, b, a + 1, b, b + 1, a + 1])); }
+  for (let j = 0, v = 0; j <= rings; j++) {
+    const a = shape.getPoint(j / rings), b = rest.getPoint(j / rings);
+    for (let i = 0; i <= around; i++, v++) {
+      const angle = (i / around) * Math.PI * 2, up = Math.cos(angle), pale = 1 + 0.12 * smoothstep(-a.x, 0.012, 0.026);
+      position.push(Math.sin(angle) * Math.max(0.0003, a.y), b.z + up * Math.max(0.0003, up > 0 ? a.z : b.y), a.x);
+      colors.push(HEAD.r * pale, HEAD.g * pale, HEAD.b * pale); sheen.push(0, 0); uv.push((i / around) * REPEAT, (-j / rings) * 9 / TILE * REPEAT);
+      if (j < rings && i < around) index.push(v, v + 1, v + around + 1, v + around + 1, v + 1, v + around + 2);
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setAttribute('sheen', new THREE.Float32BufferAttribute(sheen, 1));
+  geometry.setAttribute('sheen', new THREE.Float32BufferAttribute(sheen, 2));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
   return geometry;
 }
 
-/** Skull, beak, cere and eyeballs in one piece. */
-function headGeometry(): THREE.BufferGeometry {
-  const paint = (geometry: THREE.BufferGeometry, hex: number | THREE.Color) => {
-    const color = new THREE.Color(hex), count = geometry.attributes.position.count, colors = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) color.toArray(colors, i * 3);
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geometry.setAttribute('sheen', new THREE.BufferAttribute(new Float32Array(count), 1));
-    // One corner of the feather pattern, so beak and eyes stay plain.
-    geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2).fill(0.0227), 2));
-    return geometry;
-  };
-  const ball = (x: number, y: number, z: number) => new THREE.SphereGeometry(1, 20, 14).scale(x, y, z);
-  const beak = new THREE.ConeGeometry(0.0125, 0.05, 12, 4).rotateX(-Math.PI / 2).scale(0.85, 0.8, 1);
-  const points = beak.attributes.position;
-  for (let i = 0; i < points.count; i++) { const reach = Math.max(0, -points.getZ(i) + 0.005); points.setY(i, points.getY(i) - reach * reach * 9); }
-  beak.computeVertexNormals();
-  const parts = [paint(ball(0.0335, 0.036, 0.043), HEAD), paint(beak.translate(0, -0.006, -0.058), 0x2b2a30)];
-  for (const side of [-1, 1]) {
-    parts.push(paint(ball(0.0075, 0.0065, 0.011).translate(side * 0.0055, 0.0045, -0.045), 0xece6dc));
-    parts.push(paint(ball(0.0125, 0.0125, 0.0125).translate(side * 0.0275, 0.009, -0.0145), 0xff6a14));
+/** A round limb through points with a radius each: x, y, z, r. */
+function limb(points: number[][], flat = 1): THREE.BufferGeometry {
+  const path = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z))), sides = 10, rings = points.length * 4;
+  const geometry = new THREE.TubeGeometry(path, rings, 1, sides), position = geometry.attributes.position, center = new THREE.Vector3();
+  for (let j = 0, v = 0; j <= rings; j++) {
+    const k = (j / rings) * (points.length - 1), i = Math.min(points.length - 2, Math.floor(k)), r = lerp(points[i][3], points[i + 1][3], k - i);
+    path.getPointAt(j / rings, center);
+    for (let s = 0; s <= sides; s++, v++) position.setXYZ(v, center.x + (position.getX(v) - center.x) * r, center.y + (position.getY(v) - center.y) * r * flat, center.z + (position.getZ(v) - center.z) * r);
   }
-  return mergeGeometries(parts);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
+/** Slim bill: the upper half overhangs with a small hook, a dark gape shows between the two. */
+function billGeometry(): THREE.BufferGeometry {
+  return mergeGeometries([
+    limb([[0, -0.0036, -0.022, 0.0044], [0, -0.0038, -0.029, 0.0034], [0, -0.0043, -0.036, 0.0025], [0, -0.0056, -0.0425, 0.0017], [0, -0.0082, -0.0462, 0.0003]], 0.82),
+    limb([[0, -0.0068, -0.021, 0.0036], [0, -0.0071, -0.03, 0.0025], [0, -0.0073, -0.038, 0.0016], [0, -0.0072, -0.0432, 0.0003]], 0.7),
+  ]);
+}
+
+/** The chalky swelling over the nostrils. */
+function cereGeometry(): THREE.BufferGeometry {
+  return mergeGeometries([-1, 1].map((side) => new THREE.SphereGeometry(1, 16, 12).scale(0.0025, 0.0021, 0.0052).rotateX(-0.3).rotateY(side * 0.2).translate(side * 0.0018, 0.0001, -0.0288)));
+}
+
+/** An eyeball with the iris laid flat over the outward side. */
+function eyeGeometry(side: number): THREE.BufferGeometry {
+  const r = 0.0047, geometry = new THREE.SphereGeometry(r, 24, 18), position = geometry.attributes.position, uv = geometry.attributes.uv;
+  for (let i = 0; i < position.count; i++) {
+    const outward = position.getX(i) * side > 0 ? 1 : 1.4;
+    uv.setXY(i, 0.5 + position.getZ(i) / (r * 1.8) * outward, 0.5 + position.getY(i) / (r * 1.8) * outward);
+  }
+  return geometry;
+}
+
+const TOES: [angle: number, length: number][] = [[0, 0.029], [0.62, 0.023], [-0.62, 0.023], [Math.PI, 0.0135]];
+
 function footGeometry(): THREE.BufferGeometry {
-  const toe = (angle: number, length: number) => new THREE.CapsuleGeometry(0.0052, length, 3, 6).rotateX(Math.PI / 2).translate(0, 0, -length / 2).rotateY(angle);
-  return mergeGeometries([toe(0, 0.042), toe(0.6, 0.036), toe(-0.6, 0.036), toe(Math.PI, 0.022)]);
+  return mergeGeometries(TOES.map(([angle, l]) => limb([[0, 0.002, 0.001, 0.0022], [0, 0.0012, -l * 0.3, 0.0018], [0, 0.0004, -l * 0.62, 0.0019], [0, 0, -l, 0.0012]]).rotateY(angle)));
+}
+
+function clawGeometry(): THREE.BufferGeometry {
+  return mergeGeometries(TOES.map(([angle, l]) => limb([[0, 0.0003, -l * 0.95, 0.0012], [0, 0.0004, -l - 0.003, 0.0008], [0, -0.0009, -l - 0.0058, 0.0001]]).rotateY(angle)));
 }
