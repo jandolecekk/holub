@@ -8,7 +8,7 @@ import { CityTrace } from './city-trace.ts';
 import { CloseUp } from './close-up.ts';
 import { Food } from './food.ts';
 import { Footing } from './footing.ts';
-import { isQuiet, planLayout, planWalks, type StatueSpot, type TableSpot } from './layout.ts';
+import { isQuiet, planLayout, planWalks, type Pedestal, type StatueSpot, type TableSpot } from './layout.ts';
 import { say, type Voice } from './lines.ts';
 import { createPerson, People, setMood, type Person } from './people.ts';
 import { GEAR } from './person-model.ts';
@@ -19,7 +19,7 @@ import { crown, Statues } from './statues.ts';
 import { Trams, type Tram, type TramCar } from './trams.ts';
 import { Terraces, Wedding } from './venues.ts';
 
-const PAUSE = 0.22, SPLASH = 1.5, MAX_FALLING = 24;
+const PAUSE = 0.22, SPLASH = 1.9, MAX_FALLING = 24;
 
 let mayDrop: () => boolean = () => true;
 /** Lets the rules decide whether the pigeon has anything left. Asked once before each dropping. */
@@ -69,7 +69,7 @@ class Life {
     const footing = new Footing(heights, city.map.water);
     const corners = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g).attributes.position.array as Float32Array;
     this.city = new CityTrace(city.width, city.depth, [corners(city.buildings), corners(city.bridges)], (x, z) => heights.ground(x, z), (x, z) => footing.water(x, z));
-    const layout = planLayout(city.map, routes, footing), net = planWalks(routes, footing);
+    const layout = planLayout(city.map, routes, footing, (city as { pedestals?: Pedestal[] }).pedestals), net = planWalks(routes, footing);
 
     this.people = new People(net, footing);
     this.cars = new Cars(layout.cars);
@@ -85,11 +85,12 @@ class Life {
     this.marker = new THREE.Mesh(markerGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10 }));
     this.marker.renderOrder = 6; this.marker.visible = false;
 
+    // Pictures of the scene taken by other parts leave these out.
+    this.marker.userData.playerOnly = this.closeUp.mesh.userData.playerOnly = true;
     const group = new THREE.Group();
     group.name = 'life';
     this.bubbles = new Bubbles(group);
-    this.closeUp.listen(this.people.mesh.mesh);
-    group.add(this.people.mesh.mesh, this.cars.group, this.trams.group, this.statues.group, this.terraces.mesh, this.wedding.group, this.food.group, this.splats.group, this.blobs, this.marker, this.closeUp.mesh);
+    group.add(this.people.group, this.cars.group, this.trams.group, this.statues.group, this.terraces.mesh, this.wedding.group, this.food.group, this.splats.group, this.blobs, this.marker, this.closeUp.mesh, this.closeUp.probe);
     scene.add(group);
     if (import.meta.env.DEV) Object.assign(window, { holubLife: this });
   }
@@ -132,6 +133,8 @@ class Life {
 
   /** First thing on a short stretch of the way down. */
   private find(s: Segment): Found | null {
+    // Nothing to hit stands this high above the roofs and streets, so most of a long fall costs almost nothing.
+    if (Math.min(s.y0, s.y1) - this.context.city.heights.surface(s.x1, s.z1) > 14) return null;
     let first: Found | null = null;
     const offer = (found: Found | null) => { if (found && (!first || found.contact.t < first.contact.t)) first = found; };
     const solid = this.city.trace(s), person = this.people.trace(s), car = this.cars.trace(s), tram = this.trams.trace(s), statue = this.statues.trace(s), table = this.terraces.trace(s), arch = this.wedding.trace(s);
@@ -153,7 +156,8 @@ class Life {
     this.marker.quaternion.setFromUnitVectors(UP, new THREE.Vector3(c.nx, c.ny, c.nz));
     this.marker.scale.setScalar(Math.min(2, Math.max(0.55, distance * 0.022)));
     const found = target as Found | null;
-    const onTarget = found && (found.kind !== 'city' || this.people.closest(c.x, c.y, c.z, SPLASH));
+    // For people it counts where they will be when it lands, so a yellow ring means a hit.
+    const onTarget = found && (found.kind === 'city' || found.kind === 'person' ? this.people.closest(c.x, c.y, c.z, SPLASH, landing.seconds) : true);
     this.marker.material.color.set(onTarget ? 0xffc21a : 0xffffff);
   }
 
@@ -240,7 +244,7 @@ class Life {
       }
       case 'arch': this.wedding.celebrate(null); this.confetti(c); this.speak('wedding', () => ({ x: at.x, y: at.y + 0.5, z: at.z })); return this.hit('wedding', null, at);
       case 'city': {
-        this.splats.stain(c, 0.75 + Math.random() * 0.35);
+        this.splats.stain(c, 1 + Math.random() * 0.4);
         const witnesses = this.witness({ x: c.x, y: c.y, z: c.z }, 7, 0.2, null);
         if (witnesses[0] && Math.random() < 0.6) this.speakPerson('miss', witnesses[0]);
       }

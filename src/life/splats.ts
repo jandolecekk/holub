@@ -20,7 +20,7 @@ export class Splats {
     const plane = new THREE.PlaneGeometry(1, 1), stain = new THREE.InstancedBufferAttribute(new Float32Array(DECALS), 1);
     for (let i = 0; i < DECALS; i++) stain.array[i] = i % STAINS;
     plane.setAttribute('stain', stain);
-    const material = new THREE.MeshStandardMaterial({ map: stainTexture(), transparent: true, depthWrite: false, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, side: THREE.DoubleSide });
+    const material = new THREE.MeshStandardMaterial({ map: stainTexture(), transparent: true, depthWrite: false, roughness: 0.35, emissive: 0x3a3a34, emissiveIntensity: 0.6, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, side: THREE.DoubleSide });
     material.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float stain;')
         .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vec2((uv.x + stain) / ${STAINS.toFixed(1)}, uv.y);`);

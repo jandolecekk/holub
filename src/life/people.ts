@@ -3,7 +3,7 @@ import type { Flight } from '../pigeon/flight.ts';
 import { hitCylinder, type Contact, type Segment } from './ballistics.ts';
 import type { Footing } from './footing.ts';
 import { corner, walkAt, type WalkNet, type WalkStart } from './layout.ts';
-import { GEAR, PeopleMesh, type PersonLook } from './person-model.ts';
+import { GEAR, packLook, PeopleMesh, type PersonLook } from './person-model.ts';
 import { between, pick } from './random.ts';
 
 export type Mood = 'calm' | 'look' | 'startled' | 'angry' | 'run' | 'umbrella' | 'photo' | 'cheer' | 'duck';
@@ -11,7 +11,7 @@ export type Role = 'tourist' | 'terrace' | 'wedding';
 
 export interface Person {
   x: number; y: number; z: number; yaw: number; home: number;
-  role: Role; look: PersonLook; gear: number; scale: number; seated: boolean;
+  role: Role; look: PersonLook; colors: Float32Array | null; gear: number; scale: number; seated: boolean;
   mood: Mood; moodLeft: number; next: Mood | null; clock: number; splatLeft: number;
   /** Smoothed pose: legs, arms, head up, lean. */
   pose: [number, number, number, number, number, number];
@@ -22,7 +22,7 @@ export interface Person {
 }
 interface Walker { id: number; distance: number; direction: 1 | -1; speed: number; side: number; pause: number; turns: number }
 
-const REACH = 235, WALKERS = 330, CAPACITY = 620;
+const REACH = 235, WALKERS = 290, CAPACITY = 620, DETAIL = 60;
 const SKINS = [0xf2cdb0, 0xe2ae88, 0xc88a62, 0x9a6240, 0x6b4129, 0xf6d9c4], HAIRS = [0x2a1c14, 0x5a3a20, 0x8a5a2a, 0xcaa35c, 0x8d8d8d, 0x15120f, 0x9c3f1c];
 const SHIRTS = [0xd94f3d, 0x3d7ea6, 0xf0c24b, 0x5a9367, 0xeeeae0, 0x8a5fa0, 0xe58a3c, 0x2f3e5c, 0xe39ab0, 0x74b3b0], TROUSERS = [0x2e3a52, 0x5b5040, 0x22242a, 0x8b7d66, 0x40566e, 0x9aa0a6];
 const color = (hex: number) => new THREE.Color(hex);
@@ -37,13 +37,14 @@ export function createPerson(role: Role, at: { x: number; y: number; z: number; 
   if (Math.random() < 0.22) gear |= GEAR.hat; else if (Math.random() < 0.3) gear |= GEAR.bun;
   if (Math.random() < 0.25) gear |= GEAR.dress;
   return {
-    x: at.x, y: at.y, z: at.z, yaw: at.yaw, home: at.yaw, role, look: randomLook(), gear, scale: between(0.92, 1.08), seated: false,
+    x: at.x, y: at.y, z: at.z, yaw: at.yaw, home: at.yaw, role, look: randomLook(), colors: null, gear, scale: between(0.92, 1.08), seated: false,
     mood: 'calm', moodLeft: 0, next: null, clock: Math.random() * 20, splatLeft: 0, pose: [0, 0, 0, 0, 0, 0], grown: 1, walk: null, hidden: false, ...change,
   };
 }
 
 export class People {
-  readonly mesh = new PeopleMesh(CAPACITY);
+  readonly group = new THREE.Group();
+  private readonly detailed = new PeopleMesh(CAPACITY, false); private readonly distant = new PeopleMesh(CAPACITY, true);
   /** Everyone near the pigeon this frame. */
   readonly near: Person[] = [];
   private readonly walkers: Person[] = [];
@@ -51,7 +52,10 @@ export class People {
   private readonly net: WalkNet; private readonly footing: Footing;
   private starts: WalkStart[] = []; private startWeights: number[] = []; private startX = Infinity; private startZ = Infinity;
 
-  constructor(net: WalkNet, footing: Footing) { this.net = net; this.footing = footing; }
+  constructor(net: WalkNet, footing: Footing) {
+    this.net = net; this.footing = footing;
+    this.group.add(this.detailed.mesh, this.distant.mesh);
+  }
 
   /** People with a place of their own: guests, car owners, the wedding. */
   add(person: Person): Person { this.standing.push(person); return person; }
@@ -70,9 +74,9 @@ export class People {
       this.near.push(p);
     }
     for (const p of this.standing) if (!p.hidden && (p.x - f.x) ** 2 + (p.z - f.z) ** 2 < REACH ** 2) this.near.push(p);
-    this.mesh.begin();
+    this.detailed.begin(); this.distant.begin();
     for (const p of this.near) this.act(p, dt, f);
-    this.mesh.end();
+    this.detailed.end(); this.distant.end();
   }
 
   private findStarts(f: Flight) {
@@ -90,7 +94,7 @@ export class People {
     // New people appear far away, where nobody notices.
     if (!anywhere && Math.hypot(start.x - f.x, start.z - f.z) < 110) return;
     const kind = this.net.walks[start.walk].kind, guided = kind !== 'path' && Math.random() < 0.05;
-    const size = guided ? 9 : pick([1, 1, 2, 2, 3]), direction = Math.random() < 0.5 ? 1 : -1, speed = guided ? 0.9 : between(0.8, 1.5);
+    const size = guided ? 9 : pick([1, 1, 2, 2, 3]), direction = Math.random() < 0.5 ? 1 : -1, speed = guided ? 0.6 : between(0.45, 0.95);
     const wide = kind === 'bridge' ? 3.4 : kind === 'street' ? 2 : kind === 'square' ? 1.5 : 0.8, side = between(-wide, wide);
     for (let k = 0; k < size && this.walkers.length < WALKERS; k++) {
       const p = createPerson('tourist', { x: start.x, y: 0, z: start.z, yaw: 0 }, { grown: anywhere ? 1 : 0 });
@@ -157,7 +161,7 @@ export class People {
     const swing = (rate: number, size: number) => { legL = Math.sin(c * rate) * size; legR = -legL; armL = -legL * 0.8; armR = legL * 0.8; };
     switch (p.mood) {
       case 'calm':
-        if (strolling) { swing(6.5, 0.45); if (gear & GEAR.flag) armR = 2.7; }
+        if (strolling) { swing(5, 0.36); if (gear & GEAR.flag) armR = 2.7; }
         else if (p.walk) { gear |= GEAR.phone; armR = 1.55; armL = 1.35; head = 0.12; yaw = p.home + (p.walk.side >= 0 ? 1.4 : -1.4); }
         else if (gear & GEAR.sponge) { armR = 1.3 + Math.sin(c * 5) * 0.3; armL = 0.4; lean = 0.25; }
         break;
@@ -177,7 +181,7 @@ export class People {
     const turn = Math.atan2(Math.sin(yaw - p.yaw), Math.cos(yaw - p.yaw));
     p.yaw += p.seated ? turn * ease * 0.3 : turn * ease * 0.7;
     if (p.hidden) return;
-    this.mesh.push(p.x, p.y, p.z, p.yaw, s[0], s[1], s[2], s[3], s[4], s[5], p.seated ? 1 : 0, p.scale * p.grown, gear, p.look);
+    (level ** 2 + dy ** 2 < DETAIL ** 2 || p.splatLeft > 0 ? this.detailed : this.distant).push(p.x, p.y, p.z, p.yaw, s[0], s[1], s[2], s[3], s[4], s[5], p.seated ? 1 : 0, p.scale * p.grown, gear, p.colors ??= packLook(p.look));
   }
 
   trace(s: Segment): { contact: Contact; person: Person } | null {
@@ -190,10 +194,12 @@ export class People {
     return found;
   }
 
-  closest(x: number, y: number, z: number, reach: number): Person | null {
+  /** `seconds` looks ahead: where people will have walked by then. */
+  closest(x: number, y: number, z: number, reach: number, seconds = 0): Person | null {
     let best: Person | null = null, distance = reach;
     for (const p of this.near) {
-      const d = Math.hypot(p.x - x, p.z - z);
+      const steps = p.walk && p.mood === 'calm' && p.walk.pause <= 0 ? p.walk.speed * seconds : 0;
+      const d = Math.hypot(p.x + Math.sin(p.home) * steps - x, p.z - Math.cos(p.home) * steps - z);
       if (d < distance && Math.abs(p.y - y) < 2.5) { best = p; distance = d; }
     }
     return best;

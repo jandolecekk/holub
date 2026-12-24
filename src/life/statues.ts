@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { hitCylinder, type Contact, type Segment } from './ballistics.ts';
-import type { StatueShape, StatueSpot } from './layout.ts';
+import { OWN_PEDESTAL as PEDESTAL, STATUE_SINK, type StatueShape, type StatueSpot } from './layout.ts';
 import { ball, box, join, NearInstances, piece, standing, tube } from './shapes.ts';
 
-const STONE = 0xffffff, GOLD = 0xffd24a, PEDESTAL = 1.5;
+const STONE = 0xffffff, GOLD = 0xffd24a;
 /** Radius and height of the target, pedestal included. */
 const SIZE: Record<StatueShape, [radius: number, height: number]> = {
   saint: [0.75, 4.1], nepomuk: [0.75, 4.2], group: [1.2, 4.1], cross: [0.85, 5], horse: [1.25, 3.7], penguins: [1.2, 1.5], abstract: [0.8, 3.9],
@@ -48,7 +48,7 @@ export class Statues {
       if (!items.length) continue;
       const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, flatShading: kind !== 'abstract' && kind !== 'penguins' });
       const near = new NearInstances(shape(kind), material, items, 420, (s, i, mesh) => {
-        mesh.setMatrixAt(i, standing(s.x, s.y - 0.25, s.z, s.yaw));
+        mesh.setMatrixAt(i, standing(s.x, s.y - STATUE_SINK, s.z, s.yaw));
         mesh.setColorAt(i, color.set(kind === 'penguins' ? 0xffffff : s.bronze ? 0x4f7f6c : 0x8d8172));
       });
       this.group.add(near.mesh);
@@ -62,7 +62,7 @@ export class Statues {
     let found: { contact: Contact; statue: StatueSpot; top: number } | null = null;
     for (const { near, kind } of this.sets) for (const statue of near.shown) {
       if (Math.abs(statue.x - s.x1) > 7 || Math.abs(statue.z - s.z1) > 7) continue;
-      const [radius, height] = SIZE[kind], contact = hitCylinder(s, statue.x, statue.z, radius, statue.y - 0.25, statue.y + height);
+      const [radius, height] = SIZE[kind], contact = hitCylinder(s, statue.x, statue.z, radius, statue.y - STATUE_SINK, statue.y + height);
       if (contact && (!found || contact.t < found.contact.t)) found = { contact, statue, top: statue.y + height };
     }
     return found;
@@ -71,7 +71,7 @@ export class Statues {
 
 /** Where the dropping comes to rest on top of the statue. */
 export function crown(statue: StatueSpot): { x: number; y: number; z: number } {
-  const y = statue.y - 0.25, fx = Math.sin(statue.yaw), fz = -Math.cos(statue.yaw);
+  const y = statue.y - STATUE_SINK, fx = Math.sin(statue.yaw), fz = -Math.cos(statue.yaw);
   switch (statue.shape) {
     case 'saint': case 'nepomuk': return { x: statue.x, y: y + PEDESTAL + 2.27, z: statue.z };
     case 'group': return { x: statue.x - fx * 0.15, y: y + 1.4 + 2.38, z: statue.z - fz * 0.15 };

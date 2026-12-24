@@ -19,13 +19,21 @@ const CAR_PAINT = [0xd8d8d4, 0x1b1d22, 0x8b9097, 0x27405f, 0x8e1f22, 0x5c6a4c, 0
 const PARASOLS = [0xe8dfc8, 0xb3282d, 0x2f6b4f, 0xe0a030, 0x34507a];
 export const CAR = { halfWidth: 0.92, halfLength: 2.15, height: 1.45 };
 export const QUIET_REACH = 14;
+/** Height of the pedestal in the statue models, and how deep every statue sits in the ground. */
+export const OWN_PEDESTAL = 1.5, STATUE_SINK = 0.25;
 
 export const isQuiet = (quiet: Point[], x: number, z: number, reach = QUIET_REACH) => quiet.some(([qx, qz]) => Math.hypot(x - qx, z - qz) < reach);
 
-export function planLayout(map: CityMap, routes: Routes, footing: Footing): Layout {
+/** Same list as src/game/memorials.ts: these never score, so they are no targets either. */
+const SOLEMN = /oběť|obět|poprav|vražd|střelb|památce|památník|pomník|padlý|neznám|holocaust|horákov|havla|válk/i;
+
+/** Bridge pedestals from the city part, once it has them. Statues then stand on those and not on their own. */
+export interface Pedestal { x: number; z: number; top: number; turn: number }
+
+export function planLayout(map: CityMap, routes: Routes, footing: Footing, pedestals: Pedestal[] = []): Layout {
   const random = seeded(1357);
   for (const { path } of routes.trams) footing.track(path, 1.9);
-  const { statues, skipped } = placeStatues(map, routes, footing);
+  const { statues, skipped } = placeStatues(map, routes, footing, pedestals);
   const cars = placeCars(routes, footing, random);
   const weddings = placeWeddings(routes, footing);
   const tables = placeTables(map, routes, footing, random);
@@ -43,17 +51,24 @@ export function statueShape(name: string | null): StatueShape {
   return 'saint';
 }
 
-function placeStatues(map: CityMap, routes: Routes, footing: Footing) {
+function placeStatues(map: CityMap, routes: Routes, footing: Footing, pedestals: Pedestal[]) {
   const statues: StatueSpot[] = [];
   let skipped = 0;
   map.points.statues.forEach(({ at, name }, index) => {
-    if (isQuiet(routes.quiet, at[0], at[1], 3)) return;
-    const spot = statueSpot(at, footing);
+    if (isQuiet(routes.quiet, at[0], at[1], 3) || SOLEMN.test(name ?? '')) { footing.take(at[0], at[1], 2); return; }
+    const pedestal = pedestals.find((p) => Math.hypot(p.x - at[0], p.z - at[1]) < 0.5);
+    const spot = pedestal ? onPedestal(pedestal, footing) : statueSpot(at, footing);
     if (!spot || statues.some((s) => Math.hypot(s.x - spot.x, s.z - spot.z) < 0.7)) { skipped++; return; }
     footing.take(spot.x, spot.z, 1.2);
     statues.push({ ...spot, name, shape: statueShape(name), bronze: index % 3 === 0 && !footing.deck(spot.x, spot.z) });
   });
   return { statues, skipped };
+}
+
+/** The model brings its own small pedestal, which disappears inside the real one. */
+function onPedestal(p: Pedestal, footing: Footing): Spot {
+  const open = towardsOpen(p, footing), yaw = Math.cos(open + p.turn) >= 0 ? -p.turn : Math.PI - p.turn;
+  return { x: p.x, y: p.top - OWN_PEDESTAL + STATUE_SINK, z: p.z, yaw };
 }
 
 /** Bridge statues are mapped over the pier, so they move onto the deck; those mapped in a house move in front of it. */

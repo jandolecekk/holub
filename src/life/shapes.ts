@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** One painted piece of a model, ready to be merged. */
 export function piece(geometry: THREE.BufferGeometry, color: number, place?: (g: THREE.BufferGeometry) => void): THREE.BufferGeometry {
@@ -18,7 +18,8 @@ export function mark(g: THREE.BufferGeometry, name: string, value: number) {
   return g;
 }
 
-export const join = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts)!;
+/** One model from many pieces. Shared corners are stored once, which makes crowds about twice as cheap. */
+export const join = (parts: THREE.BufferGeometry[]) => mergeVertices(mergeGeometries(parts)!);
 
 export const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 export const tube = (top: number, bottom: number, h: number, x = 0, y = 0, z = 0, sides = 8) => new THREE.CylinderGeometry(top, bottom, h, sides).translate(x, y, z);

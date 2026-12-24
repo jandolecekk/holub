@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Trace } from './ballistics.ts';
 
-const PIXELS = 512, SHARE = 0.27;
+const PIXELS = 448, SHARE = 0.27;
 /** Looks a little over the head, so the speech bubble fits in. */
 const AIM = 1.6;
 
@@ -12,15 +12,15 @@ export interface Subject { x: number; y: number; z: number }
  * where the chase camera cannot look, so without this the player would miss the reaction.
  */
 export class CloseUp {
-  readonly mesh: THREE.Mesh;
+  readonly mesh: THREE.Mesh; readonly probe: THREE.Mesh;
   enabled = true;
   private readonly target = new THREE.WebGLRenderTarget(PIXELS, PIXELS, { type: THREE.HalfFloatType, samples: 4 });
   readonly camera = new THREE.PerspectiveCamera(46, 1, 0.1, 12000);
   private readonly look = new THREE.Vector3();
-  private readonly uniforms = { map: { value: this.target.texture }, open: { value: 0 }, aspect: { value: 1 } };
+  private readonly uniforms = { map: { value: this.target.texture }, open: { value: 0 }, aspect: { value: 1 }, lower: { value: 0 } };
   private renderer: THREE.WebGLRenderer | null = null;
   private subject: (() => Subject) | null = null;
-  private left = 0;
+  private left = 0; private frame = 0;
   /** Set when the camera travels along with the subject. */
   private ride: THREE.Vector3 | null = null;
 
@@ -28,13 +28,13 @@ export class CloseUp {
     const material = new THREE.ShaderMaterial({
       uniforms: this.uniforms, depthTest: false, depthWrite: false, transparent: true,
       // Drawn straight in screen space: a tilted print in the upper left corner.
-      vertexShader: `uniform float open; uniform float aspect; varying vec2 at;
+      vertexShader: `uniform float open; uniform float aspect; uniform float lower; varying vec2 at;
         void main() {
           at = uv;
           float s = ${SHARE.toFixed(2)} * open, tilt = -0.05 + (1.0 - open) * 0.8;
           vec2 p = position.xy * s;
           p = vec2(p.x * cos(tilt) - p.y * sin(tilt), p.x * sin(tilt) + p.y * cos(tilt));
-          gl_Position = vec4(-1.0 + (${(SHARE + 0.05).toFixed(2)} + p.x) / aspect, 1.0 - ${(SHARE + 0.05).toFixed(2)} + p.y, 0.0, 1.0);
+          gl_Position = vec4(-1.0 + (${(SHARE + 0.05).toFixed(2)} + p.x) / aspect, 1.0 - ${(SHARE + 0.05).toFixed(2)} - lower + p.y, 0.0, 1.0);
         }`,
       fragmentShader: `uniform sampler2D map; varying vec2 at;
         void main() {
@@ -47,14 +47,13 @@ export class CloseUp {
           #include <colorspace_fragment>
         }`,
     });
+    // Systems do not get the renderer, but anything that is drawn is told about it.
+    this.probe = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3)), new THREE.MeshBasicMaterial());
+    this.probe.frustumCulled = false;
+    this.probe.onBeforeRender = (renderer) => { this.renderer = renderer; };
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 100; this.mesh.visible = false;
   }
-
-  /** Something that is always drawn hands over the renderer, which systems do not get. */
-  listen(object: THREE.Object3D) { object.onBeforeRender = (renderer) => { this.renderer = renderer; }; }
-
-  get showing() { return this.left > 0; }
 
   /** Films a subject from where the pigeon is heading, because that is where people look and shout. */
   film(subject: () => Subject, seconds: number, heading: number, trace: Trace, reach = 5, ride = false) {
@@ -66,7 +65,7 @@ export class CloseUp {
       if (trace({ x0: at.x, y0: at.y + 1.6, z0: at.z, x1: x, y1: at.y + reach * 0.55, z1: z })) continue;
       best = a; break;
     }
-    this.subject = subject; this.left = seconds;
+    this.subject = subject; this.left = seconds; this.frame = 0;
     this.camera.position.set(at.x - Math.sin(best) * reach, at.y + reach * 0.5, at.z + Math.cos(best) * reach);
     this.look.set(at.x, at.y + AIM, at.z);
     this.ride = ride ? this.camera.position.clone().sub(at) : null;
@@ -81,8 +80,11 @@ export class CloseUp {
     if (!this.mesh.visible || !this.subject || !this.renderer) return;
     const renderer = this.renderer, { x, y, z } = this.subject();
     aspect.value = renderer.domElement.width / renderer.domElement.height;
+    this.uniforms.lower.value = aspect.value < 0.8 ? 220 / renderer.domElement.clientHeight : 0; // room for the clock on phones
+    // Every third frame is enough for a small picture and keeps it cheap.
+    if (this.frame++ % 3) return;
     if (this.ride) { this.camera.position.set(x, y, z).add(this.ride); this.look.set(x, y + AIM, z); }
-    this.look.lerp(new THREE.Vector3(x, y + AIM, z), 1 - Math.exp(-6 * dt));
+    this.look.lerp(new THREE.Vector3(x, y + AIM, z), 1 - Math.exp(-18 * dt));
     this.camera.lookAt(this.look);
     const before = renderer.getRenderTarget(), shadows = renderer.shadowMap.autoUpdate;
     this.mesh.visible = false;
