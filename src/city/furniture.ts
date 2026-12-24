@@ -41,11 +41,11 @@ export function createFurniture(city: City): THREE.Group {
   ])!;
   const lamps = place(map.points.lamps);
   group.add(
-    scatter(lamps, [{ geometry: post, material: iron, shadow: false, from: 0 }], 160, 260),
-    scatter(lamps, [{ geometry: new THREE.CylinderGeometry(0.21, 0.12, 0.5, 6).translate(0, 3.9, 0), material: light, shadow: false, from: 0 }], 160, 600),
+    scatter(lamps, [{ geometry: post, material: iron, shadow: false, from: 0 }], 250, 280),
+    scatter(lamps, [{ geometry: new THREE.CylinderGeometry(0.21, 0.12, 0.5, 6).translate(0, 3.9, 0), material: light, shadow: false, from: 0 }], 250, 500),
   );
   const wood = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.8 });
   const bench = mergeGeometries([box(1.8, 0.07, 0.5, 0, 0.45, 0), box(1.8, 0.35, 0.06, 0, 0.75, -0.25), box(0.08, 0.45, 0.45, -0.75, 0.22, 0), box(0.08, 0.45, 0.45, 0.75, 0.22, 0)])!;
-  group.add(scatter(place(map.points.benches), [{ geometry: bench, material: wood, shadow: false, from: 0 }], 160, 180));
+  group.add(scatter(place(map.points.benches), [{ geometry: bench, material: wood, shadow: false, from: 0 }], 200, 200));
   return group;
 }

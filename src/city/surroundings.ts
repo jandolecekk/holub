@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mapUv, detailGlsl } from './facade-material.ts';
 import { createFarGround, farHeight } from './ground.ts';
+import { noiseTexture } from './noise.ts';
 import type { City } from './load.ts';
 
 const AREA = 900;
@@ -14,7 +15,8 @@ export function createSurroundings(city: City): THREE.Group {
   for (let i = 0; i < data.byteLength; i += 8) {
     const x = data.getInt16(i, true) / 8, z = data.getInt16(i + 2, true) / 8, w = data.getUint8(i + 4) / 2, d = data.getUint8(i + 5) / 2;
     // Beyond this the haze has swallowed everything.
-    if (Math.max(Math.abs(x) - city.width / 2, Math.abs(z) - city.depth / 2) > end) continue;
+    const away = Math.max(Math.abs(x) - city.width / 2, Math.abs(z) - city.depth / 2);
+    if (away > end || (away > 900 && w * d < 260)) continue; // small houses are lost in the haze sooner
     const turn = (data.getUint8(i + 7) / 255) * Math.PI;
     const matrix = new THREE.Matrix4().compose(new THREE.Vector3(x, height(x, z) - 2, z), new THREE.Quaternion().setFromAxisAngle(up, -turn), new THREE.Vector3(w, data.getUint8(i + 6) / 2 + 2, d));
     const key = `${Math.floor(x / AREA)},${Math.floor(z / AREA)}`, list = areas.get(key);
@@ -77,7 +79,7 @@ function houseGeometry() {
 function houseMaterial(ortho: THREE.Texture, size: THREE.Vector2) {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.9 });
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uOrtho = { value: ortho }; shader.uniforms.uSize = { value: size };
+    shader.uniforms.uOrtho = { value: ortho }; shader.uniforms.uSize = { value: size }; shader.uniforms.uNoise = { value: noiseTexture() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorld; varying vec4 vHouse;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -85,13 +87,14 @@ function houseMaterial(ortho: THREE.Texture, size: THREE.Vector2) {
         vHouse = vec4(normal.y, fract(instanceMatrix[3].x * 0.137 + instanceMatrix[3].z * 0.071), abs(normal.x) > 0.5 ? position.z * length(instanceMatrix[2].xyz) : position.x * length(instanceMatrix[0].xyz), position.y * instanceMatrix[1].y);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D uOrtho; uniform vec2 uSize; varying vec3 vWorld; varying vec4 vHouse; vec3 glow = vec3(0.0);${detailGlsl}`)
+        uniform sampler2D uOrtho, uNoise; uniform vec2 uSize; varying vec3 vWorld; varying vec4 vHouse; vec3 glow = vec3(0.0);${detailGlsl}`)
       .replace('#include <color_fragment>', `
         if (vHouse.x > 0.1) {
           vec3 air = texture2D(uOrtho, ${mapUv}).rgb;
-          diffuseColor.rgb = mix(air, max(air, vec3(0.26, 0.11, 0.065)), smoothstep(1.15, 1.5, air.r / (air.b + 0.015)) * 0.6);
+          diffuseColor.rgb = mix(air, max(air, vec3(0.26, 0.11, 0.065)), smoothstep(1.15, 1.5, air.r / (air.b + 0.015)) * 0.6) * (0.65 + 0.7 * texture2D(uNoise, vWorld.xz * 0.05 + vHouse.y).b);
         } else {
-          vec3 wall = mix(vec3(0.72, 0.60, 0.42), vec3(0.74, 0.66, 0.58), fract(vHouse.y * 7.3));
+          vec3 wall = mix(vec3(0.62, 0.47, 0.28), vec3(0.68, 0.60, 0.50), fract(vHouse.y * 7.3)) * (0.8 + 0.25 * fract(vHouse.y * 31.0));
+          wall = mix(wall, vec3(0.48, 0.52, 0.41), step(0.85, fract(vHouse.y * 19.1)));
           wall = mix(wall, vec3(0.66, 0.44, 0.33), step(0.8, fract(vHouse.y * 13.7)));
           vec2 p = vHouse.zw / vec2(2.8, 3.4), w = fwidth(p) + 1e-4, f = abs(fract(p) - 0.5);
           float near = 1.0 - smoothstep(0.3, 0.8, max(w.x, w.y));
