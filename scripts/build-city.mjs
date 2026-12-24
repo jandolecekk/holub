@@ -246,7 +246,7 @@ async function buildMap() {
 }
 
 /** Memorials to victims. The game leaves them, and everyone near them, alone. */
-const QUIET = /obět|popraven|vražd|střelba|neznám|odboj|Horákov|Palach/i;
+const QUIET = /obět|popraven|vražd|střelba|neznám|památce|padlý|odboj|Horákov|Palach|Havla/i;
 
 /** Where people walk, cars park and trams run. Rebuild only this file with `npm run data -- --routes`. */
 async function buildRoutes() {
