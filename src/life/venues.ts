@@ -89,8 +89,8 @@ export class Wedding {
     const heart = new THREE.Shape();
     heart.moveTo(0, -0.55); heart.bezierCurveTo(-0.9, 0.05, -0.62, 0.72, 0, 0.34); heart.bezierCurveTo(0.62, 0.72, 0.9, 0.05, 0, -0.55);
     const float = (x: number, y: number, z: number, size: number, color: number) => piece(new THREE.ExtrudeGeometry(heart, { depth: 0.12, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.14, bevelSegments: 3, curveSegments: 7 }).translate(0, 0, -0.06), color, (g) => g.scale(size, size, size).translate(x, y, z));
-    const strings = [[-2, 6.4], [0, 8], [2, 6.4]].map(([x, y]) => piece(tube(0.012, 0.012, y - 2.4, x * 0.8, (y + 2.4) / 2, -4.1, 4), 0xffffff));
-    this.balloons = new THREE.Mesh(join([float(-2, 6.8, -4.1, 1.1, 0xe03050), float(0, 8.8, -4.1, 1.7, 0xf4f0ea), float(2, 6.8, -4.1, 1.1, 0xe03050), ...strings]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 }));
+    const strings = [[-1.9, 3.7], [0.15, 4.65], [1.9, 3.7]].map(([x, y]) => piece(tube(0.012, 0.012, y - 2.4, x * 0.8, (y + 2.4) / 2, -4.1, 4), 0xffffff));
+    this.balloons = new THREE.Mesh(join([float(-1.5, 3.9, -4.1, 0.38, 0xe03050), float(0.12, 4.9, -4.1, 0.5, 0xf4f0ea), float(1.5, 3.9, -4.1, 0.38, 0xe03050), ...strings]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 }));
     for (const mesh of [arch, this.balloons]) { mesh.castShadow = true; this.group.add(mesh); }
     this.move();
   }
@@ -128,6 +128,6 @@ export class Wedding {
     if (!w || Math.hypot(w.x - s.x1, w.z - s.z1) > 12) return null;
     // The arch and the balloons above it.
     const x = w.x + Math.sin(w.yaw) * 4.1, z = w.z - Math.cos(w.yaw) * 4.1;
-    return hitBox(s, x, w.y + 6, z, w.yaw, 2.6, 3.8, 0.35) ?? hitBox(s, x, w.y + 2.5, z, w.yaw, 1.4, 1.4, 0.25);
+    return hitBox(s, x, w.y + 3.5, z, w.yaw, 1.9, 1.8, 0.35) ?? hitBox(s, x, w.y + 2.5, z, w.yaw, 1.4, 1.4, 0.25);
   }
 }

@@ -34,12 +34,12 @@ export class Bubbles {
   }
 
   /** Sizes the bubbles for whoever looks next: they grow with distance so the text stays readable. */
-  face(viewer: { x: number; y: number; z: number }, share = 0.3) {
+  face(viewer: { x: number; y: number; z: number }, share = 0.2) {
     const placed: THREE.Sprite[] = [];
     for (const { sprite, age, at } of [...this.pool].sort((p, q) => p.age - q.age)) {
       if (!sprite.visible) continue;
       const { x, y, z } = at(), distance = Math.hypot(x - viewer.x, y - viewer.y, z - viewer.z);
-      const pop = Math.min(1, age * 7), width = Math.min(26, Math.max(1.2, distance * share)) * pop * (1 + Math.sin(pop * Math.PI) * 0.18);
+      const pop = Math.min(1, age * 7), width = Math.min(16, Math.max(1.2, distance * share)) * pop * (1 + Math.sin(pop * Math.PI) * 0.06);
       sprite.scale.set(width, (width * HEIGHT) / WIDTH, 1);
       sprite.position.set(x, y + 0.15, z);
       sprite.material.opacity = Math.min(1, (LIFE - age) * 3);
@@ -55,17 +55,17 @@ function draw(canvas: HTMLCanvasElement, text: string) {
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
   let size = 46, lines: string[] = [];
   for (; size > 26; size -= 4) {
-    ctx.font = `700 ${size}px system-ui, sans-serif`;
+    ctx.font = `600 ${size}px system-ui, sans-serif`;
     lines = wrap(ctx, text, WIDTH - 72);
     if (lines.length <= 2) break;
   }
   const wide = Math.max(...lines.map((line) => ctx.measureText(line).width)) + 56, tall = lines.length * size * 1.15 + 34;
   const left = (WIDTH - wide) / 2, bottom = HEIGHT - 34, top = bottom - tall;
   ctx.beginPath();
-  ctx.roundRect(left, top, wide, tall, 26);
+  ctx.roundRect(left, top, wide, tall, 18);
   ctx.moveTo(WIDTH / 2 - 20, bottom - 2); ctx.lineTo(WIDTH / 2 - 4, HEIGHT - 4); ctx.lineTo(WIDTH / 2 + 18, bottom - 2);
-  ctx.lineWidth = 9; ctx.lineJoin = 'round'; ctx.strokeStyle = '#2b2130'; ctx.stroke();
-  ctx.fillStyle = '#fff8ea'; ctx.fill();
+  ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = '#2b2130'; ctx.stroke();
+  ctx.fillStyle = '#fffdf8'; ctx.fill();
   ctx.fillStyle = '#2b2130'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   lines.forEach((line, i) => ctx.fillText(line, WIDTH / 2, top + 17 + size * 1.15 * (i + 0.5)));
 }

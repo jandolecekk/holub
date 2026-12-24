@@ -30,7 +30,7 @@ export class Food {
     this.spots = [...net.starts.filter((s) => net.walks[s.walk].kind !== 'path'), ...tables.map((t) => ({ x: t.x - Math.sin(t.yaw) * 2.6, z: t.z + Math.cos(t.yaw) * 2.6 })).filter((p) => footing.open(p.x, p.z, 0.4))];
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
     this.meshes = FOODS.map((food) => new THREE.InstancedMesh(foodGeometry(food), material, COUNT));
-    this.rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.72, 0.86, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd873, transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), COUNT);
+    this.rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.8, 0.86, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd873, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), COUNT);
     for (const mesh of [...this.meshes, this.rings]) { mesh.frustumCulled = false; this.group.add(mesh); }
     for (const mesh of this.meshes) mesh.castShadow = true;
   }
@@ -54,8 +54,8 @@ export class Food {
       if (bite.gone > 0) { bite.gone += dt; if (bite.gone > 6) this.place(bite, f); continue; }
       if (Math.hypot(bite.x - f.x, bite.z - f.z) > FAR + 30) { this.place(bite, f); continue; }
       if (canEat(bite, f)) { bite.gone = 0.01; eaten(bite); continue; }
-      const kind = FOODS.indexOf(bite.food), bob = Math.sin(this.clock * 3 + bite.x) * 0.05;
-      this.meshes[kind].setMatrixAt(counts[kind]++, standing(bite.x, bite.y + 0.12 + bob, bite.z, this.clock * 0.8 + bite.z));
+      const kind = FOODS.indexOf(bite.food);
+      this.meshes[kind].setMatrixAt(counts[kind]++, standing(bite.x, bite.y + 0.03, bite.z, bite.z * 9, 0, 0, 0.75));
       this.rings.setMatrixAt(rings++, standing(bite.x, bite.y + 0.05, bite.z, 0, 0, 0, 1 + Math.sin(this.clock * 3 + bite.x) * 0.12));
     }
     this.meshes.forEach((mesh, i) => { mesh.count = counts[i]; mesh.instanceMatrix.needsUpdate = true; });

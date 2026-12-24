@@ -128,7 +128,7 @@ class Life {
     this.closeUp.enabled = closeUps;
     const marker = this.marker.visible;
     this.marker.visible = false; // the ring belongs to the player's view only
-    this.bubbles.face(this.closeUp.camera.position, 0.46);
+    this.bubbles.face(this.closeUp.camera.position, 0.36);
     this.closeUp.update(dt, this.context.scene);
     this.bubbles.face(f);
     this.marker.visible = marker;
