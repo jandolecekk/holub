@@ -62,16 +62,31 @@ export class CloseUp {
   film(subject: () => Subject, seconds: number, heading: number, trace: Trace, reach = 5, ride = false) {
     if (!this.enabled) return;
     const at = subject();
+    this.subject = subject; this.left = seconds; this.frame = 0;
+    this.stand(at, heading, trace, reach);
+    this.ride = ride ? this.camera.position.clone().sub(at) : null;
+  }
+
+  /** Takes the first place around the subject with a clear view. */
+  private stand(at: Subject, heading: number, trace: Trace, reach: number) {
     let best = heading + Math.PI;
     for (const turn of [2.7, -2.7, 2, -2, 1.2, -1.2, 0]) {
       const a = heading + turn, x = at.x - Math.sin(a) * reach, z = at.z + Math.cos(a) * reach;
       if (trace({ x0: at.x, y0: at.y + 1.6, z0: at.z, x1: x, y1: at.y + reach * 0.55, z1: z })) continue;
       best = a; break;
     }
-    this.subject = subject; this.left = seconds; this.frame = 0;
     this.camera.position.set(at.x - Math.sin(best) * reach, at.y + reach * 0.5, at.z + Math.cos(best) * reach);
     this.look.set(at.x, at.y + AIM, at.z);
-    this.ride = ride ? this.camera.position.clone().sub(at) : null;
+  }
+
+  /** Looks at a spot without drawing it, so a streamed city already loads it sharply. */
+  prepare(at: Subject, heading: number, trace: Trace, scene: THREE.Scene) {
+    if (!this.enabled || this.left > 0 || this.frame++ % 3) return;
+    this.stand(at, heading, trace, 6);
+    this.camera.lookAt(this.look);
+    this.camera.updateMatrixWorld();
+    // Such a city is a level-of-detail object; the main picture updates it again right after.
+    scene.traverse((object) => { const city = object as THREE.LOD; if (city.isLOD && city.autoUpdate) city.update(this.camera); });
   }
 
   /** Called before the main picture is drawn. */

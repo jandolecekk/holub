@@ -6,7 +6,8 @@ import type { Routes } from './routes.ts';
 
 export interface Spot { x: number; y: number; z: number; yaw: number }
 export interface CarSpot extends Spot { pitch: number; roll: number; washed: boolean; /** Under a tarpaulin. */ covered: boolean; owner: Spot | null; color: number }
-export interface StatueSpot extends Spot { name: string | null }
+/** `y` is the ground people stand on next to it; `at` is the mapped point. */
+export interface StatueSpot extends Spot { name: string | null; at: Point }
 export interface TableSpot extends Spot { site: number; color: number }
 export interface Layout {
   cars: CarSpot[]; statues: StatueSpot[]; tables: TableSpot[]; weddings: Spot[];
@@ -42,23 +43,24 @@ function placeStatues(map: CityMap, routes: Routes, footing: Footing) {
     const spot = statueSpot(at, footing);
     if (!spot || statues.some((s) => Math.hypot(s.x - spot.x, s.z - spot.z) < 0.7)) { skipped++; return; }
     footing.take(spot.x, spot.z, 1.2);
-    statues.push({ ...spot, name });
+    statues.push({ ...spot, name, at });
   });
   return { statues, skipped };
 }
 
-/** Bridge statues are mapped over the pier, so they move onto the deck; those mapped in a house move in front of it. */
+/**
+ * Bridge statues are mapped over the pier, so they move up to the railing; those mapped in a house move in front of it.
+ * The height is that of the nearest place where people can stand, not that of the statue itself.
+ */
 function statueSpot([x, z]: Point, footing: Footing): Spot | null {
-  let deck = -Infinity;
-  nearby(x, z, 6, (nx, nz) => { if (footing.deck(nx, nz)) deck = Math.max(deck, footing.floor(nx, nz)); });
-  let best: Spot | null = null, bestDistance = Infinity;
-  nearby(x, z, 6, (nx, nz) => {
-    const distance = Math.hypot(nx - x, nz - z);
-    if (distance >= bestDistance || footing.building(nx, nz)) return;
-    const y = footing.floor(nx, nz);
-    if (deck > -Infinity && (y < deck - 1.6 || !footing.deck(nx, nz))) return;
-    best = { x: nx, y, z: nz, yaw: 0 }; bestDistance = distance;
-  });
+  let base: number | null = null, nearest = Infinity;
+  nearby(x, z, 9, (nx, nz) => { const d = Math.hypot(nx - x, nz - z); if (d < nearest && footing.open(nx, nz, 0.5)) { nearest = d; base = footing.floor(nx, nz); } });
+  if (base === null) return null;
+  const ground: number = base, high = footing.building(x, z) ? Infinity : footing.floor(x, z);
+  // Fine where it is mapped, as long as that is neither down on a pier nor inside something large.
+  if (high > ground - 0.8 && high < ground + 8) return { x, y: ground, z, yaw: 0 };
+  let best: Spot | null = null, distance = Infinity;
+  nearby(x, z, 6, (nx, nz) => { const d = Math.hypot(nx - x, nz - z); if (d < distance && !footing.building(nx, nz) && Math.abs(footing.floor(nx, nz) - ground) < 2) { best = { x: nx, y: ground, z: nz, yaw: 0 }; distance = d; } });
   return best;
 }
 

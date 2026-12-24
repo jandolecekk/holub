@@ -22,14 +22,15 @@ export class Statues {
 
 /** Finds the statue in the heights near its mapped point. Without one there, assumes a usual size. */
 export function zone(spot: StatueSpot, heights: Heights): StatueZone {
-  let best: { x: number; z: number; top: number } | null = null;
+  let best: { x: number; z: number; top: number } | null = null, score = 0;
   for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
-    const x = spot.x + dx, z = spot.z + dz, top = heights.surface(x, z), tall = top - spot.y;
-    if (tall < 1.5 || tall > 9 || (best && top <= best.top)) continue;
-    // A statue stands alone; a wall goes on.
+    const x = spot.at[0] + dx, z = spot.at[1] + dz, top = heights.surface(x, z), tall = top - spot.y;
+    if (tall < 2 || tall > 12) continue;
+    // A statue stands alone; a wall or a tree goes on.
     let lower = 0;
     for (let k = 0; k < 12; k++) if (heights.surface(x + Math.cos(k * 0.5236) * 2.6, z + Math.sin(k * 0.5236) * 2.6) < top - 1.2) lower++;
-    if (lower >= 9) best = { x, z, top };
+    const value = tall - Math.hypot(dx, dz) * 0.7;
+    if (lower >= 9 && (!best || value > score)) { best = { x, z, top }; score = value; }
   }
-  return best ? { ...spot, x: best.x, z: best.z, bottom: spot.y, top: best.top + 0.3, radius: 1.3 } : { ...spot, bottom: spot.y, top: spot.y + 3.8, radius: 1 };
+  return best ? { ...spot, x: best.x, z: best.z, bottom: spot.y, top: best.top + 0.3, radius: 1.2 } : { ...spot, bottom: spot.y, top: spot.y + 4.2, radius: 0.95 };
 }

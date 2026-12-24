@@ -25,4 +25,6 @@ Works: the city, sunset, flight, landing, droppings, people and other targets. N
 
 - Buildings, bridges, terrain and aerial image: [© IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), CC BY 4.0, converted and simplified
 - Water, trees, statues, footpaths, parking areas, tram lines and other points: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
-- People, cars, trams, statues, food and stains: made in code, no outside assets. All people are fictional. Statues are simple shapes, not likenesses; memorials to victims are left out as targets
+- People: bodies, skins, clothes, hair and skeleton from [MakeHuman](https://static.makehumancommunity.org/about/license.html), CC0; printed signs removed, thinned out and put together by `scripts/build-people.mjs`. Their motions are made in code. All people are fictional
+- Table with chairs, covered car, croissant: [Poly Haven](https://polyhaven.com/license) (`outdoor_table_chair_set_01`, `covered_car`, `croissant`), CC0
+- Cars, trams, parasols, umbrellas, other food and stains: made in code. Memorials to victims are left out as targets

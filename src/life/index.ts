@@ -39,6 +39,8 @@ let closeUps = true;
 /** Turns the small picture of the target on or off, for menus and settings. */
 export function setCloseUps(on: boolean): void { closeUps = on; }
 
+interface Falling extends Body { filmed: boolean; age: number; /** Where it is heading. */ goal: Contact | null }
+
 type Found =
   | { kind: 'person'; contact: Contact; person: Person }
   | { kind: 'car'; contact: Contact; car: Car }
@@ -66,7 +68,7 @@ class Life {
   private readonly people: People; private readonly cars: Cars; private readonly trams: Trams; private readonly statues: Statues;
   private readonly terraces: Terraces; private readonly wedding: Wedding; private readonly food: Food;
   private readonly group = new THREE.Group(); private readonly skin: Skin; private readonly splats: Splats; private readonly bubbles: Bubbles; private readonly closeUp = new CloseUp();
-  private readonly falling: (Body & { filmed: boolean; age: number })[] = [];
+  private readonly falling: Falling[] = [];
   private readonly blobs: THREE.InstancedMesh; private readonly marker: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private sincePause = PAUSE;
 
@@ -124,7 +126,7 @@ class Life {
       if (this.falling.length < MAX_FALLING && mayDrop()) {
         this.sincePause = 0;
         const body = release(f);
-        this.falling.push({ ...body, filmed: false, age: 0 });
+        this.falling.push({ ...body, filmed: false, age: 0, goal: null });
         emit('drop', { x: body.x, y: body.y, z: body.z });
       }
     }
@@ -201,7 +203,9 @@ class Life {
   }
 
   /** Opens the close-up shortly before something interesting happens. */
-  private film(body: Body & { filmed: boolean }) {
+  private film(body: Falling) {
+    body.goal ??= predict(body, (s) => this.find(s)?.contact ?? null)?.contact ?? null;
+    if (body.goal) this.closeUp.prepare(body.goal, Math.atan2(body.vx, -body.vz), this.city.trace, this.context.scene);
     let target: Found | null = null;
     const landing = predict(body, (s) => (target = this.find(s))?.contact ?? null, 1 / 30, 0.7);
     const found = target as Found | null;
