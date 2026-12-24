@@ -47,7 +47,7 @@ async function start() {
     const controls = keyboard.read();
     for (; owed >= STEP; owed -= STEP) stepFlight(flight, controls, city.heights, STEP);
     cityTime.value = now / 1000;
-    pigeon.update(flight, now / 1000);
+    pigeon.update(flight, dt);
     for (const system of systems) system.update(dt);
     chase.update(flight, city.heights, dt);
     sunset.follow(pigeon.object.position, chase.camera.position);
@@ -58,7 +58,7 @@ async function start() {
 
   element('loading').hidden = true;
   element('help').hidden = speed.hidden = false;
-  if (import.meta.env.DEV) Object.assign(window, { holub: { city, renderer, scene, chase, flight: () => flight } });
+  if (import.meta.env.DEV) Object.assign(window, { holub: { city, renderer, scene, chase, pigeon, flight: () => flight } });
 }
 
 start().catch((error) => {
