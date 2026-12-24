@@ -8,6 +8,8 @@ const AREA = { west: 14.399, south: 50.0795, east: 14.4285, north: 50.0935 };
 const IPR = 'https://services5.arcgis.com/SBTXIEUGWbqzUecw/arcgis/rest/services';
 const TERRAIN = 'https://tiles.arcgis.com/tiles/SBTXIEUGWbqzUecw/arcgis/rest/services/3D_model_terenu_WEL/ImageServer/tile';
 const ORTHO = 'https://gs-pub.praha.eu/imgs/rest/services/ort/letecke_snimkovani/ImageServer/exportImage';
+// Textured mesh of the whole city from oblique photos, summer 2023, IPR Praha (CC BY). The game streams it.
+const PHOTO_MESH = 'https://tiles.arcgis.com/tiles/SBTXIEUGWbqzUecw/arcgis/rest/services/praha2023_merged_WM/SceneServer/layers/0';
 const OVERPASS = 'https://overpass-api.de/api/interpreter';
 const OUT = new URL('../public/data/', import.meta.url);
 const CACHE = new URL('../.cache/', import.meta.url);
@@ -23,7 +25,7 @@ const width = (box.x1 - box.x0) * scale, depth = (box.y1 - box.y0) * scale;
 const localX = (mx) => (mx - cx) * scale;
 const localZ = (my) => (cy - my) * scale; // north is -z
 
-// The low-detail land around the playable area, so the city does not end in mid-air.
+// How far around the playable area water is mapped.
 const SURROUND = 3000;
 const far = { x0: box.x0 - SURROUND / scale, x1: box.x1 + SURROUND / scale, y0: box.y0 - SURROUND / scale, y1: box.y1 + SURROUND / scale };
 const latOf = (my) => (2 * Math.atan(Math.exp(my / R)) - Math.PI / 2) / RAD, lonOf = (mx) => mx / R / RAD;
@@ -157,9 +159,9 @@ async function packMesh(file, features, yMin, yMax) {
   return { file, vertices, triangles: indices.length / 3, features: features.length };
 }
 
-async function buildTerrain(box, level, nx, nz) {
+async function buildTerrain() {
   await Lerc.load();
-  const origin = 20037508.342787, res = 156543.03392804097 / 2 ** level, size = res * 256;
+  const level = 15, origin = 20037508.342787, res = 156543.03392804097 / 2 ** level, size = res * 256;
   const tiles = new Map(), wanted = [];
   const pad = res * 2;
   for (let c = Math.floor((box.x0 - pad + origin) / size); c <= Math.floor((box.x1 + pad + origin) / size); c++)
@@ -173,7 +175,7 @@ async function buildTerrain(box, level, nx, nz) {
     const c = Math.floor(gx / 256), r = Math.floor(gy / 256), t = tiles.get(`${c},${r}`);
     return t.px[(gy - r * 256) * t.w + (gx - c * 256)];
   };
-  const heights = new Float32Array(nx * nz);
+  const nx = 641, nz = 433, heights = new Float32Array(nx * nz);
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const gx = (box.x0 + ((box.x1 - box.x0) * i) / (nx - 1) + origin) / res;
     const gy = (origin - (box.y1 - ((box.y1 - box.y0) * j) / (nz - 1))) / res;
@@ -247,62 +249,13 @@ async function buildMap() {
     else if (t.outdoor_seating === 'yes') points.terraces.push(p);
     else if (t.memorial !== 'plaque' && t.memorial !== 'stolperstein') points.statues.push({ at: p, name: t.name ?? null });
   }
-  // Weirs draw foam on the river, churches get tall windows, lamps light the streets.
-  const extra = await overpass(`(way[waterway~"^(weir|dam)$"]${b};way[building~"^(church|cathedral|chapel|basilica|synagogue|monastery)$"]${b};relation[building~"^(church|cathedral|chapel|basilica|synagogue)$"]${b};way[amenity=place_of_worship][building]${b};node[highway=street_lamp]${b};);out geom;`);
-  const weirs = [], churches = [];
-  points.lamps = [];
-  for (const e of extra.elements) {
-    if (e.type === 'node') points.lamps.push(round(toLocal(e)));
-    else if (e.tags.waterway) weirs.push(e.geometry.map(toLocal).map(round));
-    else if (e.type === 'way') churches.push(e.geometry.map(toLocal).map(round));
-    else for (const ring of joinRings(e.members.filter((m) => m.type === 'way' && m.role !== 'inner').map((m) => m.geometry))) churches.push(ring.map(toLocal).map(round));
-  }
-  return { water: { outer, inner }, weirs, churches, points };
+  const weirs = (await overpass(`way[waterway~"^(weir|dam)$"]${b};out geom;`)).elements.map((e) => e.geometry.map(toLocal).map(round));
+  return { water: { outer, inner }, weirs, points };
 }
 
-/** Everything outside the area as one box per building: i16 x, z in 1/8 m; u8 width, depth, height in 1/2 m; u8 turn. */
-async function buildSurroundings() {
+/** Lakes and rivers around the area, so the photographed water there can be made to shine too. */
+async function buildFarWater() {
   const b = `(${latOf(far.y0)},${lonOf(far.x0)},${latOf(far.y1)},${lonOf(far.x1)})`;
-  const { elements } = await overpass(`way[building]${b};out geom tags;`, 180);
-  const boxes = [], towers = [];
-  for (const e of elements) {
-    const ring = e.geometry.map(toLocal);
-    if (e.tags.min_height) continue; // hangs above another building
-    // Steel towers are open structures, not houses.
-    if (e.tags.man_made === 'tower' && /lattice|steel framework/.test(`${e.tags['tower:construction']} ${e.tags.description}`)) {
-      towers.push({ at: round(ring.reduce(([a, b], [x, z]) => [a + x / ring.length, b + z / ring.length], [0, 0])), height: parseFloat(e.tags.height) || 40, name: e.tags.name ?? null });
-      continue;
-    }
-    if (ring.every(([x, z]) => Math.abs(x) < width / 2 && Math.abs(z) < depth / 2)) continue;
-    let area = 0;
-    for (let i = 1; i < ring.length; i++) area += ring[i - 1][0] * ring[i][1] - ring[i][0] * ring[i - 1][1];
-    area = Math.abs(area / 2);
-    if (area < 70) continue;
-    // The tightest rectangle lies along one of the walls.
-    let best = null;
-    for (let i = 1; i < ring.length; i++) {
-      const dx = ring[i][0] - ring[i - 1][0], dz = ring[i][1] - ring[i - 1][1], l = Math.hypot(dx, dz);
-      if (l < 1) continue;
-      const c = dx / l, s = dz / l;
-      let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-      for (const [x, z] of ring) { const u = x * c + z * s, v = z * c - x * s; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
-      const size = (u1 - u0) * (v1 - v0);
-      if (!best || size < best.size) best = { size, c, s, u: (u0 + u1) / 2, v: (v0 + v1) / 2, w: u1 - u0, d: v1 - v0 };
-    }
-    if (!best) continue;
-    let { c, s, u, v, w, d } = best;
-    if (d > w) { [w, d] = [d, w]; [c, s, u, v] = [-s, c, v, -u]; }
-    d *= Math.max(0.35, area / best.size); // L and U shapes would be too bulky as full rectangles
-    const levels = parseFloat(e.tags['building:levels']), tagged = parseFloat(e.tags.height);
-    const height = tagged || (levels ? levels * 3.3 + 1 : area > 220 ? 13 + (e.id % 7) : 6 + (e.id % 4));
-    const turn = Math.round((((Math.atan2(s, c) / Math.PI) % 1) + 1) % 1 * 255);
-    const byte = (n) => Math.max(1, Math.min(255, Math.round(n * 2)));
-    boxes.push([Math.round((u * c - v * s) * 8), Math.round((u * s + v * c) * 8), byte(w), byte(d), byte(height), turn]);
-  }
-  const inRange = boxes.filter(([x, z]) => Math.abs(x) < 32767 && Math.abs(z) < 32767), out = Buffer.alloc(inRange.length * 8);
-  inRange.forEach(([x, z, ...bytes], i) => { out.writeInt16LE(x, i * 8); out.writeInt16LE(z, i * 8 + 2); bytes.forEach((n, k) => out.writeUInt8(n, i * 8 + 4 + k)); });
-  await writeFile(new URL('around-buildings.bin', OUT), out);
-
   const waterData = await overpass(`(way[natural=water]${b};relation[natural=water]${b};);out geom;`, 180);
   const water = { outer: [], inner: [] };
   for (const e of waterData.elements) {
@@ -315,21 +268,18 @@ async function buildSurroundings() {
       if (Math.abs(area) > 4000) water[role].push(c.filter((_, i) => c.length < 40 || i % 2 === 0).map((p) => p.map(Math.round)));
     }
   }
-  return { count: inRange.length, towers, water };
+  return water;
 }
 
 await mkdir(OUT, { recursive: true });
 await mkdir(CACHE, { recursive: true });
 const imageWidth = 4096, imageHeight = Math.round((imageWidth * depth) / width);
 const ortho = `${ORTHO}?bbox=${box.x0},${box.y0},${box.x1},${box.y1}&bboxSR=3857&imageSR=3857&size=${imageWidth},${imageHeight}&format=jpg&compressionQuality=80&f=image`;
-const farSize = 1536, farOrtho = `${ORTHO}?bbox=${far.x0},${far.y0},${far.x1},${far.y1}&bboxSR=3857&imageSR=3857&size=${farSize},${Math.round((farSize * (far.y1 - far.y0)) / (far.x1 - far.x0))}&format=jpg&compressionQuality=75&f=image`;
-const [buildings, bridges, terrain, map, image, farTerrain, around, farImage] = await Promise.all([
-  readLayer('Budovy_3D_WSL1'), readLayer('Budovy_3D_WSL2'), buildTerrain(box, 15, 641, 433), buildMap(), get(ortho),
-  buildTerrain(far, 12, 161, 145), buildSurroundings(), get(farOrtho),
+const [buildings, bridges, terrain, map, image, farWater] = await Promise.all([
+  readLayer('Budovy_3D_WSL1'), readLayer('Budovy_3D_WSL2'), buildTerrain(), buildMap(), get(ortho), buildFarWater(),
 ]);
-for (const jpg of [image, farImage]) if (jpg[0] !== 0xff || jpg[1] !== 0xd8) throw new Error('The aerial image is not a JPEG');
+if (image[0] !== 0xff || image[1] !== 0xd8) throw new Error('The aerial image is not a JPEG');
 await writeFile(new URL('ortho.jpg', OUT), image);
-await writeFile(new URL('around.jpg', OUT), farImage);
 
 let yMin = Infinity, yMax = -Infinity;
 for (const h of terrain.heights) { yMin = Math.min(yMin, h); yMax = Math.max(yMax, h); }
@@ -340,16 +290,11 @@ const meshes = {
   bridges: await packMesh('bridges.bin', bridges, yMin, yMax),
 };
 await writeFile(new URL('terrain.bin', OUT), Buffer.from(Uint16Array.from(terrain.heights, (h) => Math.round(((h - yMin) / (yMax - yMin)) * 65535)).buffer));
-// Decimetres above sea level.
-await writeFile(new URL('around-terrain.bin', OUT), Buffer.from(Uint16Array.from(farTerrain.heights, (h) => Math.round(h * 10)).buffer));
 await writeFile(new URL('map.json', OUT), JSON.stringify(map));
 await writeFile(new URL('city.json', OUT), JSON.stringify({
   name: 'Praha', area: AREA, center: { x: cx, y: cy }, scale, width, depth, yMin, yMax,
-  terrain: { file: 'terrain.bin', nx: terrain.nx, nz: terrain.nz }, ortho: 'ortho.jpg', map: 'map.json', meshes,
-  around: {
-    margin: SURROUND, terrain: { file: 'around-terrain.bin', nx: farTerrain.nx, nz: farTerrain.nz }, ortho: 'around.jpg',
-    buildings: { file: 'around-buildings.bin', count: around.count }, towers: around.towers, water: around.water,
-  },
+  terrain: { file: 'terrain.bin', nx: terrain.nx, nz: terrain.nz }, ortho: 'ortho.jpg', photo: PHOTO_MESH, map: 'map.json', meshes,
+  around: { margin: SURROUND, water: farWater },
 }, null, 2));
 console.log(`Area ${width.toFixed(0)} x ${depth.toFixed(0)} m, heights ${yMin.toFixed(1)} to ${yMax.toFixed(1)} m`);
 console.log(`Water ${map.water.outer.length} + ${map.water.inner.length} islands,`, Object.entries(map.points).map(([k, v]) => `${k} ${v.length}`).join(', '));

@@ -1,8 +1,6 @@
 import * as THREE from 'three';
-import { aerialReader } from './aerial.ts';
 import { HeightField } from './height-field.ts';
-import { placePedestals, type Pedestal } from './pedestals.ts';
-import { layOutFacades, type Facades } from './walls.ts';
+import type { MeshSource } from './photo/tree.ts';
 
 /** Height above sea level that becomes y = 0, about the level of the Vltava. */
 const DATUM = 184;
@@ -10,43 +8,35 @@ const DATUM = 184;
 export type Point = [x: number, z: number];
 
 interface CityInfo {
-  name: string; width: number; depth: number; yMin: number; yMax: number;
+  name: string; center: { x: number; y: number }; scale: number; width: number; depth: number; yMin: number; yMax: number;
   terrain: { file: string; nx: number; nz: number };
-  ortho: string; map: string;
+  map: string;
+  /** Address of a textured I3S mesh in Web Mercator. */
+  photo: string;
   meshes: { buildings: { file: string }; bridges: { file: string } };
-  around: {
-    margin: number; terrain: { file: string; nx: number; nz: number }; ortho: string;
-    buildings: { file: string }; towers: Tower[]; water: Water;
-  };
+  around: { margin: number; water: Water };
 }
 
 export interface Water { outer: Point[][]; inner: Point[][] }
 
-/** An open steel tower. */
-export interface Tower { at: Point; height: number; name: string | null }
-
 export interface CityMap {
-  water: Water; weirs: Point[][]; churches: Point[][];
+  water: Water; weirs: Point[][];
   points: {
-    trees: Point[]; fountains: Point[]; benches: Point[]; terraces: Point[]; lamps: Point[];
+    trees: Point[]; fountains: Point[]; benches: Point[]; terraces: Point[];
     statues: { at: Point; name: string | null }[];
   };
-}
-
-/** The low-detail land around the playable area. */
-export interface Around {
-  /** Metres added on every side. */
-  margin: number; nx: number; nz: number; terrain: Float32Array;
-  /** 8 bytes per building, written by buildSurroundings in scripts/build-city.mjs. */
-  buildings: DataView; ortho: THREE.Texture; water: Water; towers: Tower[];
 }
 
 /** One city as the rest of the game sees it: metres, x east, z south, y up. */
 export interface City {
   name: string; width: number; depth: number;
+  /** Simple solid shapes, never drawn: for hits and splats. What is seen is the photographed mesh. */
   buildings: THREE.BufferGeometry; bridges: THREE.BufferGeometry;
-  ortho: THREE.Texture; map: CityMap; heights: HeightField;
-  facades: { buildings: Facades; bridges: Facades }; pedestals: Pedestal[]; around: Around;
+  map: CityMap; heights: HeightField;
+  /** Where the photographed mesh is streamed from. */
+  photo: MeshSource;
+  /** Water up to `margin` metres outside the playable area. */
+  around: { margin: number; water: Water };
 }
 
 export async function loadCity(base: string): Promise<City> {
@@ -56,33 +46,37 @@ export async function loadCity(base: string): Promise<City> {
     return response;
   };
   const info: CityInfo = await (await request('city.json')).json();
-  const load = async (file: string) => (await request(file)).arrayBuffer(), picture = new THREE.TextureLoader();
-  const [buildings, bridges, terrain, map, ortho, farTerrain, farBuildings, farOrtho] = await Promise.all([
+  const load = async (file: string) => (await request(file)).arrayBuffer();
+  const [buildings, bridges, terrain, map, tops, bundle] = await Promise.all([
     load(info.meshes.buildings.file), load(info.meshes.bridges.file), load(info.terrain.file),
     request(info.map).then((r) => r.json() as Promise<CityMap>),
-    picture.loadAsync(base + info.ortho),
-    load(info.around.terrain.file), load(info.around.buildings.file), picture.loadAsync(base + info.around.ortho),
+    request('photo/heights.bin.gz').then(unzip), request('photo/tree.json').then((r) => r.json()),
   ]);
-  for (const image of [ortho, farOrtho]) { image.colorSpace = THREE.SRGBColorSpace; image.anisotropy = 4; }
 
   const { width, depth } = info;
   const height = (v: number) => info.yMin + (v / 65535) * (info.yMax - info.yMin) - DATUM;
   const heights = new HeightField(width, depth, info.terrain.nx, info.terrain.nz, Float32Array.from(new Uint16Array(terrain), height));
-  const buildingMesh = unpack(buildings, width, depth, height);
-  const bridgeMesh = unpack(bridges, width, depth, height);
-  heights.addBuildings(buildingMesh.positions, buildingMesh.indices);
+  const buildingMesh = unpack(buildings, width, depth, height), bridgeMesh = unpack(bridges, width, depth, height);
   heights.addBridges(bridgeMesh.positions, bridgeMesh.indices);
-  // Pedestals count as part of the bridge: whatever asks for the height there stands on top of one.
-  const pedestals = placePedestals(map.points.statues.map((s) => s.at), heights);
-  const facades = {
-    buildings: layOutFacades(buildingMesh.positions, buildingMesh.info, buildingMesh.indices, heights, map.churches, aerialReader(ortho, width, depth)),
-    bridges: layOutFacades(bridgeMesh.positions, bridgeMesh.info, bridgeMesh.indices, heights, [], null),
-  };
-  const around: Around = {
-    margin: info.around.margin, nx: info.around.terrain.nx, nz: info.around.terrain.nz, ortho: farOrtho, water: info.around.water, towers: info.around.towers,
-    terrain: Float32Array.from(new Uint16Array(farTerrain), (v) => v / 10 - DATUM), buildings: new DataView(farBuildings),
-  };
-  return { name: info.name, width, depth, buildings: facades.buildings.geometry, bridges: facades.bridges.geometry, ortho, map, heights, facades, pedestals, around };
+  heights.setPhoto(new Uint16Array(tops));
+  const photo: MeshSource = { url: info.photo, bundle, bundleUrl: `${base}photo/tiles`, center: info.center, scale: info.scale, datum: DATUM };
+  return { photo, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, around: info.around };
+}
+
+/** Some servers unpack .gz files on their own, so look at the data and not at the name. */
+async function unzip(response: Response): Promise<ArrayBuffer> {
+  const data = await response.arrayBuffer(), [a, b] = new Uint8Array(data, 0, 2);
+  if (a !== 0x1f || b !== 0x8b) return data;
+  return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
+function solid({ positions, indices }: { positions: Float32Array; indices: Uint32Array }): THREE.BufferGeometry {
+  const corners = new Float32Array(indices.length * 3);
+  indices.forEach((from, to) => { for (let k = 0; k < 3; k++) corners[to * 3 + k] = positions[from * 3 + k]; });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(corners, 3));
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 /** Reads the layout written by packMesh in scripts/build-city.mjs. */
@@ -90,14 +84,11 @@ function unpack(buffer: ArrayBuffer, width: number, depth: number, height: (v: n
   const [vertices, count] = new Uint32Array(buffer, 0, 2);
   const indices = new Uint32Array(buffer, 8, count);
   const packed = new Uint16Array(buffer, 8 + count * 4, vertices * 3);
-  const extra = new Uint16Array(buffer, 8 + count * 4 + vertices * 6, vertices * 2);
-  const positions = new Float32Array(vertices * 3), info = new Float32Array(vertices * 2);
+  const positions = new Float32Array(vertices * 3);
   for (let i = 0; i < vertices; i++) {
     positions[i * 3] = (packed[i * 3] / 65535 - 0.5) * width;
     positions[i * 3 + 1] = height(packed[i * 3 + 1]);
     positions[i * 3 + 2] = (packed[i * 3 + 2] / 65535 - 0.5) * depth;
-    info[i * 2] = height(extra[i * 2]);
-    info[i * 2 + 1] = extra[i * 2 + 1] / 65535;
   }
-  return { positions, info, indices };
+  return { positions, indices };
 }

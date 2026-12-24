@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SHADOW_LAYER } from '../city/photo/photo-mesh.ts';
 import { SUN, installAtmosphere } from './atmosphere.ts';
 import { createSky } from './sky.ts';
 
@@ -29,6 +30,7 @@ export class Sunset {
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.6;
     const camera = this.sun.shadow.camera;
+    camera.layers.enable(SHADOW_LAYER);
     camera.left = camera.bottom = -SHADOW_REACH; camera.right = camera.top = SHADOW_REACH;
     camera.near = 1; camera.far = 1600;
   }
