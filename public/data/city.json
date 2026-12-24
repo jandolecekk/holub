@@ -1,0 +1,39 @@
+{
+  "name": "Praha",
+  "area": {
+    "west": 14.399,
+    "south": 50.0795,
+    "east": 14.4285,
+    "north": 50.0935
+  },
+  "center": {
+    "x": 1604531.310421547,
+    "y": 6461269.704098549
+  },
+  "scale": 0.6416303727923357,
+  "width": 2107.0660081141236,
+  "depth": 1558.4728860630273,
+  "yMin": 174.90300226831522,
+  "yMax": 346.77699400203187,
+  "terrain": {
+    "file": "terrain.bin",
+    "nx": 641,
+    "nz": 433
+  },
+  "ortho": "ortho.jpg",
+  "map": "map.json",
+  "meshes": {
+    "buildings": {
+      "file": "buildings.bin",
+      "vertices": 165778,
+      "triangles": 302041,
+      "features": 2501
+    },
+    "bridges": {
+      "file": "bridges.bin",
+      "vertices": 2128,
+      "triangles": 3788,
+      "features": 7
+    }
+  }
+}
