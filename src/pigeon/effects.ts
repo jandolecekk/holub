@@ -160,8 +160,8 @@ class Trail {
     points[0].at.copy(tip); points[0].strength = strength;
     const position = this.geometry.attributes.position, color = this.geometry.attributes.color;
     points.forEach(({ at, strength: s }, i) => {
-      side.copy(points[Math.min(i + 1, TRAIL - 1)].at).sub(points[Math.max(i - 1, 0)].at).cross(view.copy(eye).sub(at)).normalize().multiplyScalar(0.016);
-      const glow = s * (1 - i / (TRAIL - 1)) * 0.4;
+      side.copy(points[Math.min(i + 1, TRAIL - 1)].at).sub(points[Math.max(i - 1, 0)].at).cross(view.copy(eye).sub(at)).normalize().multiplyScalar(0.011);
+      const glow = s * (1 - i / (TRAIL - 1)) * 0.3 * smoothstep(view.length(), 1.5, 4);
       position.setXYZ(i * 2, at.x + side.x, at.y + side.y, at.z + side.z); position.setXYZ(i * 2 + 1, at.x - side.x, at.y - side.y, at.z - side.z);
       color.setXYZ(i * 2, glow, glow * 0.9, glow * 0.75); color.setXYZ(i * 2 + 1, glow, glow * 0.9, glow * 0.75);
     });

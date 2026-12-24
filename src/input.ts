@@ -151,7 +151,7 @@ const TOUCH_STYLE = `
 #touch .ring { position: absolute; left: max(92px, calc(env(safe-area-inset-left) + 92px)); top: calc(100% - 118px); width: 112px; height: 112px; margin: -56px; border-radius: 50%; border: 2px solid #fff6; background: #2b213033; opacity: 0.7; pointer-events: none; }
 #touch .ring.held { opacity: 1; }
 #touch .knob { width: 48px; height: 48px; margin: 32px; border-radius: 50%; background: #fff4e2cc; }
-#touch .buttons { position: absolute; right: calc(env(safe-area-inset-right) + 18px); bottom: 62px; width: 196px; height: 176px; }
+#touch .buttons { position: absolute; right: calc(env(safe-area-inset-right) + 18px); bottom: 84px; width: 196px; height: 176px; }
 #touch button { position: absolute; border: 2px solid #fff6; border-radius: 50%; background: #2b213080; color: #fff4e2; font: 600 13px/1 system-ui, sans-serif; pointer-events: auto; touch-action: none; }
 #touch button.held { background: #e07a3ccc; }
 #touch [data-press=TouchFlap] { right: 0; bottom: 0; width: 98px; height: 98px; font-size: 16px; }

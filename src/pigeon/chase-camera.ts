@@ -13,7 +13,7 @@ export class ChaseCamera {
   private readonly aim = new THREE.Vector3(); private readonly wantedAim = new THREE.Vector3();
   private readonly anchor = new THREE.Vector3(); private readonly wanted = new THREE.Vector3(); private readonly smooth = new THREE.Vector3();
   private started = false; private time = 0;
-  private swing = 0; private lift = 0; private reach = 1; private detour = 0; private patience = 0; private idle = 0; private fov = 60;
+  private swing = 0; private lift = 0; private reach = 1; private detour = 0; private patience = 0; private idle = 0; private fov = 60; private heading = 0; private focus = 5;
 
   update(f: Flight, world: Surroundings, dt: number) {
     this.time += dt;
@@ -21,17 +21,21 @@ export class ChaseCamera {
     const resting = f.perched && f.speed < 0.2;
     this.idle = resting ? this.idle + dt : 0;
     // Once settled, drift round to a three-quarter view that shows the face.
-    const portrait = this.idle > 1.2 ? 0.75 : 0;
+    const portrait = this.idle > 1.2 ? 1.05 : 0;
 
     anchor.set(f.x, f.y + f.settle + (f.perched ? 0.35 : 0.4), f.z);
-    const distance = f.perched ? 2.9 : 2.9 + Math.min(f.speed, 32) * 0.045 - f.landing * 0.3;
-    const slope = f.perched ? 0.3 : 0.27 - f.pitch * 0.65;
+    const distance = f.perched ? 2.5 : 2.45 + Math.min(f.speed, 32) * 0.028 - f.landing * 0.3;
+    const slope = f.perched ? 0.3 : 0.42 - f.pitch * 0.6;
 
-    this.chooseDetour(f, world, distance, slope, portrait, dt);
+    // A dizzy pigeon spins round; the camera watches from where it was and follows later.
+    const turned = Math.atan2(Math.sin(f.yaw - this.heading), Math.cos(f.yaw - this.heading));
+    this.heading = now ? f.yaw : this.heading + turned * (1 - Math.exp(-(f.dazed > 0 ? 1.2 : 14) * dt));
+
+    this.chooseDetour(world, distance, slope, portrait, dt);
     const [lift, swing] = DETOURS[this.detour];
     this.lift = now ? lift : ease(this.lift, lift, 5, dt);
     this.swing = now ? swing : ease(this.swing, swing || portrait, swing ? 5 : portrait ? 1.1 : 4, dt);
-    this.place(wanted, f.yaw, distance, slope + this.lift, this.swing);
+    this.place(wanted, this.heading, distance, slope + this.lift, this.swing);
     if (now) smooth.copy(wanted); else smooth.lerp(wanted, 1 - Math.exp(-(f.perched ? 6 : 10) * dt));
 
     // Whatever the smoothing did, the camera itself never ends up behind a wall.
@@ -39,8 +43,10 @@ export class ChaseCamera {
     this.reach = now || share < this.reach ? share : ease(this.reach, share, 3, dt);
     camera.position.copy(anchor).lerp(smooth, this.reach);
 
-    const sin = Math.sin(f.yaw), cos = Math.cos(f.yaw), ahead = f.perched ? 0.35 : 5 * this.reach, pitch = f.pitch * 0.65;
-    this.wantedAim.set(f.x + sin * ahead, f.y + f.settle + (f.perched ? 0.12 : 0.45) + Math.sin(pitch) * ahead, f.z - cos * ahead);
+    const sin = Math.sin(this.heading), cos = Math.cos(this.heading), focus = f.perched ? 0.35 : f.dazed > 0 ? 0.6 : lerp(5, 1.2, f.landing) * this.reach;
+    this.focus = now ? focus : ease(this.focus, focus, f.dazed > 0 ? 10 : 4, dt);
+    const ahead = this.focus, pitch = f.pitch * 0.65;
+    this.wantedAim.set(f.x + sin * ahead, f.y + f.settle + (f.perched ? 0.12 : 0.3) + Math.sin(pitch) * ahead, f.z - cos * ahead);
     this.aim.lerp(this.wantedAim, now ? 1 : 1 - Math.exp(-12 * dt));
     camera.lookAt(this.aim);
     camera.rotateZ(-f.roll * 0.18);
@@ -56,9 +62,9 @@ export class ChaseCamera {
   }
 
   /** Keeps the current view while it works, and changes it only after a moment, so it never flickers. */
-  private chooseDetour(f: Flight, world: Surroundings, distance: number, slope: number, portrait: number, dt: number) {
+  private chooseDetour(world: Surroundings, distance: number, slope: number, portrait: number, dt: number) {
     const free = (i: number) => {
-      const [lift, swing] = DETOURS[i], p = this.place(this.wanted, f.yaw, distance, slope + lift, swing || portrait);
+      const [lift, swing] = DETOURS[i], p = this.place(this.wanted, this.heading, distance, slope + lift, swing || portrait);
       return clearShare(world, this.anchor.x, this.anchor.y, this.anchor.z, p.x, p.y, p.z);
     };
     this.patience -= dt;
@@ -77,7 +83,7 @@ export class ChaseCamera {
 
   private feelSpeed(f: Flight, dt: number) {
     const { camera, time } = this, fast = clamp((f.speed - 16) / 24, 0, 1);
-    const fov = motion.reduced ? 62 : (f.perched ? 50 : 60 + fast * 20 + f.near * 5);
+    const fov = motion.reduced ? 60 : (f.perched ? 50 : 58 + fast * 20 + f.near * 5);
     this.fov = motion.reduced ? fov : ease(this.fov, fov, f.perched ? 2.5 : 4, dt);
     camera.fov = this.fov;
     camera.updateProjectionMatrix();
