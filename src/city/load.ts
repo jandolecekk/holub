@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { aerialReader } from './aerial.ts';
 import { HeightField } from './height-field.ts';
 import { placePedestals, type Pedestal } from './pedestals.ts';
 import { layOutFacades, type Facades } from './walls.ts';
@@ -62,7 +63,7 @@ export async function loadCity(base: string): Promise<City> {
     picture.loadAsync(base + info.ortho),
     load(info.around.terrain.file), load(info.around.buildings.file), picture.loadAsync(base + info.around.ortho),
   ]);
-  for (const image of [ortho, farOrtho]) { image.colorSpace = THREE.SRGBColorSpace; image.anisotropy = 8; }
+  for (const image of [ortho, farOrtho]) { image.colorSpace = THREE.SRGBColorSpace; image.anisotropy = 4; }
 
   const { width, depth } = info;
   const height = (v: number) => info.yMin + (v / 65535) * (info.yMax - info.yMin) - DATUM;
@@ -74,8 +75,8 @@ export async function loadCity(base: string): Promise<City> {
   // Pedestals count as part of the bridge: whatever asks for the height there stands on top of one.
   const pedestals = placePedestals(map.points.statues.map((s) => s.at), heights);
   const facades = {
-    buildings: layOutFacades(buildingMesh.positions, buildingMesh.info, buildingMesh.indices, heights, map.churches, false),
-    bridges: layOutFacades(bridgeMesh.positions, bridgeMesh.info, bridgeMesh.indices, heights, [], true),
+    buildings: layOutFacades(buildingMesh.positions, buildingMesh.info, buildingMesh.indices, heights, map.churches, aerialReader(ortho, width, depth)),
+    bridges: layOutFacades(bridgeMesh.positions, bridgeMesh.info, bridgeMesh.indices, heights, [], null),
   };
   const around: Around = {
     margin: info.around.margin, nx: info.around.terrain.nx, nz: info.around.terrain.nz, ortho: farOrtho, water: info.around.water, towers: info.around.towers,

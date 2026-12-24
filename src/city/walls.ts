@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { aerialReader } from './aerial.ts';
 import type { HeightField } from './height-field.ts';
 import type { Point, Water } from './load.ts';
 
@@ -27,7 +28,7 @@ const hash = (n: number) => { const s = Math.sin(n * 127.1 + 3.7) * 43758.5453; 
  * Works out for every wall where its windows go. Doing it here, once, means a window is only
  * placed where it fits whole: not across a corner, a gable edge or the ground.
  */
-export function layOutFacades(p: Float32Array, info: Float32Array, indices: Uint32Array, heights: HeightField, churches: Point[][], stone: boolean): Facades {
+export function layOutFacades(p: Float32Array, info: Float32Array, indices: Uint32Array, heights: HeightField, churches: Point[][], air: ReturnType<typeof aerialReader> | null): Facades {
   const total = indices.length / 3, normals = new Float32Array(total * 3), areas = new Float32Array(total);
   for (let t = 0; t < total; t++) {
     const a = indices[t * 3] * 3, b = indices[t * 3 + 1] * 3, c = indices[t * 3 + 2] * 3;
@@ -59,13 +60,26 @@ export function layOutFacades(p: Float32Array, info: Float32Array, indices: Uint
   for (const f of features) {
     const first = indices[f.from * 3], base = info[first * 2], seed = info[first * 2 + 1], ox = p[first * 3], oz = p[first * 3 + 2];
     const church = churches.some((ring) => inside(ring, f.x, f.z));
-    const walls = stone ? [] : findWalls(p, indices, normals, areas, f.from, f.to);
-    let spire = 0;
-    for (let t = f.from; t < f.to; t++) { const ny = Math.abs(normals[t * 3 + 1]); if (ny > 0.05 && ny < 0.35) spire += areas[t]; }
+    const walls = !air ? [] : findWalls(p, indices, normals, areas, f.from, f.to);
+    let spire = 0, weight = 1e-6;
+    const roof = [0, 0, 0];
+    for (let t = f.from; t < f.to; t++) {
+      const ny = Math.abs(normals[t * 3 + 1]);
+      if (ny > 0.05 && ny < 0.35) spire += areas[t];
+      if (!air || ny < 0.35) continue;
+      const corner = (axis: number) => (p[indices[t * 3] * 3 + axis] + p[indices[t * 3 + 1] * 3 + axis] + p[indices[t * 3 + 2] * 3 + axis]) / 3;
+      const color = air(corner(0), corner(2));
+      if (!color) continue;
+      // Bright spots count more: dark ones are mostly shadows of chimneys and neighbours.
+      const w = areas[t] * (color[0] + color[1] + color[2]);
+      weight += w; color.forEach((v, i) => { roof[i] += w * (v / 255) ** 2.2; });
+    }
+    const [red, green, blue] = roof.map((v) => v / weight), tiled = THREE.MathUtils.smoothstep(red / (blue + 0.015), 1.3, 1.55);
 
     // The first record covers roofs, scraps of wall and everything else without windows.
+    // It carries the average colour of the roof and whether that is tiles or metal.
     const plain = records.length / 12;
-    records.push(0, 0, 0, PLAIN, 0, 1, 1, 1, 1, 0, seed, heights.ground(f.x, f.z) - base);
+    records.push(0, 0, 0, PLAIN, red, green, blue, tiled, 1, 0, seed, heights.ground(f.x, f.z) - base);
     wallOf.fill(plain, f.from, f.to);
     // Floors follow the height of the eaves most walls share, so the top row of windows fits and floors meet at corners.
     const eaves = new Map<number, number>();

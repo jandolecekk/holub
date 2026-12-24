@@ -35,14 +35,17 @@ export function groundMaterial({ ortho, mask, size, heights }: GroundOptions) {
         vec4 soft = texture2D(uNoise, vWorld.xz * 0.09);
         float green = smoothstep(1.0, 1.25, land.g * 2.0 / (land.r + land.b + 0.01));
         // The image is nearly black under trees and in old shadows; the scene has its own.
-        land = max(land, vec3(0.055, 0.056, 0.038));
+        land = max(land, vec3(0.075, 0.080, 0.050));
         // Dry summer grass in the image looks like sand in evening light.
         land = mix(land, land * vec3(0.62, 0.74, 0.46), smoothstep(1.12, 1.5, land.r / (land.b + 0.01)) * 0.8);
-        vec2 sett = vWorld.xz / 0.16; sett.x += 0.5 * mod(floor(sett.y), 2.0);
-        vec2 e = abs(fract(sett) - 0.5);
-        float paving = (0.72 + 0.5 * hash(floor(sett))) * (1.0 - 0.5 * smoothstep(0.36, 0.5, max(e.x, e.y)));
-        float grass = 0.55 + 0.9 * texture2D(uNoise, vWorld.xz * 0.7).a;
-        land *= mix(1.0, mix(paving, grass, green), close) * (0.82 + 0.36 * soft.b);
+        land *= 0.82 + 0.36 * soft.b;
+        if (close > 0.0) {
+          vec2 sett = vWorld.xz / 0.16; sett.x += 0.5 * mod(floor(sett.y), 2.0);
+          vec2 e = abs(fract(sett) - 0.5);
+          float paving = (0.72 + 0.5 * hash(floor(sett))) * (1.0 - 0.5 * smoothstep(0.36, 0.5, max(e.x, e.y)));
+          float grass = 0.55 + 0.9 * textureLod(uNoise, vWorld.xz * 0.7, 0.0).a;
+          land *= mix(1.0, mix(paving, grass, green), close);
+        }
         foam = 0.0;
         if (water > 0.0) {
           foam = foamAt(vWorld.xz, mask.g);
@@ -96,7 +99,9 @@ const waterGlsl = `
       if (at.y > 175.0 || uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) break;
       vec2 top = textureLod(uHeights, uv, 0.0).rg * ${PICTURE_HEIGHT.toFixed(1)};
       float size = 1.0 + reach * 0.03, wall = smoothstep(-size, size, top.x - at.y) * step(2.0, top.x);
-      float deck = top.y > 1.0 ? smoothstep(-size, size, top.y - at.y) * smoothstep(-size, size, at.y - top.y + 4.5) : 0.0;
+      // As soft as the ray climbs in one step, or the steps would show as lines.
+      float soft = size + reach * 0.24 * ray.y / flatness;
+      float deck = top.y > 1.0 ? smoothstep(-soft, soft, top.y - at.y) * smoothstep(-soft, soft, at.y - top.y + 4.5) : 0.0;
       float now = max(wall, deck);
       if (now > hit) { hit = now; away = reach; }
       if (hit > 0.95) break;

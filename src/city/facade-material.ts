@@ -88,7 +88,7 @@ const wallGlsl = `
     #if STONE
       return stoneColor(p, px);
     #else
-      float s = vWallC.z, kind = floor(vWallA.w + 0.5), w = max(px.x, px.y), near = 1.0 - smoothstep(0.35, 1.1, w), close = 1.0 - smoothstep(0.03, 0.14, w);
+      float s = vWallC.z, kind = floor(vWallA.w + 0.5), w = max(px.x, px.y), near = 1.0 - smoothstep(0.35, 0.9, w), close = 1.0 - smoothstep(0.03, 0.14, w);
       float a = fract(s * 113.0), b = fract(s * 271.0), c = fract(s * 419.0), d = fract(s * 647.0);
       bool sacred = kind > 0.5 && kind < 2.5;
       vec3 base = plaster(s), trim = mix(vec3(0.80, 0.75, 0.64), base * 1.25, step(0.55, a));
@@ -97,7 +97,7 @@ const wallGlsl = `
       vec3 color = base * (0.80 + 0.36 * soft.b);
       float above = p.y - vWallC.w, groundFloor = kind < 0.5 ? 1.0 - smoothstep(vWallB.z - w, vWallB.z + w, p.y) : 0.0;
 
-      if (kind < 2.5 && vWallA.y > 0.5) {
+      if (near > 0.0 && kind < 2.5 && vWallA.y > 0.5) {
         float row = p.y < vWallB.z ? 0.0 : 1.0 + floor((p.y - vWallB.z) / vWallB.w), floorAt = row < 0.5 ? 0.0 : vWallB.z + (row - 1.0) * vWallB.w;
         float along = (p.x - vWallB.x) / vWallB.y, col = floor(along);
         vec2 q = vec2((along - col - 0.5) * vWallB.y, p.y - floorAt);
@@ -158,10 +158,10 @@ const wallGlsl = `
             glow = mix(vec3(1.0, 0.50, 0.17), vec3(1.0, 0.68, 0.36), fract(pick * 31.0)) * on * hole * (1.0 - bar) * (0.35 + 0.65 * reveal) * mix(1.0, 0.6, curtain) * 0.95;
           }
         }
-        // Too far to draw single windows: their average instead.
-        float far = (1.0 - near) * step(0.5, vWallA.z);
-        if (kind < 0.5) { color = mix(color, vec3(0.05, 0.05, 0.06), 0.2 * far); glow += vec3(1.0, 0.5, 0.18) * 0.022 * far; }
       }
+      // Too far to draw single windows: their average instead.
+      float far = (1.0 - near) * step(0.5, vWallA.z) * step(kind, 0.5);
+      color = mix(color, vec3(0.05, 0.05, 0.06), 0.2 * far); glow += vec3(1.0, 0.5, 0.18) * 0.022 * far;
       // Cornice under the roof.
       if (vWallC.y > 0.5) {
         float down = vWallC.y - p.y;
@@ -169,9 +169,11 @@ const wallGlsl = `
         color *= 1.0 - 0.45 * inside(abs(down - 0.52) - 0.1, w) * close;
       }
       // Fallen plaster, rain streaks and damp above the pavement.
-      float wear = texture2D(uNoise, p * 0.041 + s * 31.0).b + 0.12 * (soft.a - 0.5), worn = smoothstep(0.70, 0.74, wear) * step(0.6, fract(s * 1511.0)) * close;
-      vec2 brick = vec2(p.x / 0.3 + 0.5 * mod(floor(p.y / 0.09), 2.0), p.y / 0.09);
-      if (!sacred) color = mix(color, vec3(0.34, 0.17, 0.10) * (0.7 + 0.5 * hash(floor(brick))), worn * (1.0 - glass) * step(length(glow), 0.01));
+      if (close > 0.0 && !sacred && fract(s * 1511.0) > 0.7) {
+        float wear = textureLod(uNoise, p * 0.05 + s * 31.0, 0.0).b + 0.12 * (soft.a - 0.5), worn = smoothstep(0.74, 0.78, wear) * close * 0.8;
+        vec2 brick = vec2(p.x / 0.3 + 0.5 * mod(floor(p.y / 0.09), 2.0), p.y / 0.09);
+        color = mix(color, vec3(0.34, 0.17, 0.10) * (0.7 + 0.5 * hash(floor(brick))), worn * (1.0 - glass) * step(length(glow), 0.01));
+      }
       color *= 0.90 + 0.20 * texture2D(uNoise, vec2(p.x * 0.17, p.y * 0.021) + s).b;
       color *= mix(0.55, 1.0, smoothstep(-0.2, 1.8, above + soft.b * 0.8));
       return color;
@@ -192,9 +194,9 @@ const roofGlsl = `
       bump = vec2(0.0);
       return paving * mix(1.0, (0.7 + 0.5 * hash(floor(sett))) * (1.0 - 0.55 * smoothstep(0.38, 0.5, max(e.x, e.y))), seen);
     #else
-      // The aerial image gives the colour. Blurred a little, so its baked shadows do not smear down the slope.
-      vec3 air = mix(texture2D(uOrtho, ${mapUv}, 2.0).rgb, textureLod(uOrtho, ${mapUv}, 4.0).rgb, 0.6);
-      float grey = dot(air, vec3(0.3, 0.55, 0.15)), warm = smoothstep(1.25, 1.75, air.r / (air.b + 0.015));
+      // The aerial image gives the colour, mostly averaged over the roof, so its baked shadows do not smear down the slope.
+      vec3 air = mix(texture2D(uOrtho, ${mapUv}, 2.0).rgb, vWallB.rgb, 0.7);
+      float grey = dot(air, vec3(0.3, 0.55, 0.15)), warm = vWallB.a;
       air = mix(vec3(grey), air, 1.35);
       vec4 soft = texture2D(uNoise, p * 0.06 + s * 5.0);
       if (upright < 0.35) { air = mix(vec3(0.075, 0.085, 0.10), vec3(0.16, 0.27, 0.24), step(0.72, fract(s * 53.0))); warm = 0.0; }
