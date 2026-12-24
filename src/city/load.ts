@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { HeightField } from './height-field.ts';
+import { photoMaterial } from './photo/photo-material.ts';
+import { PhotoMesh } from './photo/photo-mesh.ts';
+import { terrainPicture, waterMask } from './water.ts';
 import type { MeshSource } from './photo/tree.ts';
 
 /** Height above sea level that becomes y = 0, about the level of the Vltava. */
@@ -33,10 +36,10 @@ export interface City {
   /** Simple solid shapes, never drawn: for hits and splats. What is seen is the photographed mesh. */
   buildings: THREE.BufferGeometry; bridges: THREE.BufferGeometry;
   map: CityMap; heights: HeightField;
-  /** Where the photographed mesh is streamed from. */
-  photo: MeshSource;
-  /** Water up to `margin` metres outside the playable area. */
-  around: { margin: number; water: Water };
+  /** The photographed city. It streams itself, sharper where the camera is. */
+  photo: PhotoMesh;
+  /** Where the river is, and where nothing stands in it. */
+  waterMasks: { near: THREE.Texture; open: THREE.Texture };
 }
 
 export async function loadCity(base: string): Promise<City> {
@@ -59,8 +62,15 @@ export async function loadCity(base: string): Promise<City> {
   const buildingMesh = unpack(buildings, width, depth, height), bridgeMesh = unpack(bridges, width, depth, height);
   heights.addBridges(bridgeMesh.positions, bridgeMesh.indices);
   heights.setPhoto(new Uint16Array(tops));
-  const photo: MeshSource = { url: info.photo, bundle, bundleUrl: `${base}photo/tiles`, center: info.center, scale: info.scale, datum: DATUM };
-  return { photo, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, around: info.around };
+  const source: MeshSource = { url: info.photo, bundle, bundleUrl: `${base}photo/tiles`, center: info.center, scale: info.scale, datum: DATUM };
+  const { margin, water } = info.around, size = new THREE.Vector2(width, depth), farSize = new THREE.Vector2(width + margin * 2, depth + margin * 2);
+  const waterMasks = { near: waterMask(map.water, map.weirs, width, depth, 2048), open: heights.openWater() };
+  const photo = new PhotoMesh(source, photoMaterial({
+    size, farSize, terrain: terrainPicture(heights), openWater: waterMasks.open, water: waterMasks.near, arches: heights.arches(),
+    farWater: waterMask(water, [], farSize.x, farSize.y, 2048),
+  }));
+  await photo.warmUp();
+  return { photo, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, waterMasks };
 }
 
 /** Some servers unpack .gz files on their own, so look at the data and not at the name. */

@@ -5,7 +5,11 @@ import { TileTree, type MeshSource, type Tile } from './tree.ts';
 /** Seen only by the sun: rough shapes that throw shadows even when they are out of view. */
 export const SHADOW_LAYER = 1;
 
-const PARALLEL = 24, UPLOADS = 4, SHADOW_REACH = 300, SHADOW_NEAR = 110;
+const PARALLEL = 24, UPLOAD_BYTES = 2.2e6, SHADOW_REACH = 300, SHADOW_NEAR = 110;
+/** Metres after which the haze in world/atmosphere.ts hides everything. */
+const HAZE_END = 2950;
+/** Levels above this one squeeze whole districts into a few triangles and are never shown. */
+const COARSEST = 9;
 
 interface Entry {
   tile: Tile;
@@ -23,7 +27,7 @@ export class PhotoMesh extends THREE.Object3D {
   // The renderer calls update(camera) by itself on objects that say they are a level-of-detail switch.
   readonly isLOD = true; autoUpdate = true;
   /** Below 1 asks for sharper tiles, above 1 for coarser ones. Rises by itself when the machine cannot keep up. */
-  coarseness = 1.4; readonly finest = 1.4; adapt = true; memoryLimit = 600e6;
+  coarseness = 1.5; finest = 1.5; adapt = true; memoryLimit = 600e6;
   readonly stats = { shown: 0, triangles: 0, memory: 0, waiting: 0, loading: 0 };
   readonly tree: TileTree; readonly loader: TileLoader;
   private readonly entries = new Map<number, Entry>();
@@ -31,18 +35,20 @@ export class PhotoMesh extends THREE.Object3D {
   private readonly material: (texture: THREE.Texture) => THREE.Material;
   private readonly casterMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   private renderer: THREE.WebGLRenderer | null = null;
-  private wishes: Wish[] = []; private frame = 0; private last = 0; private pace = 16; private active = 0; private uploads = 0; private starved = 0; private pixels = 1000;
+  private wishes: Wish[] = []; private frame = 0; private last = 0; private pace = 16; private active = 0; private uploading = 0; private starved = 0; private pixels = 1000;
 
   constructor(source: MeshSource, material: (texture: THREE.Texture) => THREE.Material) {
     super();
     this.tree = new TileTree(source); this.loader = new TileLoader(source); this.material = material;
     this.matrixAutoUpdate = false;
+    // Respect visitors who ask their browser to save data.
+    if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) this.coarseness = this.finest = 3;
   }
 
   update(camera: THREE.PerspectiveCamera) {
     this.keepPace();
     const root = this.tree.start();
-    this.frame++; this.uploads = UPLOADS; this.starved = 0;
+    this.frame++; this.uploading = 0; this.starved = 0;
     if (!root) return;
     for (const child of this.children) child.visible = false;
     this.eye.setFromMatrixPosition(camera.matrixWorld);
@@ -55,18 +61,41 @@ export class PhotoMesh extends THREE.Object3D {
     this.forget();
   }
 
+  /** Tiles never move; checking hundreds of them every frame would be wasted. */
+  updateMatrixWorld() {}
+
+  /** Loads a rough version of the whole town, so the first picture is not empty. Resolves even when some of it fails. */
+  async warmUp(reach = 1300, depth = 11) {
+    const list: Entry[] = [], visit = (tile: Tile) => {
+      if (tile.center.length() - tile.radius > reach) return;
+      if (tile.depth === depth) { if (tile.geometry !== null && tile.local) list.push(this.entry(tile)); return; }
+      for (const child of this.tree.expand(tile) ?? []) visit(child);
+    };
+    const root = this.tree.start();
+    if (root) visit(root);
+    this.wishes = list.map((entry) => ({ entry, photo: true, weight: 1 }));
+    this.request();
+    while (list.some((e) => e.shape === 'none' || e.shape === 'loading' || e.photo === 'none' || e.photo === 'loading')) await new Promise((r) => setTimeout(r, 30));
+  }
+
   private keepPace() {
     const now = performance.now(), took = now - this.last;
     this.last = now;
     if (!this.adapt || took > 250) return; // a hidden page or a single hiccup says nothing
     this.pace += (took - this.pace) * 0.03;
-    if (this.pace > 24) this.coarseness = Math.min(3.5, this.coarseness * 1.004);
+    if (this.pace > 24) this.coarseness = Math.min(2.4, this.coarseness * 1.004);
     else if (this.pace < 19) this.coarseness = Math.max(this.finest, this.coarseness * 0.998);
   }
 
   /** Shows a tile or, when they are needed and here, its children. Returns whether the area is covered. */
   private pick(tile: Tile): void {
-    const refine = this.size(tile) > tile.limit * this.coarseness || tile.geometry === null;
+    if (tile.depth < COARSEST) {
+      for (const child of this.tree.expand(tile) ?? []) if (this.visibleTile(child)) this.pick(child);
+      return;
+    }
+    // Haze softens what is far, so fewer pieces do there.
+    const far = Math.min(1, Math.max(0, (tile.center.distanceTo(this.eye) - 250) / 900));
+    const refine = this.size(tile) > tile.limit * this.coarseness * (1 + 0.35 * far) || tile.geometry === null;
     if (refine && tile.childIndices.length) {
       const children = this.tree.expand(tile);
       if (children) {
@@ -104,8 +133,7 @@ export class PhotoMesh extends THREE.Object3D {
 
   private show(tile: Tile) {
     const entry = this.entries.get(tile.index)!;
-    if (!entry.mesh) return; // failed to load
-    entry.mesh.visible = true;
+    entry.mesh!.visible = true;
     this.stats.shown++; this.stats.triangles += (entry.geometry!.index?.count ?? entry.geometry!.attributes.position.count) / 3;
   }
 
@@ -121,22 +149,25 @@ export class PhotoMesh extends THREE.Object3D {
     entry.used = this.frame;
     if (entry.shape === 'ready' && entry.photo === 'ready') {
       if (entry.mesh) return true;
-      // Sending a photo to the graphics card takes time, so only a few new tiles are made per frame.
-      if (this.uploads <= 0) { this.starved++; return false; }
-      this.uploads--;
+      // Sending a photo to the graphics card takes time, so a frame takes one or two; more while the first view fills in.
+      if (this.uploading >= (this.frame < 240 ? 4 : 1) * UPLOAD_BYTES) { this.starved++; return false; }
       this.renderer?.initTexture(entry.texture!);
       entry.mesh = this.place(new THREE.Mesh(entry.geometry!, this.material(entry.texture!)), tile);
       entry.mesh.receiveShadow = true; entry.mesh.visible = false;
       entry.mesh.onBeforeRender = (renderer) => { this.renderer = renderer; };
+      this.uploading += entry.bytes;
       return true;
     }
     if (entry.shape === 'none' || entry.photo === 'none') this.wishes.push({ entry, photo, weight: this.size(tile) / Math.max(tile.limit, 1) + (20 - tile.depth) * 0.5 });
-    return entry.shape === 'failed' || entry.photo === 'failed';
+    return false; // also after a failed download: the coarser parent stays until a later try works
   }
 
   private has(tile: Tile) { const e = this.entries.get(tile.index); return !!e?.mesh; }
   private touch(tile: Tile) { const e = this.entries.get(tile.index); if (e) e.used = this.frame; }
-  private visibleTile(tile: Tile) { this.sphere.set(tile.center, tile.radius); return this.frustum.intersectsSphere(this.sphere); }
+  private visibleTile(tile: Tile) {
+    if (tile.center.distanceTo(this.eye) - tile.radius > HAZE_END) return false;
+    this.sphere.set(tile.center, tile.radius); return this.frustum.intersectsSphere(this.sphere);
+  }
   /** Side in pixels the tile takes on screen. */
   private size(tile: Tile) { return (tile.radius / Math.max(tile.center.distanceTo(this.eye), tile.radius * 0.6)) * this.pixels; }
 
@@ -151,6 +182,7 @@ export class PhotoMesh extends THREE.Object3D {
     this.stats.waiting = this.wishes.length + this.starved; this.stats.loading = this.active;
     if (this.active >= PARALLEL) return;
     this.wishes.sort((a, b) => b.weight - a.weight);
+    this.wishes = this.wishes.filter(({ entry, photo }) => entry.shape === 'none' || (photo && entry.photo === 'none'));
     for (const { entry, photo } of this.wishes) {
       if (this.active >= PARALLEL) break;
       const signal = (entry.abort ??= new AbortController()).signal;
@@ -165,8 +197,8 @@ export class PhotoMesh extends THREE.Object3D {
   private async fetch(entry: Entry, part: 'shape' | 'photo', work: Promise<number>) {
     this.active++;
     try { const added = await work; this.stats.memory += added; entry[part] = 'ready'; if (this.entries.get(entry.tile.index) !== entry) this.release(entry); }
-    catch (error) { console.warn('Tile', entry.tile.index, part, error); entry[part] = 'failed'; entry.retryAt = performance.now() + 4000; }
-    finally { this.active--; }
+    catch { entry[part] = 'failed'; entry.retryAt = performance.now() + 4000; }
+    finally { this.active--; this.request(); }
   }
 
   /** Drops the tiles not used for longest once memory is full. */

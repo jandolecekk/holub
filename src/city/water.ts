@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SUN } from '../world/atmosphere.ts';
+import type { HeightField } from './height-field.ts';
 import type { City, Point, Water } from './load.ts';
 import { noiseTexture } from './noise.ts';
 import { cityTime } from './time.ts';
@@ -118,8 +119,7 @@ export function createWater(city: City, mask: THREE.Texture, open: THREE.Texture
 }
 
 /** Heights of the bare ground and the river as a texture. */
-export function terrainPicture(city: City): THREE.Texture {
-  const { nx, nz, terrain } = city.heights;
+export function terrainPicture({ nx, nz, terrain }: HeightField): THREE.Texture {
   const texture = new THREE.DataTexture(Uint16Array.from(terrain, (v) => THREE.DataUtils.toHalfFloat(v)), nx, nz, THREE.RedFormat, THREE.HalfFloatType);
   texture.minFilter = texture.magFilter = THREE.LinearFilter; texture.needsUpdate = true;
   return texture;

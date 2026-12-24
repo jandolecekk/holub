@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import type { City } from './load.ts';
 import { noiseTexture } from './noise.ts';
-import { photoMaterial } from './photo/photo-material.ts';
-import { PhotoMesh } from './photo/photo-mesh.ts';
-import { createWater, terrainPicture, waterMask } from './water.ts';
+import { createWater } from './water.ts';
 
 export { cityTime } from './time.ts';
 
@@ -34,13 +32,7 @@ function createVaults(city: City): THREE.Mesh {
 }
 
 export function buildCityMeshes(city: City): THREE.Group {
-  const group = new THREE.Group(), { margin, water } = city.around, far = new THREE.Vector2(city.width + margin * 2, city.depth + margin * 2);
-  const openWater = city.heights.openWater(), near = waterMask(city.map.water, city.map.weirs, city.width, city.depth, 2048);
-  const photo = new PhotoMesh(city.photo, photoMaterial({
-    size: new THREE.Vector2(city.width, city.depth), farSize: far, terrain: terrainPicture(city), openWater, water: near, arches: city.heights.arches(),
-    farWater: waterMask(water, [], far.x, far.y, 2048),
-  }));
-  photo.name = 'photo';
-  group.add(photo, createWater(city, near, openWater), createVaults(city));
+  const group = new THREE.Group();
+  group.add(city.photo, createWater(city, city.waterMasks.near, city.waterMasks.open), createVaults(city));
   return group;
 }
