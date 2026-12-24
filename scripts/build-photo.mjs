@@ -9,8 +9,10 @@ const DATA = new URL('../public/data/', import.meta.url), OUT = new URL('photo/'
 const info = JSON.parse(await readFile(new URL('city.json', DATA))), map = JSON.parse(await readFile(new URL('map.json', DATA)));
 const { width, depth, scale, center } = info, DATUM = 184, PER_PAGE = 64;
 
-/** Deepest level bundled by distance from the playable area, and the level the heights are measured on. */
-const BUNDLE = [{ within: 0, level: 12 }, { within: 500, level: 11 }, { within: 4000, level: 10 }], MEASURE = 15, INDEX = 14;
+/** The rough town around, then finer levels inside, and the finest ones along the way most people fly. */
+const AROUND = [{ within: 600, level: 11 }, { within: 4000, level: 10 }], INSIDE = 13, MEASURE = 15, DEEPEST = 16;
+/** Old Town Square, Charles Bridge, Malá Strana. Metres east and south of the centre. */
+const ROUTE = [[560, -90], [470, -30], [400, 40], [230, 40], [30, 10], [-250, -5], [-430, -55], [-620, -90]], FINE = { 14: 320, 15: 90, 16: 12 };
 
 await mkdir(OUT, { recursive: true }); await mkdir(CACHE, { recursive: true });
 
@@ -43,45 +45,39 @@ const node = async (index) => {
 };
 
 // Walk the tree over the area. `away` is the distance of a tile from the playable area.
-const wanted = [], measured = [], tree = {};
-const remember = (n, children = n.children ?? []) => { tree[n.index] = [n.obb.center.map((v) => +v.toFixed(2)), n.obb.halfSize.map((v) => +v.toFixed(2)), Math.round(n.lodThreshold ?? 0), n.mesh?.geometry.resource ?? null, n.mesh?.material?.resource ?? null, children]; };
+const onRoute = (x, z) => Math.min(...ROUTE.slice(1).map(([bx, bz], i) => { const [ax, az] = ROUTE[i], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); return Math.hypot(ax + dx * t - x, az + dz * t - z); }));
+const wanted = [], measured = [], tree = {}, squares = [];
+const remember = (n, children = n.children ?? []) => { tree[n.index] = [n.obb.center.map((v) => +v.toFixed(1)), n.obb.halfSize.map((v) => +v.toFixed(1)), Math.round(n.lodThreshold ?? 0), n.mesh?.geometry.resource ?? null, n.mesh?.material?.resource ?? null, children]; };
 let level = [{ n: await node(0), away: 0 }];
-for (let d = 0; level.length && d <= MEASURE; d++) {
-  for (const { n, away } of level) {
-    if (d <= INDEX && (away < 100 || d <= 11)) remember(n);
-    if (n.mesh && d === MEASURE && away === 0) measured.push(n);
-  }
+remember(level[0].n);
+for (let d = 0; level.length && d < DEEPEST; d++) {
   const next = [];
-  if (d === 0) wanted.push(...level.map(({ n }) => n).filter((n) => n.mesh));
-  await each(level.filter(({ away }) => away <= (d >= 11 ? 100 : 4000)), 12, async ({ n }) => {
-    // Four neighbours replace their parent together, so if one is bundled, all are.
-    const family = await Promise.all((n.children ?? []).map(node));
-    let bundle = false;
-    for (const child of family) {
-      const [x, y] = child.obb.center, r = Math.hypot(child.obb.halfSize[0], child.obb.halfSize[1]) * scale;
-      const away = Math.max(0, Math.hypot(Math.max(0, Math.abs((x - center.x) * scale) - width / 2), Math.max(0, Math.abs((center.y - y) * scale) - depth / 2)) - r);
-      if (d + 1 <= (BUNDLE.find((b) => away <= b.within)?.level ?? -1)) bundle = true;
-      if (away <= 4000) next.push({ n: child, away });
+  await each(level, 12, async ({ n }) => {
+    for (const child of await Promise.all((n.children ?? []).map(node))) {
+      const [x, y] = child.obb.center, r = Math.hypot(child.obb.halfSize[0], child.obb.halfSize[1]) * scale, east = (x - center.x) * scale, south = (center.y - y) * scale;
+      const away = Math.max(0, Math.hypot(Math.max(0, Math.abs(east) - width / 2), Math.max(0, Math.abs(south) - depth / 2)) - r), at = d + 1;
       // Too far to see through the haze: known, so nobody asks for it, but never refined.
-      if (away > 4000) remember(child, []);
-      else if (d < INDEX) remember(child);
+      if (away > 4000) { remember(child, []); continue; }
+      remember(child);
+      const inside = away === 0, bundle = at >= 10 && (inside ? at <= INSIDE || onRoute(east, south) < FINE[at] + r * 0.5 : AROUND.some((b) => away <= b.within && at <= b.level));
+      if (child.mesh && bundle) wanted.push({ n: child, at });
+      if (child.mesh && at === MEASURE && inside) measured.push(child);
+      if (inside || (at < 11 && away < 4000)) next.push({ n: child, away });
     }
-    if (bundle) wanted.push(...family.filter((child) => child.mesh));
   });
   level = next;
-  console.log(`level ${d + 1}: ${level.length} tiles`);
 }
 
-console.log(`Bundling ${wanted.length} tiles, measuring ${measured.length}`);
+console.log(`Bundling ${wanted.length} tiles, measuring ${measured.length}, index of ${Object.keys(tree).length}`);
 await rm(new URL('tiles/', OUT), { recursive: true, force: true }); await mkdir(new URL('tiles/', OUT), { recursive: true });
-let bytes = 0;
-await each(wanted, 8, async (n) => {
+const bytes = {};
+await each(wanted, 24, async ({ n, at }) => {
   const [shape, photo] = await Promise.all([get(`nodes/${n.mesh.geometry.resource}/geometries/1`), get(`nodes/${n.mesh.material.resource}/textures/0`)]);
-  bytes += shape.length + photo.length;
-  await writeFile(new URL(`tiles/${n.mesh.geometry.resource}.drc`, OUT), shape); await writeFile(new URL(`tiles/${n.mesh.material.resource}.jpg`, OUT), photo);
+  const length = Buffer.alloc(4); length.writeUInt32LE(shape.length);
+  bytes[at] = (bytes[at] ?? 0) + shape.length + photo.length;
+  await writeFile(new URL(`tiles/${n.index}.tile`, OUT), Buffer.concat([length, shape, photo]));
 });
-await writeFile(new URL('tree.json', OUT), JSON.stringify({ perPage: PER_PAGE, bundled: wanted.map((n) => n.index).sort((a, b) => a - b), nodes: tree }));
-console.log(`Bundle ${(bytes / 1e6).toFixed(1)} MB`);
+console.log('Bundle, MB by level:', Object.entries(bytes).map(([k, v]) => `${k}: ${(v / 1e6).toFixed(1)}`).join(', '), 'total', (Object.values(bytes).reduce((a, b) => a + b, 0) / 1e6).toFixed(1));
 
 // Heights: the highest point of the mesh in every square metre.
 const require = createRequire(import.meta.url), box = { module: { exports: {} }, exports: {}, require, __dirname: '.', __filename: 'draco.js', process, console, performance, WebAssembly, TextDecoder };
@@ -100,10 +96,23 @@ function decode(data) {
   for (const o of [values, face, mesh, decoder, buffer]) draco.destroy(o);
   return { p, index };
 }
+// Seen from above tiles are exact squares in a grid turned against north. Its angle and size follow from neighbours on level 10.
+let ANGLE = Math.atan2(209.73, 1518.86), SIDE = Math.hypot(209.73, 1518.86) * scale;
+const away0 = (n) => Math.abs((n.obb.center[0] - center.x) * scale) < width / 2 - 60 && Math.abs((n.obb.center[1] - center.y) * scale) < depth / 2 - 60;
+/** The points of a tile that lie furthest towards its lower and left side: [east, north] twice. */
+const cornersOf = (p, x, y) => {
+  let u = Infinity, v = Infinity, left, low;
+  for (let i = 0; i < p.length; i += 3) {
+    const e = (p[i] + x) * scale, n = (p[i + 1] + y) * scale, a = e * Math.cos(ANGLE) + n * Math.sin(ANGLE), b = n * Math.cos(ANGLE) - e * Math.sin(ANGLE);
+    if (a < u) { u = a; left = [e, n]; } if (b < v) { v = b; low = [e, n]; }
+  }
+  return [left, low];
+};
 const cols = Math.ceil(width), rows = Math.ceil(depth), top = new Float32Array(cols * rows).fill(-Infinity);
 await each(measured, 12, async (n) => {
   const { p, index } = decode(await get(`nodes/${n.mesh.geometry.resource}/geometries/1`)), [cx, cy, cz] = n.obb.center;
   const X = (i) => (p[i * 3] + cx - center.x) * scale + width / 2, Z = (i) => (center.y - p[i * 3 + 1] - cy) * scale + depth / 2, Y = (i) => p[i * 3 + 2] + cz - DATUM;
+  if (away0(n)) squares.push(cornersOf(p, cx - center.x, cy - center.y));
   for (let t = 0; t < index.length; t += 3) {
     const [a, b, c] = index.subarray(t, t + 3), ax = X(a), az = Z(a), bx = X(b), bz = Z(b), dx = X(c), dz = Z(c), area = (bx - ax) * (dz - az) - (dx - ax) * (bz - az);
     if (Math.abs(area) < 1e-5) continue;
@@ -115,6 +124,46 @@ await each(measured, 12, async (n) => {
     }
   }
 });
+
+{
+  /** How far tile sides lie from the lines of a grid with this angle and size; the start of the grid comes out as well. */
+  const fit = (angle, side) => {
+    const step = side / 2 ** (MEASURE - 10);
+    let miss = 0;
+    const origin = [0, 1].map((k) => {
+      const q = squares.map((c) => (k ? c[1][1] * Math.cos(angle) - c[1][0] * Math.sin(angle) : c[0][0] * Math.cos(angle) + c[0][1] * Math.sin(angle)));
+      let x = 0, y = 0; // mean on a circle
+      for (const v of q) { x += Math.cos((v / step) * 2 * Math.PI); y += Math.sin((v / step) * 2 * Math.PI); }
+      let start = (Math.atan2(y, x) / (2 * Math.PI)) * step;
+      const off = () => q.map((v) => { const o = ((((v - start) % step) + step) % step); return o > step / 2 ? o - step : o; }).sort((a, b) => a - b);
+      start += off()[q.length >> 1];
+      miss += off().reduce((sum, o) => sum + Math.min(Math.abs(o), 2), 0) / q.length;
+      return start;
+    });
+    return { miss, origin };
+  };
+  let found = fit(ANGLE, SIDE);
+  for (let da = 2e-3, ds = SIDE * 4e-3; da > 1e-6; da /= 1.6, ds /= 1.6) for (let again = true; again;) {
+    again = false;
+    for (const [a, s] of [[da, 0], [-da, 0], [0, ds], [0, -ds], [da, ds], [-da, -ds], [da, -ds], [-da, ds]]) { const next = fit(ANGLE + a, SIDE + s); if (next.miss < found.miss - 1e-6) { found = next; ANGLE += a; SIDE += s; again = true; } }
+  }
+  const step = SIDE / 2 ** (MEASURE - 10), origin = found.origin;
+  console.log(`Tile sides lie ${(found.miss / 2).toFixed(3)} m from the grid on average, side ${step.toFixed(3)} m`);
+  // The start is known only up to the small step; the parent squares have to line up as well.
+  let best = null;
+  for (let a = 0; a < 32; a++) for (let b = 0; b < 32; b++) {
+    const u = origin[0] + a * step, v = origin[1] + b * step;
+    let miss = 0;
+    for (const { n, at } of wanted) if (at === 10 || at === 11 || at === 12) {
+      const e = (n.obb.center[0] - center.x) * scale, m = (n.obb.center[1] - center.y) * scale, s = SIDE / 2 ** (at - 10);
+      for (const [q, o] of [[e * Math.cos(ANGLE) + m * Math.sin(ANGLE), u], [m * Math.cos(ANGLE) - e * Math.sin(ANGLE), v]]) { const f = (((q - o) / s) % 1 + 1) % 1; miss += Math.abs(f - 0.5); }
+    }
+    if (!best || miss < best.miss) best = { miss, u, v };
+  }
+  const grid = { angle: ANGLE, u: best.u % SIDE, v: best.v % SIDE, side: SIDE };
+  console.log('Grid', grid, 'mean miss of tile centres', (best.miss / wanted.filter(({ at }) => at >= 10 && at <= 12).length / 2).toFixed(3));
+  await writeFile(new URL('tree.json.gz', OUT), gzipSync(JSON.stringify({ perPage: PER_PAGE, bundled: wanted.map(({ n }) => n.index).sort((a, b) => a - b), nodes: tree, grid }), { level: 9 }));
+}
 
 // The photographed river is a crust of random lumps. Only things standing clearly out of it are real: boats, piers, islands.
 function fill(grid, ring, value) {
