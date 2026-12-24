@@ -192,12 +192,12 @@ const bridge = new Uint8Array(cols * rows);
   const index = new Uint32Array(buffer, 8, count), p = new Uint16Array(buffer, 8 + count * 4, n * 3);
   for (let t = 0; t < count; t += 3) fill(bridge, [0, 1, 2].map((k) => [(p[index[t + k] * 3] / 65535 - 0.5) * width, (p[index[t + k] * 3 + 2] / 65535 - 0.5) * depth]), 1);
 }
-const grow = (from, reach, visit) => { const c = from % cols, r = (from - c) / cols; for (let v = -reach; v <= reach; v++) for (let u = -reach; u <= reach; u++) if (u * u + v * v <= reach * reach && r + v >= 0 && r + v < rows && c + u >= 0 && c + u < cols) visit((r + v) * cols + c + u); };
+const grow = (from, reach, visit) => { const c = from % cols, r = (from - c) / cols; const whole = Math.floor(reach); for (let v = -whole; v <= whole; v++) for (let u = -whole; u <= whole; u++) if (u * u + v * v <= reach * reach && r + v >= 0 && r + v < rows && c + u >= 0 && c + u < cols) visit((r + v) * cols + c + u); };
 for (let i = 0; i < river.length; i++) if (!river[i] || bridge[i]) { let edge = false; grow(i, 1, (k) => { if (river[k] && !bridge[k]) edge = true; }); if (edge) queue.push(i); if (bridge[i]) solid[i] = 1; }
 const seen = new Uint8Array(cols * rows);
 while (queue.length) { const i = queue.pop(); grow(i, 2, (k) => { if (!seen[k] && !bridge[k] && stands(k)) { seen[k] = 1; queue.push(k); } }); }
 for (let i = 0; i < seen.length; i++) if (seen[i]) grow(i, 2, (k) => { solid[k] = 1; });
-for (let i = 0; i < bridge.length; i++) if (bridge[i]) grow(i, 4, (k) => { solid[k] = 1; });
+for (let i = 0; i < bridge.length; i++) if (bridge[i]) grow(i, 2.5, (k) => { solid[k] = 1; });
 // Centimetres above -50 m; 0 is open water. Gzip because static hosts do not compress unknown files.
 let holes = 0;
 for (let i = 0; i < out.length; i++) {

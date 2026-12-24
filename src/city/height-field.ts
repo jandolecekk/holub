@@ -29,6 +29,12 @@ export class HeightField {
       const x = (i % this.cols) + 0.5 - this.width / 2, z = Math.floor(i / this.cols) + 0.5 - this.depth / 2;
       return v > -Infinity && this.decks[i] + v > 0.8 && -v > this.ground(x, z) + 1.2 ? -v : -Infinity;
     });
+    // The model's cornice and parapet have no floor below; the arch goes on under them.
+    for (let n = 0; n < 3; n++) {
+      const known = Float32Array.from(this.vaults);
+      for (let i = this.cols; i < known.length - this.cols; i++) if (known[i] === -Infinity && this.decks[i] > -Infinity)
+        for (const k of [i - 1, i + 1, i - this.cols, i + this.cols]) if (known[k] > this.ground((k % this.cols) + 0.5 - this.width / 2, Math.floor(k / this.cols) + 0.5 - this.depth / 2) + 4) this.vaults[i] = Math.max(this.vaults[i], known[k]);
+    }
     this.model = Uint8Array.from(this.decks, (v) => (v > -Infinity ? 1 : 0));
   }
 
