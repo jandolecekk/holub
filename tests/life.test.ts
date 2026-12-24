@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as THREE from 'three';
 import { startFlight } from '../src/pigeon/flight.ts';
 import { fall, GRAVITY, hitBox, hitCylinder, predict, release, type Segment } from '../src/life/ballistics.ts';
 import { CityTrace } from '../src/life/city-trace.ts';
 import { canEat } from '../src/life/food.ts';
+import { drape, Skin } from '../src/life/skin.ts';
+import { zone } from '../src/life/statues.ts';
 import { Footing } from '../src/life/footing.ts';
 
 const close = (a: number, b: number, within = 0.01) => assert.ok(Math.abs(a - b) < within, `${a} is not close to ${b}`);
 const down = (x: number, z: number, from = 10, to = -10): Segment => ({ x0: x, y0: from, z0: z, x1: x, y1: to, z1: z });
-const flat = (triangles: number[] = []) => new CityTrace(200, 200, [Float32Array.from(triangles)], () => 0, (x) => x < -50);
+const city = (surface: (x: number, z: number) => number = () => 0) => new CityTrace({ width: 200, depth: 200, ground: () => 0, surface }, (x) => x < -50);
+const flat = () => city();
 
 test('a dropping inherits the speed and direction of the pigeon', () => {
   const body = release({ ...startFlight(0, 50, 0, Math.PI / 2), speed: 20 });
@@ -54,10 +58,34 @@ test('hits a turned car where it stands', () => {
   const side = hitBox({ x0: 5, y0: 0.5, z0: 0, x1: -5, y1: 0.5, z1: 0 }, 0, 0, 0, Math.PI / 2, 0.9, 1.4, 2.2)!;
   close(side.x, 2.2); close(side.nx, 1);
 });
-test('lands on a sloping roof with its real slope, before the ground', () => {
-  const { trace } = flat([-10, 5, -10, 10, 5, -10, -10, 15, 10]), hit = trace(down(-5, 0, 30, -5))!;
-  close(hit.y, 10); close(hit.ny, Math.cos(Math.atan(0.5))); assert.ok(hit.nz < 0);
+test('lands on a sloping roof, before the ground', () => {
+  const { trace } = city((x, z) => (x < 0 && Math.abs(z) <= 10 ? 10 + z / 2 : 0)), hit = trace(down(-5, 0, 30, -5))!;
+  close(hit.y, 10); close(hit.ny, Math.cos(Math.atan(0.5)), 0.03); assert.ok(hit.nz < 0);
   close(trace(down(40, 40, 30, -5))!.y, 0);
+});
+test('a wall stops a fast dropping and faces it', () => {
+  const { trace } = city((x) => (x > 10 ? 20 : 0)), hit = trace({ x0: 8, y0: 6, z0: 0, x1: 12, y1: 5, z1: 0 })!;
+  close(hit.x, 10, 0.5); close(hit.nx, -1); close(hit.ny, 0);
+});
+test('finds the exact surface and cuts the stain to its shape', () => {
+  // A ridge: two roof planes that meet at x = 0. The height field is half a metre off.
+  const ridge = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-9, 1, -9, -9, 1, 9, 0, 10, 0, 9, 1, 9, 9, 1, -9, 0, 10, 0, 0, 10, 0, -9, 1, 9, 9, 1, 9, 0, 10, 0, 9, 1, -9, -9, 1, -9], 3));
+  const scene = new THREE.Scene(), life = new THREE.Group(); scene.add(new THREE.Mesh(ridge, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), life);
+  scene.updateMatrixWorld();
+  const guess = { t: 0, x: -3, y: 7.5, z: 0, nx: 0, ny: 1, nz: 0, water: false }, patch = new Skin(scene, life).patch(guess, new THREE.Vector3(0, -1, 0), 1)!;
+  close(patch.point.y, 7); assert.ok(patch.normal.x < -0.5 && patch.normal.y > 0.5);
+  const stain = drape(patch, new THREE.Vector3(0.707, 0.707, 0), 1);
+  assert.ok(stain.length >= 6 * 5);
+  for (let i = 0; i < stain.length; i += 5) { close(stain[i + 1], 10 + stain[i], 0.05); assert.ok(stain[i + 3] > -0.001 && stain[i + 3] < 1.001); }
+  const top = new Skin(scene, life).patch({ ...guess, x: 0.05, y: 10 }, new THREE.Vector3(0, -1, 0), 1)!, sides = new Set<number>();
+  const bent = drape(top, new THREE.Vector3(0, 0, 1), 1);
+  for (let i = 0; i < bent.length; i += 5) sides.add(Math.sign(Math.round(bent[i] * 100)));
+  assert.ok(sides.has(1) && sides.has(-1), 'lies on both sides of the ridge');
+});
+test('a statue zone follows the statue in the heights, not a wall', () => {
+  const spot = { x: 0, y: 0, z: 0, yaw: 0, name: 'x' }, at = (surface: (x: number, z: number) => number) => zone(spot, { width: 99, depth: 99, ground: () => 0, surface });
+  const real = at((x, z) => (Math.hypot(x - 2, z) < 0.8 ? 5 : 0)); close(real.x, 2); close(real.top, 5.3);
+  const wall = at((x) => (x > 2 ? 8 : 0)); close(wall.x, 0); close(wall.top, 3.8);
 });
 test('knows water from pavement', () => {
   const { trace } = flat();

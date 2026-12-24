@@ -54,6 +54,7 @@ function bucketGeometry() {
 export class Cars {
   readonly group = new THREE.Group();
   readonly cars: Car[];
+  readonly geometry = carGeometry();
   private readonly sets: { near: NearInstances<Car>; flash: THREE.InstancedBufferAttribute }[] = [];
   private readonly buckets: NearInstances<Car>;
   private readonly sparkles: THREE.Points; private readonly time = { value: 0 };
@@ -61,7 +62,7 @@ export class Cars {
 
   constructor(spots: CarSpot[]) {
     this.cars = spots.map((spot) => ({ ...spot, alarm: 0 }));
-    const color = new THREE.Color(), geometry = carGeometry();
+    const color = new THREE.Color(), { geometry } = this;
     for (const washed of [false, true]) {
       const items = this.cars.filter((car) => car.washed === washed), own = geometry.clone();
       const flash = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, items.length)), 1);
@@ -95,6 +96,8 @@ export class Cars {
     this.flashing = any;
     this.buckets.update(x, z);
   }
+
+  matrix(car: Car) { return standing(car.x, car.y, car.z, car.yaw, car.pitch, car.roll).clone(); }
 
   startAlarm(car: Car, seconds = 9) { car.alarm = seconds; this.flashing = true; }
 

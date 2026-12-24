@@ -1,12 +1,11 @@
 /** Checks the placement against the real city data. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { planLayout, QUIET_REACH, walkAt } from '../src/life/layout.ts';
-import { Footing } from '../src/life/footing.ts';
+import { QUIET_REACH, walkAt } from '../src/life/layout.ts';
 import { layTrack } from '../src/life/trams.ts';
 import { loadTestCity } from './life-city.ts';
 
-const { layout, net, footing, routes, heights, map } = loadTestCity();
+const { layout, net, footing, routes, heights } = loadTestCity();
 const dry = (x: number, z: number) => !footing.water(x, z) || footing.deck(x, z);
 
 test('there are enough targets of every kind', () => {
@@ -36,12 +35,6 @@ test('Charles Bridge has room for a crowd, on its deck', () => {
 test('the bridge statues stand on the bridge and keep their names', () => {
   const nepomuk = layout.statues.find((s) => s.name === 'svatý Jan Nepomucký' && Math.hypot(s.x + 250, s.z + 20) < 8);
   assert.ok(nepomuk && nepomuk.y > 12, `y ${nepomuk?.y}`);
-});
-test('a statue stands on a pedestal when the city has one', () => {
-  const ivo = map.points.statues.find((s) => s.name === 'svatý Ivo')!, pedestal = { x: ivo.at[0], z: ivo.at[1], top: 15.5, turn: 0.2 };
-  const statue = planLayout(map, routes, new Footing(heights, map.water), [pedestal]).statues.find((s) => s.name === 'svatý Ivo')!;
-  assert.deepEqual([statue.x, statue.z], ivo.at);
-  assert.ok(Math.abs(statue.y - 0.25 + 1.5 - pedestal.top) < 0.6, `y ${statue.y}`);
 });
 test('memorials to victims are not targets', () => {
   assert.ok(routes.quiet.length > 5);

@@ -3,6 +3,8 @@ import type { Point } from '../city/load.ts';
 
 export interface Heights { width: number; depth: number; ground(x: number, z: number): number; surface(x: number, z: number, y?: number): number }
 
+/** Anything lower than this over the ground is uneven paving, anything higher is in the way: walls, parked cars, trees. */
+const CURB = 0.6;
 const WATER = 1, TAKEN = 2, TRACK = 4;
 
 export class Footing {
@@ -54,12 +56,12 @@ export class Footing {
 
   /** Bridge deck if there is one, otherwise the terrain. Ignores roofs. */
   floor(x: number, z: number): number {
-    const below = this.heights.surface(x, z, -Infinity), top = this.heights.surface(x, z);
-    return top > below + 0.01 ? top : this.heights.ground(x, z);
+    const below = this.heights.surface(x, z, -Infinity), top = this.heights.surface(x, z), ground = this.heights.ground(x, z);
+    return top > below + 0.01 ? top : below - ground > CURB ? ground : below;
   }
   building(x: number, z: number): boolean {
     const below = this.heights.surface(x, z, -Infinity);
-    return below - this.heights.ground(x, z) > 0.4 && this.heights.surface(x, z) <= below + 0.01;
+    return below - this.heights.ground(x, z) > CURB && this.heights.surface(x, z) <= below + 0.01;
   }
   /** Over water or land, on a bridge. */
   deck(x: number, z: number): boolean { return this.heights.surface(x, z) > this.heights.surface(x, z, -Infinity) + 0.01; }

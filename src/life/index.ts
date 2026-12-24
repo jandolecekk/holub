@@ -8,14 +8,15 @@ import { CityTrace } from './city-trace.ts';
 import { CloseUp } from './close-up.ts';
 import { Food } from './food.ts';
 import { Footing } from './footing.ts';
-import { isQuiet, planLayout, planWalks, type Pedestal, type StatueSpot, type TableSpot } from './layout.ts';
+import { isQuiet, planLayout, planWalks, type TableSpot } from './layout.ts';
 import { say, type Voice } from './lines.ts';
 import { createPerson, People, setMood, type Person } from './people.ts';
 import { GEAR } from './person-model.ts';
 import { loadRoutes, type Routes } from './routes.ts';
 
+import { patchOn, Skin } from './skin.ts';
 import { Splats } from './splats.ts';
-import { crown, Statues } from './statues.ts';
+import { Statues, type StatueZone } from './statues.ts';
 import { Trams, type Tram, type TramCar } from './trams.ts';
 import { Terraces, Wedding } from './venues.ts';
 
@@ -37,7 +38,7 @@ type Found =
   | { kind: 'person'; contact: Contact; person: Person }
   | { kind: 'car'; contact: Contact; car: Car }
   | { kind: 'tram'; contact: Contact; tram: Tram; car: TramCar }
-  | { kind: 'statue'; contact: Contact; statue: StatueSpot }
+  | { kind: 'statue'; contact: Contact; statue: StatueZone }
   | { kind: 'table'; contact: Contact; table: TableSpot }
   | { kind: 'arch'; contact: Contact }
   | { kind: 'city'; contact: Contact };
@@ -58,40 +59,43 @@ class Life {
   private readonly city: CityTrace;
   private readonly people: People; private readonly cars: Cars; private readonly trams: Trams; private readonly statues: Statues;
   private readonly terraces: Terraces; private readonly wedding: Wedding; private readonly food: Food;
-  private readonly splats = new Splats(); private readonly bubbles: Bubbles; private readonly closeUp = new CloseUp();
+  private readonly group = new THREE.Group(); private readonly skin: Skin; private readonly splats: Splats; private readonly bubbles: Bubbles; private readonly closeUp = new CloseUp();
   private readonly falling: (Body & { filmed: boolean })[] = [];
   private readonly blobs: THREE.InstancedMesh; private readonly marker: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private sincePause = PAUSE;
 
   constructor(context: GameContext, routes: Routes) {
     this.context = context; this.quiet = routes.quiet;
+    this.skin = new Skin(context.scene, this.group);
+    this.splats = new Splats(this.skin);
     const { city, scene } = context, { heights } = city;
     const footing = new Footing(heights, city.map.water);
-    const corners = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g).attributes.position.array as Float32Array;
-    this.city = new CityTrace(city.width, city.depth, [corners(city.buildings), corners(city.bridges)], (x, z) => heights.ground(x, z), (x, z) => footing.water(x, z));
-    const layout = planLayout(city.map, routes, footing, (city as { pedestals?: Pedestal[] }).pedestals), net = planWalks(routes, footing);
+    this.city = new CityTrace(heights, (x, z) => footing.water(x, z));
+    const layout = planLayout(city.map, routes, footing), net = planWalks(routes, footing);
 
     this.people = new People(net, footing);
     this.cars = new Cars(layout.cars);
     for (const car of layout.cars) if (car.owner) { const owner = this.people.add(createPerson('tourist', car.owner)); owner.gear = GEAR.sponge; }
     this.trams = new Trams(routes, footing);
-    this.statues = new Statues(layout.statues);
+    this.statues = new Statues(layout.statues, heights);
     this.terraces = new Terraces(layout.tables, this.people, footing);
     this.wedding = new Wedding(layout.weddings, this.people, footing);
     this.food = new Food(net, layout.tables, footing);
 
     this.blobs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 8, 7), new THREE.MeshStandardMaterial({ color: 0xf6f4ea, roughness: 0.3, emissive: 0x4a4438 }), MAX_FALLING);
     this.blobs.frustumCulled = false; this.blobs.count = 0; this.blobs.castShadow = true;
-    this.marker = new THREE.Mesh(markerGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10 }));
+    this.marker = new THREE.Mesh(markerGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.7, depthTest: false, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10 }));
     this.marker.renderOrder = 6; this.marker.visible = false;
 
     // Pictures of the scene taken by other parts leave these out.
     this.marker.userData.playerOnly = this.closeUp.mesh.userData.playerOnly = true;
-    const group = new THREE.Group();
+    const { group } = this;
     group.name = 'life';
     this.bubbles = new Bubbles(group);
-    group.add(this.people.group, this.cars.group, this.trams.group, this.statues.group, this.terraces.mesh, this.wedding.group, this.food.group, this.splats.group, this.blobs, this.marker, this.closeUp.mesh, this.closeUp.probe);
+    group.add(this.people.group, this.cars.group, this.trams.group, this.terraces.mesh, this.wedding.group, this.food.group, this.splats.group, this.blobs, this.marker, this.closeUp.mesh, this.closeUp.probe);
     scene.add(group);
+    // Done once ahead of time, because the first look at the whole city is slow.
+    this.skin.patch({ t: 0, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, water: false }, new THREE.Vector3(0, -1, 0), 1);
     if (import.meta.env.DEV) Object.assign(window, { holubLife: this });
   }
 
@@ -100,7 +104,6 @@ class Life {
     this.people.update(dt, f);
     this.cars.update(dt, f.x, f.z);
     this.trams.update(dt);
-    this.statues.update(f.x, f.z);
     this.terraces.update(f.x, f.z);
     this.wedding.update(dt, f);
     this.food.update(dt, f, (bite) => {
@@ -154,7 +157,7 @@ class Life {
     const { contact: c } = landing, distance = Math.hypot(c.x - body.x, c.y - body.y, c.z - body.z);
     this.marker.position.set(c.x + c.nx * 0.08, c.y + c.ny * 0.08, c.z + c.nz * 0.08);
     this.marker.quaternion.setFromUnitVectors(UP, new THREE.Vector3(c.nx, c.ny, c.nz));
-    this.marker.scale.setScalar(Math.min(2, Math.max(0.55, distance * 0.022)));
+    this.marker.scale.setScalar(Math.min(1.6, Math.max(0.3, distance * 0.022)));
     const found = target as Found | null;
     // For people it counts where they will be when it lands, so a yellow ring means a hit.
     const onTarget = found && (found.kind === 'city' || found.kind === 'person' ? this.people.closest(c.x, c.y, c.z, SPLASH, landing.seconds) : true);
@@ -170,7 +173,7 @@ class Life {
       for (let rest = dt; rest > 1e-6 && !found; rest -= 1 / 60) found = this.find(fall(body, Math.min(rest, 1 / 60)));
       if (found || body.y < -50) {
         this.falling.splice(i, 1);
-        if (found) this.land(found);
+        if (found) this.land(found, new THREE.Vector3(body.vx, body.vy, body.vz));
         continue;
       }
       if (!body.filmed) this.film(body);
@@ -199,7 +202,7 @@ class Life {
     } else this.closeUp.film(() => ('kind' in subject ? subjectOf(subject) : subject), seconds, heading, this.city.trace, found.kind === 'statue' ? 7.5 : found.kind === 'car' ? 6.5 : 5);
   }
 
-  private land(found: Found) {
+  private land(found: Found, path: THREE.Vector3) {
     const c = found.contact, at = { x: c.x, y: c.y, z: c.z };
     emit('splat', at);
     if (c.water) { this.splats.burst(c, 14, [0xbfd3da, 0xffffff]); return; }
@@ -209,10 +212,10 @@ class Life {
 
     // A dropping that lands at someone's feet still gets them.
     const person = found.kind === 'person' ? found.person : found.kind === 'city' && c.ny > 0.5 ? this.people.closest(c.x, c.y, c.z, SPLASH) : null;
-    if (person) { this.hitPerson(person, at); if (found.kind === 'city') this.splats.stain(c, 0.8); return; }
+    if (person) { this.hitPerson(person, at); if (found.kind === 'city') this.splats.lay(c, path, 0.7); return; }
     switch (found.kind) {
       case 'car': {
-        this.splats.stain(c, 0.85);
+        this.splats.lay(c, path, 0.6, patchOn(this.cars.geometry, this.cars.matrix(found.car), c, path, 0.6));
         this.cars.startAlarm(found.car);
         this.speak('car', () => ({ x: found.car.x, y: found.car.y + 1.7, z: found.car.z }));
         const owner = found.car.owner && this.people.closest(found.car.owner.x, found.car.y, found.car.owner.z, 1);
@@ -221,21 +224,22 @@ class Life {
         return this.hit('car', found.car.washed ? 'čerstvě umyté auto' : null, at);
       }
       case 'tram': {
-        this.splats.stain(c, 1.1, found.car);
+        this.splats.ride(c, 0.8, found.car);
         found.tram.flash = 4; found.tram.stopFor = Math.max(found.tram.stopFor, 4);
         this.speak('tram', () => { const car = found.tram.cars[0]; return { x: car.x + Math.sin(car.yaw) * 6, y: car.y + 3.3, z: car.z - Math.cos(car.yaw) * 6 }; });
         this.witness(at, 18, 0.5, null);
         return this.hit('tram', `tramvaj ${found.tram.track.line}`, at);
       }
       case 'statue': {
-        const top = crown(found.statue);
-        this.splats.dollop(top.x, top.y, top.z, 1.25);
-        this.speak(found.statue.shape === 'penguins' ? 'penguins' : 'statue', () => ({ x: top.x, y: top.y + 0.4, z: top.z }));
+        // On the photographed stone itself, where there is any.
+        const patch = this.skin.patch(c, path, 0.7), { statue } = found;
+        if (patch) this.splats.lay(c, path, 0.7, patch);
+        this.speak(/tučňá/i.test(statue.name ?? '') ? 'penguins' : 'statue', () => ({ x: statue.x, y: statue.top + 0.2, z: statue.z }));
         this.witness(at, 20, 0.75, null);
         return this.hit('statue', found.statue.name, at);
       }
       case 'table': {
-        this.splats.stain(c, 0.9);
+        this.splats.ride(c, 0.6, { ...found.table });
         const guests = this.people.near.filter((p) => p.role === 'terrace' && Math.hypot(p.x - found.table.x, p.z - found.table.z) < 1.6);
         for (const guest of guests) setMood(guest, 'startled', 0.8, 'angry');
         if (guests[0]) this.speakPerson('terrace', guests[0]); else this.speak('terrace', () => ({ x: found.table.x, y: found.table.y + 2.9, z: found.table.z }));
@@ -244,7 +248,7 @@ class Life {
       }
       case 'arch': this.wedding.celebrate(null); this.confetti(c); this.speak('wedding', () => ({ x: at.x, y: at.y + 0.5, z: at.z })); return this.hit('wedding', null, at);
       case 'city': {
-        this.splats.stain(c, 1 + Math.random() * 0.4);
+        this.splats.lay(c, path, 0.7 + Math.random() * 0.35);
         const witnesses = this.witness({ x: c.x, y: c.y, z: c.z }, 7, 0.2, null);
         if (witnesses[0] && Math.random() < 0.6) this.speakPerson('miss', witnesses[0]);
       }
@@ -289,7 +293,7 @@ function subjectOf(found: Found): { x: number; y: number; z: number } {
 
 /** A thin ring with a dot, flat on the ground. */
 function markerGeometry(): THREE.BufferGeometry {
-  const ring = new THREE.RingGeometry(0.8, 1, 32), dot = new THREE.CircleGeometry(0.16, 12);
+  const ring = new THREE.RingGeometry(0.91, 1, 40), dot = new THREE.CircleGeometry(0.09, 12);
   const positions = [ring, dot].flatMap((g) => [...g.toNonIndexed().attributes.position.array]);
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)).rotateX(-Math.PI / 2);
 }
