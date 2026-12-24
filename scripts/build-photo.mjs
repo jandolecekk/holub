@@ -44,21 +44,29 @@ const node = async (index) => {
 
 // Walk the tree over the area. `away` is the distance of a tile from the playable area.
 const wanted = [], measured = [], tree = {};
+const remember = (n, children = n.children ?? []) => { tree[n.index] = [n.obb.center.map((v) => +v.toFixed(2)), n.obb.halfSize.map((v) => +v.toFixed(2)), Math.round(n.lodThreshold ?? 0), n.mesh?.geometry.resource ?? null, n.mesh?.material?.resource ?? null, children]; };
 let level = [{ n: await node(0), away: 0 }];
 for (let d = 0; level.length && d <= MEASURE; d++) {
   for (const { n, away } of level) {
-    const wall = BUNDLE.find((b) => away <= b.within);
-    if (d <= INDEX && (away < 100 || d <= 11)) tree[n.index] = [n.obb.center.map((v) => +v.toFixed(2)), n.obb.halfSize.map((v) => +v.toFixed(2)), Math.round(n.lodThreshold ?? 0), n.mesh?.geometry.resource ?? null, n.mesh?.material?.resource ?? null, n.children ?? []];
-    if (n.mesh && wall && d <= wall.level && (d >= 7 || d === 0)) wanted.push(n);
+    if (d <= INDEX && (away < 100 || d <= 11)) remember(n);
     if (n.mesh && d === MEASURE && away === 0) measured.push(n);
   }
   const next = [];
+  if (d === 0) wanted.push(...level.map(({ n }) => n).filter((n) => n.mesh));
   await each(level.filter(({ away }) => away <= (d >= 11 ? 100 : 4000)), 12, async ({ n }) => {
-    for (const child of await Promise.all((n.children ?? []).map(node))) {
+    // Four neighbours replace their parent together, so if one is bundled, all are.
+    const family = await Promise.all((n.children ?? []).map(node));
+    let bundle = false;
+    for (const child of family) {
       const [x, y] = child.obb.center, r = Math.hypot(child.obb.halfSize[0], child.obb.halfSize[1]) * scale;
       const away = Math.max(0, Math.hypot(Math.max(0, Math.abs((x - center.x) * scale) - width / 2), Math.max(0, Math.abs((center.y - y) * scale) - depth / 2)) - r);
+      if (d + 1 <= (BUNDLE.find((b) => away <= b.within)?.level ?? -1)) bundle = true;
       if (away <= 4000) next.push({ n: child, away });
+      // Too far to see through the haze: known, so nobody asks for it, but never refined.
+      if (away > 4000) remember(child, []);
+      else if (d < INDEX) remember(child);
     }
+    if (bundle) wanted.push(...family.filter((child) => child.mesh));
   });
   level = next;
   console.log(`level ${d + 1}: ${level.length} tiles`);

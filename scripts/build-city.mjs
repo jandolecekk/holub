@@ -1,5 +1,5 @@
 // Builds public/data from Prague's open data. Run with `npm run data`.
-// Buildings, bridges, terrain, aerial image: IPR Praha (CC BY). Water and points: OpenStreetMap (ODbL).
+// Buildings, bridges, terrain, photographed mesh: IPR Praha (CC BY). Water and points: OpenStreetMap (ODbL).
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import * as Lerc from 'lerc';
@@ -7,7 +7,6 @@ import * as Lerc from 'lerc';
 const AREA = { west: 14.399, south: 50.0795, east: 14.4285, north: 50.0935 };
 const IPR = 'https://services5.arcgis.com/SBTXIEUGWbqzUecw/arcgis/rest/services';
 const TERRAIN = 'https://tiles.arcgis.com/tiles/SBTXIEUGWbqzUecw/arcgis/rest/services/3D_model_terenu_WEL/ImageServer/tile';
-const ORTHO = 'https://gs-pub.praha.eu/imgs/rest/services/ort/letecke_snimkovani/ImageServer/exportImage';
 // Textured mesh of the whole city from oblique photos, summer 2023, IPR Praha (CC BY). The game streams it.
 const PHOTO_MESH = 'https://tiles.arcgis.com/tiles/SBTXIEUGWbqzUecw/arcgis/rest/services/praha2023_merged_WM/SceneServer/layers/0';
 const OVERPASS = 'https://overpass-api.de/api/interpreter';
@@ -273,13 +272,9 @@ async function buildFarWater() {
 
 await mkdir(OUT, { recursive: true });
 await mkdir(CACHE, { recursive: true });
-const imageWidth = 4096, imageHeight = Math.round((imageWidth * depth) / width);
-const ortho = `${ORTHO}?bbox=${box.x0},${box.y0},${box.x1},${box.y1}&bboxSR=3857&imageSR=3857&size=${imageWidth},${imageHeight}&format=jpg&compressionQuality=80&f=image`;
-const [buildings, bridges, terrain, map, image, farWater] = await Promise.all([
-  readLayer('Budovy_3D_WSL1'), readLayer('Budovy_3D_WSL2'), buildTerrain(), buildMap(), get(ortho), buildFarWater(),
+const [buildings, bridges, terrain, map, farWater] = await Promise.all([
+  readLayer('Budovy_3D_WSL1'), readLayer('Budovy_3D_WSL2'), buildTerrain(), buildMap(), buildFarWater(),
 ]);
-if (image[0] !== 0xff || image[1] !== 0xd8) throw new Error('The aerial image is not a JPEG');
-await writeFile(new URL('ortho.jpg', OUT), image);
 
 let yMin = Infinity, yMax = -Infinity;
 for (const h of terrain.heights) { yMin = Math.min(yMin, h); yMax = Math.max(yMax, h); }
@@ -293,7 +288,7 @@ await writeFile(new URL('terrain.bin', OUT), Buffer.from(Uint16Array.from(terrai
 await writeFile(new URL('map.json', OUT), JSON.stringify(map));
 await writeFile(new URL('city.json', OUT), JSON.stringify({
   name: 'Praha', area: AREA, center: { x: cx, y: cy }, scale, width, depth, yMin, yMax,
-  terrain: { file: 'terrain.bin', nx: terrain.nx, nz: terrain.nz }, ortho: 'ortho.jpg', photo: PHOTO_MESH, map: 'map.json', meshes,
+  terrain: { file: 'terrain.bin', nx: terrain.nx, nz: terrain.nz }, photo: PHOTO_MESH, map: 'map.json', meshes,
   around: { margin: SURROUND, water: farWater },
 }, null, 2));
 console.log(`Area ${width.toFixed(0)} x ${depth.toFixed(0)} m, heights ${yMin.toFixed(1)} to ${yMax.toFixed(1)} m`);
