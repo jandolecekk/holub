@@ -21,6 +21,10 @@ import { Trams, type Tram, type TramCar } from './trams.ts';
 import { Terraces, Wedding } from './venues.ts';
 
 const PAUSE = 0.22, SPLASH = 1.9, MAX_FALLING = 24;
+/** Radius of the falling dropping. Twice the real thing, or nobody would see it. */
+const DROP = 0.042;
+/** Drops behind it: seconds late, metres aside, size. */
+const TRAIL = [[0.018, 0.01, 0.5], [0.034, -0.025, 0.36], [0.055, 0.03, 0.42], [0.08, -0.01, 0.25], [0.115, 0.045, 0.2]] as const;
 
 let mayDrop: () => boolean = () => true;
 /** Lets the rules decide whether the pigeon has anything left. Asked once before each dropping. */
@@ -60,7 +64,7 @@ class Life {
   private readonly people: People; private readonly cars: Cars; private readonly trams: Trams; private readonly statues: Statues;
   private readonly terraces: Terraces; private readonly wedding: Wedding; private readonly food: Food;
   private readonly group = new THREE.Group(); private readonly skin: Skin; private readonly splats: Splats; private readonly bubbles: Bubbles; private readonly closeUp = new CloseUp();
-  private readonly falling: (Body & { filmed: boolean })[] = [];
+  private readonly falling: (Body & { filmed: boolean; age: number })[] = [];
   private readonly blobs: THREE.InstancedMesh; private readonly marker: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private sincePause = PAUSE;
 
@@ -82,7 +86,7 @@ class Life {
     this.wedding = new Wedding(layout.weddings, this.people, footing);
     this.food = new Food(net, layout.tables, footing);
 
-    this.blobs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 8, 7), new THREE.MeshStandardMaterial({ color: 0xf6f4ea, roughness: 0.3, emissive: 0x4a4438 }), MAX_FALLING);
+    this.blobs = new THREE.InstancedMesh(dropGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, envMapIntensity: 1.3 }), MAX_FALLING * (TRAIL.length + 1));
     this.blobs.frustumCulled = false; this.blobs.count = 0; this.blobs.castShadow = true;
     this.marker = new THREE.Mesh(markerGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.7, depthTest: false, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10 }));
     this.marker.renderOrder = 6; this.marker.visible = false;
@@ -117,7 +121,7 @@ class Life {
       if (this.falling.length < MAX_FALLING && mayDrop()) {
         this.sincePause = 0;
         const body = release(f);
-        this.falling.push({ ...body, filmed: false });
+        this.falling.push({ ...body, filmed: false, age: 0 });
         emit('drop', { x: body.x, y: body.y, z: body.z });
       }
     }
@@ -168,6 +172,7 @@ class Life {
     let count = 0;
     for (let i = this.falling.length - 1; i >= 0; i--) {
       const body = this.falling[i];
+      body.age += dt;
       let found: Found | null = null;
       // Small steps keep the curve true and catch thin things.
       for (let rest = dt; rest > 1e-6 && !found; rest -= 1 / 60) found = this.find(fall(body, Math.min(rest, 1 / 60)));
@@ -177,9 +182,16 @@ class Life {
         continue;
       }
       if (!body.filmed) this.film(body);
-      const stretch = 1 + Math.min(1.6, Math.hypot(body.vx, body.vy, body.vz) * 0.035);
+      // The faster it falls, the longer and thinner it gets; it never stops wobbling.
+      const speed = Math.hypot(body.vx, body.vy, body.vz), wobble = Math.sin(body.y * 2.3) * 0.12, long = 1.1 + Math.min(1.9, speed * 0.075) + wobble, thin = 1 / Math.sqrt(long);
       blobTurn.setFromUnitVectors(UP, blobSpeed.set(body.vx, body.vy, body.vz).normalize());
-      this.blobs.setMatrixAt(count++, blobMatrix.compose(blobAt.set(body.x, body.y, body.z), blobTurn, blobSize.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch))));
+      this.blobs.setMatrixAt(count++, blobMatrix.compose(blobAt.set(body.x, body.y, body.z), blobTurn, blobSize.set(DROP * thin, DROP * long, DROP * thin)));
+      // Smaller drops torn off behind it, on the path it just flew.
+      for (const [late, aside, size] of TRAIL) {
+        const t = Math.min(late, body.age), sway = aside * Math.min(1, body.age * 2);
+        blobAt.set(body.x - body.vx * t + sway, body.y - body.vy * t - 4.9 * t * t, body.z - body.vz * t - sway * 0.7);
+        this.blobs.setMatrixAt(count++, blobMatrix.compose(blobAt, blobTurn, blobSize.set(DROP * size, DROP * size * (1 + speed * 0.05), DROP * size)));
+      }
     }
     this.blobs.count = count;
     this.blobs.instanceMatrix.needsUpdate = true;
@@ -289,6 +301,14 @@ function subjectOf(found: Found): { x: number; y: number; z: number } {
     case 'table': return found.table;
     default: return found.contact;
   }
+}
+
+/** A wet drop, round in front with a thin tail, darker in the middle. The front points to +y. */
+function dropGeometry(): THREE.BufferGeometry {
+  const profile = [[0, 1], [0.38, 0.93], [0.72, 0.68], [0.95, 0.28], [1, -0.05], [0.84, -0.5], [0.52, -1], [0.24, -1.5], [0.08, -1.9], [0, -2.1]].map(([r, y]) => new THREE.Vector2(r, y));
+  const g = new THREE.LatheGeometry(profile.reverse(), 10), p = g.attributes.position, colors: number[] = [], color = new THREE.Color();
+  for (let i = 0; i < p.count; i++) { const mud = Math.max(0, 1 - Math.abs(p.getY(i) + 0.75) * 1.4) * (0.5 + 0.5 * Math.sin(p.getX(i) * 5 + 1)); color.set(0xeeebdd).lerp(new THREE.Color(0x5b5e42), mud * 0.8).toArray(colors, i * 3); }
+  return g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 }
 
 /** A thin ring with a dot, flat on the ground. */

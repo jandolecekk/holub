@@ -82,6 +82,14 @@ test('finds the exact surface and cuts the stain to its shape', () => {
   for (let i = 0; i < bent.length; i += 5) sides.add(Math.sign(Math.round(bent[i] * 100)));
   assert.ok(sides.has(1) && sides.has(-1), 'lies on both sides of the ridge');
 });
+test('finds the city below the view, where streamed tiles are hidden', () => {
+  const floor = (y: number, size: number) => new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2).translate(0, y, 0), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const scene = new THREE.Scene(), coarse = floor(1.2, 200), fine = floor(0.4, 30), caster = floor(0.9, 20);
+  coarse.visible = fine.visible = false; caster.layers.set(1);
+  scene.add(coarse, fine, caster); scene.updateMatrixWorld();
+  const patch = new Skin(scene, new THREE.Group()).patch({ t: 0, x: 3, y: 0.5, z: 2, nx: 0, ny: 1, nz: 0, water: false }, new THREE.Vector3(0.2, -1, 0), 1)!;
+  close(patch.point.y, 0.4);
+});
 test('a statue zone follows the statue in the heights, not a wall', () => {
   const spot = { x: 0, y: 0, z: 0, yaw: 0, name: 'x' }, at = (surface: (x: number, z: number) => number) => zone(spot, { width: 99, depth: 99, ground: () => 0, surface });
   const real = at((x, z) => (Math.hypot(x - 2, z) < 0.8 ? 5 : 0)); close(real.x, 2); close(real.top, 5.3);

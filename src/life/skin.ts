@@ -18,15 +18,27 @@ export class Skin {
 
   patch(c: Contact, path: THREE.Vector3, size: number): Patch | null {
     const half = REACH + size, box = new THREE.Box3(new THREE.Vector3(c.x - half, c.y - half, c.z - half), new THREE.Vector3(c.x + half, c.y + half, c.z + half));
-    const near: number[] = [];
-    const visit = (object: THREE.Object3D) => {
-      if (!object.visible || object === this.ignore) return;
-      const mesh = object as THREE.Mesh;
-      if (mesh.isMesh && !(object as THREE.InstancedMesh).isInstancedMesh && isCity(mesh)) collect(mesh, box, near);
-      for (const child of object.children) visit(child);
+    const shown: THREE.Mesh[] = [], hidden: THREE.Mesh[] = [];
+    const visit = (object: THREE.Object3D, visible: boolean) => {
+      if (object === this.ignore) return;
+      const mesh = object as THREE.Mesh, seen = visible && object.visible;
+      if (mesh.isMesh && !(object as THREE.InstancedMesh).isInstancedMesh && isCity(mesh)) (seen ? shown : hidden).push(mesh);
+      for (const child of object.children) visit(child, seen);
     };
-    for (const child of this.scene.children) visit(child);
-    return settle(near, c, path, REACH);
+    for (const child of this.scene.children) visit(child, true);
+    const near: number[] = [];
+    for (const mesh of shown) collect(mesh, box, near);
+    const patch = settle(near, c, path, REACH);
+    if (patch) return patch;
+    // Right below the pigeon the city is out of view, and a streamed city hides those tiles. The smallest tile is the sharpest.
+    const reachOf = (mesh: THREE.Mesh) => mesh.geometry.boundingSphere!.radius;
+    for (const mesh of hidden.sort((p, q) => reachOf(p) - reachOf(q))) {
+      near.length = 0;
+      collect(mesh, box, near);
+      const found = settle(near, c, path, REACH);
+      if (found) return found;
+    }
+    return null;
   }
 }
 
@@ -57,8 +69,10 @@ function settle(near: number[], c: Contact, path: THREE.Vector3, reach: number):
 
 /** Skips the sky, the water effects and small things such as the pigeon itself. */
 function isCity(mesh: THREE.Mesh): boolean {
+  if (!mesh.layers.isEnabled(0)) return false; // rough shapes only the sun sees
   const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material;
   if (material.transparent || material.side === THREE.BackSide || !material.depthWrite) return false;
+  if (!mesh.geometry?.attributes.position) return false;
   if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   const radius = mesh.geometry.boundingSphere!.radius * mesh.matrixWorld.getMaxScaleOnAxis();
   return radius > 3 && radius < 5000;
