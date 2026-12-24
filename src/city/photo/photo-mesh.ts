@@ -5,7 +5,7 @@ import { TileTree, type MeshSource, type Tile } from './tree.ts';
 /** Seen only by the sun: rough shapes that throw shadows even when they are out of view. */
 export const SHADOW_LAYER = 1;
 
-const PARALLEL = 40, SHADOW_REACH = 300, SHADOW_NEAR = 110;
+const PARALLEL = 64, SHADOW_REACH = 300, SHADOW_NEAR = 110;
 /** Bytes sent to the graphics card per second, and at most in one frame. */
 const UPLOAD_RATE = 230e6, UPLOAD_MOST = 6e6;
 /** Metres after which the haze in world/atmosphere.ts hides everything. */
@@ -266,8 +266,9 @@ export class PhotoMesh extends THREE.Object3D {
     if (root) visit(root);
     // Then the sharper pieces around the starting point.
     const detail = (tile: Tile) => {
-      if (tile.center.distanceTo(start) - tile.radius > 190) return;
-      if (tile.depth === 14) { if (tile.geometry !== null && tile.local) list.push({ entry: this.entry(tile), away: 5000 + tile.center.distanceTo(start) }); return; }
+      const near = tile.center.distanceTo(start) - tile.radius;
+      if (near > 220) return;
+      if (tile.depth === (near < 70 ? 16 : near < 130 ? 15 : 14) || (tile.depth >= 14 && !tile.children?.some((c) => c.local) && !this.tree.expand(tile)?.some((c) => c.local))) { if (tile.geometry !== null && tile.local) list.push({ entry: this.entry(tile), away: 5000 + tile.center.distanceTo(start) }); return; }
       for (const child of this.tree.expand(tile) ?? []) detail(child);
     };
     if (root) detail(root);
@@ -298,6 +299,7 @@ export class PhotoMesh extends THREE.Object3D {
     if (entry.mesh) (entry.mesh.material as THREE.Material).dispose();
     entry.geometry?.dispose(); entry.texture?.dispose(); (entry.texture?.image as ImageBitmap | undefined)?.close();
     this.stats.memory -= entry.bytes; entry.bytes = 0; entry.geometry = entry.texture = entry.mesh = entry.caster = null;
+    entry.shape = entry.photo = 'none'; // it may still wait in the queue
   }
 }
 
