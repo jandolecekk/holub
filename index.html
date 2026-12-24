@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Holub nad Prahou</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="loading" role="status">Holub se protahuje…</div>
+    <div id="speed" hidden></div>
+    <div id="help" hidden>
+      <b>W S</b> nahoru, dolů <b>A D</b> zatáčení <b>Mezerník</b> mávání <b>Shift</b> střemhlav <b>R</b> znovu
+    </div>
+    <footer>
+      Data: <a href="https://geoportalpraha.cz/data-a-sluzby/otevrena-data">© IPR Praha</a> (CC BY, upraveno),
+      <a href="https://www.openstreetmap.org/copyright">© přispěvatelé OpenStreetMap</a>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

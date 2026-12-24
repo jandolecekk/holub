@@ -1,0 +1,11 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #2b2130; color: #fff4e2; font: 15px/1.4 system-ui, sans-serif; }
+#view { display: block; width: 100vw; height: 100vh; }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 22px; background: #2b2130; }
+#loading[hidden] { display: none; }
+#speed, #help, footer { position: fixed; text-shadow: 0 1px 3px #0009; }
+#speed { right: 20px; bottom: 44px; font-size: 20px; font-variant-numeric: tabular-nums; }
+#help { left: 20px; bottom: 44px; }
+#help b { margin-left: 10px; }
+#help b:first-child { margin-left: 0; }
+footer { left: 20px; bottom: 14px; font-size: 12px; opacity: 0.8; }
+footer a { color: inherit; }
