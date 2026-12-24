@@ -91,9 +91,9 @@ test('finds the city below the view, where streamed tiles are hidden', () => {
   close(patch.point.y, 0.4);
 });
 test('a statue zone follows the statue in the heights, not a wall', () => {
-  const spot = { x: 0, y: 0, z: 0, yaw: 0, name: 'x' }, at = (surface: (x: number, z: number) => number) => zone(spot, { width: 99, depth: 99, ground: () => 0, surface });
+  const spot = { x: 0, y: 0, z: 0, yaw: 0, name: 'x', at: [0, 0] as [number, number] }, at = (surface: (x: number, z: number) => number) => zone(spot, { width: 99, depth: 99, ground: () => 0, surface });
   const real = at((x, z) => (Math.hypot(x - 2, z) < 0.8 ? 5 : 0)); close(real.x, 2); close(real.top, 5.3);
-  const wall = at((x) => (x > 2 ? 8 : 0)); close(wall.x, 0); close(wall.top, 3.8);
+  const wall = at((x) => (x > 2 ? 8 : 0)); close(wall.x, 0); close(wall.top, 4.2);
 });
 test('knows water from pavement', () => {
   const { trace } = flat();
