@@ -84,7 +84,9 @@ export class PhotoMesh extends THREE.Object3D {
     else if (at.distanceTo(this.eye) >= 40) this.velocity.set(0, 0, 0); // a jump, not a flight
     this.eye.copy(at); this.next.copy(at).addScaledVector(this.velocity.clampLength(0, 45), AHEAD);
     camera.getWorldDirection(this.look);
-    this.allowance = Math.min(UPLOAD_MOST, this.allowance + (UPLOAD_RATE * Math.min(took, 200)) / 1000);
+    // Hurry only while something is blurred; otherwise smooth frames matter more.
+    const haste = this.stats.blur > 0 ? 1 : 0.4;
+    this.allowance = Math.min(UPLOAD_MOST * haste, this.allowance + (UPLOAD_RATE * haste * Math.min(took, 200)) / 1000);
     if (!this.adapt || took > 250) return; // a hidden page or a single hiccup says nothing
     this.pace += (took - this.pace) * 0.02;
     if (this.pace > 30) this.coarseness = Math.min(2.4, this.coarseness * 1.003);

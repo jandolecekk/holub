@@ -21,7 +21,9 @@ npm run dev
 
 ## The city
 
-What you see is IPR Praha's textured 3D mesh of Prague, made from aerial photos in summer 2023. A rough version comes with the game; sharper pieces stream from the city's public service while you fly, about 100 MB per minute over new places. The daylight photos are relit for sunset in the shader: old shadows are evened out, then a low sun, sky light, real shadows and haze go on top. The river is drawn separately. Without the service the rough version stays.
+What you see is IPR Praha's textured 3D mesh of Prague, made from aerial photos in summer 2023. About 110 MB of it comes with the game: a rough version of the whole town and finer pieces along the usual route from Old Town Square over Charles Bridge. The game loads only what it needs. The rest streams from the city's public service while you fly, 100 to 250 MB per minute over new places at cruise speed. Each spot sharpens on its own, nearest and ahead first. Without the service the bundled version stays.
+
+The daylight photos are relit for sunset in the shader: old shadows are evened out, then a low sun, sky light, real shadows and haze go on top. The river is drawn separately.
 
 ## Status
 
