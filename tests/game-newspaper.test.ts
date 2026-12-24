@@ -25,6 +25,11 @@ test('names only what was hit', () => {
   const text = all(play(['car']));
   assert.doesNotMatch(text, /turist|soch|svatb|tramvaj|zahrádk/i);
 });
+test('names of trams and cars are not statues', () => {
+  const tram = writeFrontPage(play(['tram', 'tramvaj 22']));
+  assert.match(tram.caption, /^Tramvaj 22 krátce/); assert.doesNotMatch(tram.headline, /soch/i);
+  assert.doesNotMatch(all(play(['car', 'čerstvě umyté auto'], ['tram', 'tramvaj 9'])), /soch/i);
+});
 test('has a story for a round without hits', () => {
   assert.match(writeFrontPage(new Round()).headline, /a nic/);
   const missed = new Round(); missed.drop({ x: 0, y: 30, z: 0 });

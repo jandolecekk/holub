@@ -6,6 +6,8 @@ export const number = (n: number): string => String(Math.round(n)).replace(/\B(?
 
 export const points = (n: number): string => `${number(n)}\u00a0${plural(n, ['bod', 'body', 'bodů'])}`;
 
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** Reads as a list: a, b a c. */
 export const list = (items: readonly string[]): string =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} a ${items[items.length - 1]}`;

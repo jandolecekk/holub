@@ -1,5 +1,5 @@
 /** Writes the front page from what really happened in the round. Pure text, no drawing. */
-import { list, number, plural, points } from './czech.ts';
+import { capital, list, number, plural, points } from './czech.ts';
 import type { TargetKind } from './events.ts';
 import { topHit, type Round, type ScoredHit } from './round.ts';
 
@@ -62,12 +62,14 @@ export function writeFrontPage(round: Round, variant = 0): FrontPage {
 
 function headline(top: ScoredHit | null, drops: number, variant: number): string {
   if (!top) return drops ? 'Holub mířil na Prahu. Praha uhnula' : 'Holub letěl nad Prahou a nic. Město je v úžasu';
-  if (top.name) return `Památkáři v šoku. Zasažena socha „${top.name}“`;
+  if (top.kind === 'statue' && top.name) return `Památkáři v šoku. Zasažena socha „${top.name}“`;
   return HEADLINES[top.kind][variant % HEADLINES[top.kind].length];
 }
 
 function caption(top: ScoredHit): string {
-  const what = top.name ? `Socha „${top.name}“ krátce po zásahu` : CAPTIONS[top.kind];
+  // Trams come with their line, such as "tramvaj 22". Cars have only a description.
+  const what = top.name && top.kind === 'statue' ? `Socha „${top.name}“ krátce po zásahu`
+    : top.name && top.kind === 'tram' ? `${capital(top.name)} krátce po zásahu` : CAPTIONS[top.kind];
   return top.fall >= 10 ? `${what} z výšky ${Math.round(top.fall)} m.` : `${what}.`;
 }
 
@@ -76,7 +78,7 @@ function story(round: Round, top: ScoredHit): Pick<FrontPage, 'lead' | 'paragrap
   const tally = ORDER.map((kind) => [hits.filter((hit) => hit.kind === kind).length, kind] as const).filter(([n]) => n > 0);
   const paragraphs = [VOICES[top.kind]];
 
-  const names = [...new Set(hits.map((hit) => hit.name).filter((name): name is string => name !== null))];
+  const names = [...new Set(hits.filter((hit) => hit.kind === 'statue').map((hit) => hit.name).filter((name) => name !== null))];
   if (names.length > 1) {
     const shown = names.slice(0, 4).map((name) => `„${name}“`), rest = names.length - shown.length;
     paragraphs.push(`Restaurátoři mají na seznamu tyto sochy: ${rest ? `${shown.join(', ')} a další` : list(shown)}.`);
