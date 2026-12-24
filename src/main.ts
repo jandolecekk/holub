@@ -7,12 +7,14 @@ import { ChaseCamera } from './pigeon/chase-camera.ts';
 import { startFlight, stepFlight } from './pigeon/flight.ts';
 import { PigeonModel } from './pigeon/model.ts';
 import { createSystems } from './systems.ts';
+import { watchLoading } from './ui/loading.ts';
 import { Sunset } from './world/light.ts';
 
 const STEP = 1 / 120;
 const element = (id: string) => document.getElementById(id)!;
 
 async function start() {
+  watchLoading();
   const renderer = new THREE.WebGLRenderer({ canvas: element('view') as HTMLCanvasElement, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.9;

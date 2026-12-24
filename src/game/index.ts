@@ -6,11 +6,11 @@ import type { GameContext, GameSystem } from '../systems.ts';
 import { Hud } from '../ui/hud.ts';
 import { Screens } from '../ui/screens.ts';
 import { Tutorial } from '../ui/tutorial.ts';
-import { on } from './events.ts';
+import { emit, on } from './events.ts';
 import { writeFrontPage } from './newspaper.ts';
 import { Reporter } from './photo.ts';
 import { Round } from './round.ts';
-import { Memory, type Quality } from './storage.ts';
+import { getQuality, memory, type Quality } from './settings.ts';
 
 export type Phase = 'loading' | 'title' | 'flying' | 'paused' | 'over';
 
@@ -22,13 +22,12 @@ const PIXELS: Record<Quality, number> = { low: 0.75, medium: 1, high: 1.5 };
 class Game implements GameSystem {
   phase: Phase = 'loading';
   round = new Round();
-  private readonly memory = new Memory();
   private context!: GameContext; private stage!: Stage;
   private hud!: Hud; private screens!: Screens; private tutorial!: Tutorial; private sound!: Sound; private reporter!: Reporter;
-  private secondsLeft = 0; private edition = 0;
+  private secondsLeft = 0; private edition = 0; private quality = getQuality();
 
   /** Pixels drawn per page pixel. main.ts asks for it on every resize. */
-  get pixelRatio() { return Math.min(devicePixelRatio, PIXELS[this.memory.saved.quality]); }
+  get pixelRatio() { return Math.min(devicePixelRatio, PIXELS[getQuality()]); }
   get paused() { return this.phase === 'paused'; }
 
   attach(context: GameContext): GameSystem { this.context = context; return this; }
@@ -36,8 +35,8 @@ class Game implements GameSystem {
   open(stage: Stage) {
     this.stage = stage;
     this.reporter = new Reporter(stage.renderer, this.context.scene, this.context.city);
-    this.hud = new Hud(); this.sound = new Sound(); this.tutorial = new Tutorial(this.memory);
-    this.screens = new Screens(this.memory, {
+    this.hud = new Hud(); this.sound = new Sound(); this.tutorial = new Tutorial(memory);
+    this.screens = new Screens(memory, {
       start: () => this.start(), resume: () => this.resume(), home: () => this.home(), pause: () => this.pause(),
       relearn: () => this.tutorial.forget(), settings: () => this.applySettings(),
     });
@@ -91,7 +90,7 @@ class Game implements GameSystem {
   private home() { this.stage.respawn(); this.enter('title'); }
 
   private finish() {
-    const { round } = this, photo = this.reporter.develop(this.context.flight()), record = this.memory.record(round.score);
+    const { round } = this, photo = this.reporter.develop(this.context.flight()), record = memory.record(round.score);
     this.screens.print({ page: writeFrontPage(round, this.edition++), photo, score: round.score, record, date: new Date() });
     this.enter('over');
     this.sound.strikeNine();
@@ -106,18 +105,21 @@ class Game implements GameSystem {
     if (phase !== 'loading') this.sound.enter(phase);
   }
 
-  /** On the title screen the pigeon flies beside the sign, on a phone between the sign and the text. */
+  /** On the title screen the pigeon flies beside the title, on a phone above it. */
   private frame() {
     const { camera } = this.stage, wide = innerWidth > 800;
-    if (this.phase === 'title') camera.setViewOffset(innerWidth, innerHeight, wide ? innerWidth * -0.24 : 0, wide ? 0 : innerHeight * 0.1, innerWidth, innerHeight);
+    if (this.phase === 'title') camera.setViewOffset(innerWidth, innerHeight, wide ? innerWidth * -0.24 : 0, wide ? 0 : innerHeight * 0.21, innerWidth, innerHeight);
     else camera.clearViewOffset();
   }
 
   private applySettings() {
-    const { volume, muted, quality } = this.memory.saved;
+    const { volume, muted, quality } = memory.saved;
     this.sound.setVolume(volume, muted);
     this.stage.resize();
     this.context.scene.traverse((object) => { if (object instanceof THREE.DirectionalLight) object.castShadow = quality !== 'low'; });
+    if (quality === this.quality) return;
+    this.quality = quality;
+    emit('quality', { quality });
   }
 
   private listen() {
@@ -137,6 +139,8 @@ class Game implements GameSystem {
     });
   }
 }
+
+export { getQuality, type Quality };
 
 export const game = new Game();
 
