@@ -90,3 +90,12 @@ test('footing follows a slope smoothly but keeps ledges sharp', () => {
   const ledge = { ...flat, surface: (x: number) => (x > 0 ? 20 : 0) };
   assert.equal(footing(ledge, 0.2, 0, 30), 20); assert.equal(footing(ledge, -0.2, 0, 30), 0);
 });
+test('skimming up a roof does not sink the pigeon into it', () => {
+  const roof = { ...flat, surface: (_x: number, z: number) => (z < -10 ? Math.min(20, (-10 - z) * 0.8) : 0) };
+  const f = Object.assign(startFlight(0, 3, 0, 0), { speed: 35 });
+  for (let i = 0; i < 90; i++) { step(f, { dive: true }, roof); assert.ok(f.settle > -0.05, `settle ${f.settle}`); }
+});
+test('a perched pigeon shuffles away from a wall it landed against', () => {
+  const f = fly(perch(0.1), {}, 2, { ...flat, surface: (x) => (x < 0 ? 20 : 0) });
+  assert.ok(f.x > 0.8 && f.x < 1.2 && f.perched, `x ${f.x}`);
+});

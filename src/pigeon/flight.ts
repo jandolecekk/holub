@@ -50,7 +50,7 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 export function stepFlight(f: Flight, input: Controls, world: Surroundings, dt: number): void {
   f.dazed = Math.max(0, f.dazed - dt);
   f.jolt = approach(f.jolt, 0, 5, dt);
-  f.settle = approach(f.settle, 0, 12, dt);
+  f.settle = approach(f.settle, 0, 16, dt);
   const awake = f.dazed === 0;
   f.beat = input.flap && awake ? BEAT : Math.max(0, f.beat - dt);
 
@@ -134,10 +134,25 @@ function walk(f: Flight, input: Controls, world: Surroundings, dt: number) {
   if (rise > 0.8) f.speed = 0;
   else { f.x = x; f.z = z; f.y = approach(f.y, f.y + rise, 16, dt); }
 
+  shuffleFromWalls(f, world, dt);
+
   const ahead = footing(world, f.x + sin * 0.3, f.z - cos * 0.3, f.y) - footing(world, f.x - sin * 0.3, f.z + cos * 0.3, f.y);
   const right = footing(world, f.x + cos * 0.3, f.z + sin * 0.3, f.y) - footing(world, f.x - cos * 0.3, f.z - sin * 0.3, f.y);
   f.slopeAhead = approach(f.slopeAhead, clamp(ahead / 0.6, -1, 1), 8, dt);
   f.slopeRight = approach(f.slopeRight, clamp(right / 0.6, -1, 1), 8, dt);
+}
+
+/** The 1 m grid can put a wall 0.7 m off, so leave that much room and never stand with a wing in the plaster. */
+function shuffleFromWalls(f: Flight, world: Surroundings, dt: number) {
+  let px = 0, pz = 0;
+  for (let i = 0; i < 8; i++) {
+    const dx = Math.sin((i * Math.PI) / 4), dz = Math.cos((i * Math.PI) / 4);
+    if (blocked(world, f.x + dx * 0.9, f.z + dz * 0.9, f.y)) { px -= dx; pz -= dz; }
+  }
+  const length = Math.hypot(px, pz);
+  if (length < 0.5) return;
+  const x = f.x + (px / length) * 1.5 * dt, z = f.z + (pz / length) * 1.5 * dt;
+  if (Math.abs(footing(world, x, z, f.y) + FEET - f.y) < 0.8) { f.x = x; f.z = z; }
 }
 
 /** Dives level out just above the ground, so a first dive ends in a skim and not a crater. */
@@ -174,7 +189,8 @@ function tumble(f: Flight, world: Surroundings, dt: number) {
 function touch(f: Flight, world: Surroundings, flap: boolean, dt: number) {
   const floor = footing(world, f.x, f.z, f.y) + FEET;
   if (f.y > floor) return;
-  if (floor - f.y > 0.05) f.settle += f.y - floor;
+  // Only a real ledge needs hiding; a slope rises in small steps and would sink the pigeon into the roof.
+  if (floor - f.y > 0.4) f.settle = Math.max(-0.8, f.settle + f.y - floor);
   f.y = floor;
   if (flap) f.pitch = Math.max(f.pitch, 0.15);
   else if (f.speed > SCRAPE) { f.pitch = Math.max(f.pitch, 0.04); f.speed -= 12 * dt; f.jolt = Math.max(f.jolt, 0.35); }
