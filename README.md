@@ -13,15 +13,16 @@ npm run dev
 
 `W`/`S` climb and descend, `A`/`D` turn, `Space` flaps, `Shift` dives, `R` restarts.
 
-- `npm test` runs the flight tests
+- `npm test` runs the flight and city tests
 - `npm run build` type-checks and builds
 - `npm run data` rebuilds `public/data` from the open data services
 
 ## Status
 
-Works: the city, sunset, flight, landing. Next: targets, scoring, sound. Later: Brno as a second level. See [docs/plan.md](docs/plan.md).
+Works: the city with its surroundings, sunset, flight, landing. Next: targets, scoring, sound. Later: Brno as a second level. See [docs/plan.md](docs/plan.md).
 
 ## Data
 
-- Buildings, bridges, terrain and aerial image: [© IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), CC BY 4.0, converted and simplified
-- Water, trees, statues and other points: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
+- Buildings, bridges, terrain and aerial images: [© IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), CC BY 4.0, converted and simplified
+- Water, weirs, churches, trees, statues, lamps and the buildings around the centre: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
+- Everything else you see (facades, roof tiles, leaves, water, sky, lamps, pedestals) is made in code. No other assets.
