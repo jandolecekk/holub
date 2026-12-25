@@ -14,6 +14,7 @@
 - Controls: any action on any key, mouse or gamepad button, three presets, flight help
 - Settings in five tabs, Czech and English, larger text, reduced motion, automatic picture quality
 - No freeze at the start of the first round
+- Shorter loading: the river and the shadows of the town are worked out several times faster
 - City: hardly any stutter while new pieces load, no sudden popping near the pigeon, half the memory for tiles, cheaper to draw
 - City: detail follows the picture quality and the download setting
 - The hill west of the Old Town has no gap any more, and the lookout tower on it is always there
