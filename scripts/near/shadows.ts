@@ -137,6 +137,29 @@ function fill(data: Float32Array, weight: Float32Array, n: number, radii: number
   return out;
 }
 
+/**
+ * Fills what was taken out: the broad colour comes from the surroundings, from wide to narrow without steps, the grain of the stones from
+ * clean paving a few metres away, so that a repaired place does not look wiped.
+ */
+function repair(color: Float32Array, use: Float32Array, plain: Float32Array): Float32Array[] {
+  const logs = [0, 1, 2].map((j) => Float32Array.from(use, (u, i) => (u ? Math.log(Math.max(1e-4, color[i * 3 + j])) : 0))), out = logs.map(() => new Float32Array(use.length)), told = new Uint8Array(use.length);
+  const floor = logs.map((log) => blur(log, use, DOTS, 28, 2).value);
+  for (const r of [120, 56, 26, 12, 6, 3]) logs.forEach((log, j) => {
+    const { value, weight } = blur(log, use, DOTS, r, 3), to = out[j];
+    for (let i = 0; i < to.length; i++) if (weight[i] > 0.004) { const t = told[i] ? smooth(0.02, 0.3, weight[i]) : 1; to[i] += (value[i] - to[i]) * t; if (j === 2) told[i] = 1; }
+  });
+  const near = logs.map((log) => blur(log, use, DOTS, 12, 2).value), shifts = [[37, 11], [-41, 17], [13, -43], [-19, -47], [71, 29], [-67, 53], [31, 83], [-97, -23], [103, -61], [59, -109]], ways = shifts.map(([x, z]) => z * DOTS + x);
+  for (let i = 0; i < use.length; i++) {
+    if (use[i]) { for (let j = 0; j < 3; j++) out[j][i] = logs[j][i]; continue; }
+    if (!told[i]) { for (let j = 0; j < 3; j++) out[j][i] = Math.log(0.14 / 3); continue; } // under trees and roofs nothing was seen
+    // A place that is only guessed is never much darker than its wider surroundings.
+    for (let j = 0; j < 3; j++) if (floor[j][i]) out[j][i] = Math.max(out[j][i], floor[j][i] - 0.2);
+    const c = i % DOTS, k = ways.findIndex((w, n) => c + shifts[n][0] >= 0 && c + shifts[n][0] < DOTS && use[i + w] && plain[i + w] < 0.075);
+    if (k >= 0) for (let j = 0; j < 3; j++) { const from = i + ways[k]; out[j][i] += clamp(logs[j][from] - near[j][from], -0.5, 0.5); }
+  }
+  return out.map((o) => o.map(Math.exp));
+}
+
 /** Smallest (-1) or largest (1) value in a square window. */
 function extreme(data: Float32Array, n: number, radius: number, sign: 1 | -1) {
   const queue = new Int32Array(n);
@@ -272,7 +295,7 @@ async function survey(site: Site, x0: number, z0: number): Promise<Found> {
 
   // 5. Colour counts only where bare ground was seen, away from the edges of lumps.
   const ratio = DOTS / CELLS, cellOf = (i: number) => Math.floor(Math.floor(i / DOTS) / ratio) * CELLS + Math.floor((i % DOTS) / ratio), lumpy = distance(bare.map((b) => (b ? 0 : 1)), CELLS), seen = new Uint8Array(DOTS ** 2);
-  for (let i = 0; i < seen.length; i++) { const c = cellOf(i); seen[i] = low[i] > -1e5 && bare[c] && lumpy[c] > 1.5 ? 1 : 0; }
+  for (let i = 0; i < seen.length; i++) { const c = cellOf(i); seen[i] = low[i] > -1e5 && bare[c] && lumpy[c] > 1.5 && height[c] < 0.35 ? 1 : 0; }
 
   // 6. Old shadows. Far from their edges the computed shadow decides, near them the photo itself.
   const loud = new Float32Array(CELLS ** 2), some = new Float32Array(CELLS ** 2), means = [0, 1, 2].map(() => new Float32Array(CELLS ** 2));
@@ -341,12 +364,24 @@ async function survey(site: Site, x0: number, z0: number): Promise<Found> {
   }
   const toSpot = distance(odd, DOTS);
   for (let i = 0; i < use.length; i++) if (toSpot[i] < 3.5) use[i] = 0;
-  const clean = [0, 1, 2].map((j) => fill(Float32Array.from(use, (u, i) => (u ? color[i * 3 + j] : 0)), use, DOTS, [2, 6, 16, 40, 90]));
+  // Again in a soft view, where the stone is plain: blots of up to 4 m that are a little darker or lighter are what is left of people, stalls and shadows.
+  const mild = blur(lum, use, DOTS, 3, 2).value, broader = blur(lum, use, DOTS, 28, 2).value, plain = blur(lum.map((v, i) => Math.min(1, (v - broader[i]) ** 2)), use, DOTS, 40, 1).value, blot = new Uint8Array(DOTS ** 2);
+  for (let i = 0; i < use.length; i++) if (use[i] && plain[i] < 0.075 && Math.abs(mild[i] - broader[i]) > 0.15) blot[i] = 1;
+  for (const group of groups(blot, DOTS, 1)) if (group.length * dot * dot > 16) for (const i of group) blot[i] = 0;
+  const toBlot = distance(blot, DOTS);
+  for (let i = 0; i < use.length; i++) if (toBlot[i] < 4) use[i] = 0;
+  // Scraps of ground seen between tables or under a roof tell nothing about the pavement around them.
+  for (const group of groups(Uint8Array.from(use), DOTS, 1)) if (group.length * dot * dot < 8) for (const i of group) use[i] = 0;
+  // The roadway of a bridge is one kind of stone all along: broad differences are old light, near towers above all.
+  const bed = blur(lum, use, DOTS, 20, 2), all: number[] = [];
+  for (let i = 0; i < use.length; i += 11) if (use[i] && bridge[cellOf(i)]) all.push(lum[i]);
+  if (all.length > 500) { all.sort((a, b) => a - b); const usual = all[Math.floor(all.length * 0.55)]; for (let i = 0; i < use.length; i++) if (use[i] && bridge[cellOf(i)] && bed.weight[i] > 0.02) { const k = Math.exp(clamp(usual - bed.value[i], -0.7, 0.9) * 0.9); for (let j = 0; j < 3; j++) color[i * 3 + j] *= k; } }
+  const clean = repair(color, use, plain);
 
   // 8. From photographed brightness to reflectance. The scale is an estimate: ordinary setts come out near 0.12, light mosaic near 0.3.
   const albedo = new Uint8Array(DOTS ** 2 * 3);
   for (let i = 0; i < DOTS ** 2; i++) {
-    let r = clean[0][i], g = clean[1][i], b = clean[2][i]; if (r + g + b < 0.002) r = g = b = 0.14; // under trees and roofs nothing was seen
+    let r = clean[0][i], g = clean[1][i], b = clean[2][i];
     // Granite is grey; the camera saw the blue of the sky in it. Grass and flowers keep their colour.
     const l = 0.25 * r + 0.6 * g + 0.15 * b, plain = 0.8 * (1 - smooth(0.5, 0.9, (Math.max(r, g, b) - Math.min(r, g, b)) / (Math.max(r, g, b) + 1e-4)));
     r += (l * 1.08 - r) * plain; g += (l * 0.99 - g) * plain; b += (l * 0.86 - b) * plain;
