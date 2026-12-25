@@ -8,7 +8,7 @@ import { ChaseCamera } from '../src/pigeon/chase-camera.ts';
 import { startFlight, stepFlight, type Controls, type Flight, type Surroundings } from '../src/pigeon/flight.ts';
 import { motion } from '../src/pigeon/motion.ts';
 import { standShare } from '../src/pigeon/sight.ts';
-import { cameraTuning, cameraTuningRanges, resetCameraTuning, type CameraTuning } from '../src/pigeon/tuning.ts';
+import { applyWishes, cameraTuning, cameraTuningRanges, resetCameraTuning, type CameraTuning } from '../src/pigeon/tuning.ts';
 import { loadTestCity } from './life-city.ts';
 
 const idle: Controls = { turn: 0, climb: 0, flap: false, dive: false };
@@ -178,4 +178,23 @@ test('touching down and stepping off a ledge change the speed smoothly', () => {
     stepFlight(f, { ...idle, climb: f.perched ? climb : 0 }, w, 1 / 120);
     assert.ok(Math.abs(f.speed - last) < 0.7, `${last} to ${f.speed} m/s in one step`); last = f.speed;
   }
+});
+test('looking back films the pigeon from the front, and letting go returns behind it', () => {
+  steady();
+  const chase = new ChaseCamera(), flight = flying(60);
+  const watch = (seconds: number) => { for (let t = 0; t < seconds; t += 1 / 60) chase.update(flight, flat, 1 / 60); return chase.camera.position.z - flight.z; };
+  assert.ok(watch(1) > 1, 'behind');
+  chase.lookBack = true;
+  assert.ok(watch(1.5) < -1, 'in front');
+  chase.lookBack = false;
+  assert.ok(watch(2) > 1, 'behind again');
+});
+test('the player settings reach the camera, and the usual ones change nothing', () => {
+  resetCameraTuning();
+  const usual = { ...cameraTuning };
+  applyWishes({ distance: 1, shake: usual.shake, tilt: 0.5 });
+  assert.deepEqual({ ...cameraTuning }, usual);
+  applyWishes({ distance: 1.5, shake: 0, tilt: 0 });
+  assert.ok(cameraTuning.distance > usual.distance); assert.equal(cameraTuning.shake, 0); assert.equal(cameraTuning.tilt, 0);
+  resetCameraTuning();
 });

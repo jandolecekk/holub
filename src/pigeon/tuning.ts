@@ -47,4 +47,12 @@ export const cameraTuningRanges: Readonly<Record<keyof CameraTuning, { min: numb
   shake: { min: 0, max: 1, step: 0.05, unit: '' }, stiffness: { min: 5, max: 16, step: 0.5, unit: '1/s' },
 };
 
+/** Applies what the player chose: distance as a factor, shake and tilt from 0 to 1, where half a tilt is the usual one. */
+export function applyWishes({ distance, shake, tilt }: { distance: number; shake: number; tilt: number }): void {
+  cameraTuning.distance = DEFAULTS.distance * distance;
+  cameraTuning.perchedDistance = DEFAULTS.perchedDistance * distance;
+  cameraTuning.shake = shake;
+  cameraTuning.tilt = DEFAULTS.tilt * 2 * tilt;
+}
+
 export function resetCameraTuning(): void { Object.assign(cameraTuning, DEFAULTS); }

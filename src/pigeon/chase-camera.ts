@@ -43,6 +43,8 @@ class Spring {
  */
 export class ChaseCamera {
   readonly camera = new THREE.PerspectiveCamera(tuning.fieldOfView, 1, 0.1, 12000);
+  /** While true the camera swings round and shows the pigeon from the front. */
+  lookBack = false;
   private started = false; private time = 0; private idle = 0;
   private x = 0; private y = 0; private z = 0; private vx = 0; private vy = 0; private vz = 0;
   /** How far the stick trails behind the pigeon after a sudden change of speed. */
@@ -90,7 +92,7 @@ export class ChaseCamera {
       const resting = this.idle > 1.2;
       if (!resting) this.portrait = 0;
       else if (this.idle - dt <= 1.2) this.portrait = this.portraitSide(world);
-      this.turnedAway.step(this.portrait, resting ? 1.4 : 3, dt);
+      this.turnedAway.step(this.lookBack ? Math.PI : this.portrait, this.lookBack ? 10 : resting ? 1.4 : 5, dt);
     }
 
     this.place(this.spot, 1, 0, 0);
