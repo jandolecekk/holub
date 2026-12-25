@@ -6,7 +6,8 @@ import { TileTree, type MeshSource, type Tile } from './tree.ts';
 /** Seen only by the sun: rough shapes that throw shadows even when they are out of view. */
 export const SHADOW_LAYER = 1;
 
-const PARALLEL = 64, SHADOW_REACH = 300, SHADOW_NEAR = 110;
+/** Tiles on their way at once: from the city's service, and from our own address, which the near city needs as well. */
+const PARALLEL = 64, OWN = { loading: 48, flying: 12 }, SHADOW_REACH = 300, SHADOW_NEAR = 110;
 /** New tiles and new shadow shapes sent to the graphics card in one frame, and the milliseconds after which the next one waits. */
 const PER_FRAME = 3, SEND_TIME = 2.5;
 /** Tiles dropped in one frame once memory is full. */
@@ -71,7 +72,7 @@ export class PhotoMesh extends THREE.Object3D {
   // The renderer calls update(camera) by itself on objects that say they are a level-of-detail switch.
   readonly isLOD = true; autoUpdate = true;
   readonly stats = { shown: 0, triangles: 0, memory: 0, waiting: 0, loading: 0, missing: 0, blur: 0, nearBlur: 0, /** Spots with nothing to show at all. */ bare: 0 };
-  readonly tree: TileTree; readonly loader: Pick<TileLoader, 'geometry' | 'texture' | 'bytes' | 'requests' | 'heard'>;
+  readonly tree: TileTree; readonly loader: Pick<TileLoader, 'geometry' | 'texture' | 'bytes' | 'requests' | 'heard' | 'calm'>;
   /** Tiles that change places in this frame. */
   readonly fading = new Set<number>();
   private readonly entries = new Map<number, Entry>(); private readonly masks = new Map<Entry, Uint32Array>();
@@ -80,7 +81,7 @@ export class PhotoMesh extends THREE.Object3D {
   private readonly casterMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   private readonly views = new WeakMap<THREE.Camera, View>(); private view: View = newView();
   private wishes: Entry[] = []; private queue: Entry[] = []; private fresh: Entry[] = []; private cuts: CutMap | null = null; private rough: Entry[] = []; private quietSince = 0; private pump: ReturnType<typeof setInterval> | undefined;
-  private frame = 0; private active = 0; private pixels = 1000; private casters = 0; private opening = true;
+  private frame = 0; private active = 0; private ownActive = 0; private pixels = 1000; private casters = 0; private opening = true;
   private area = { width: 0, depth: 0 }; private detail: Detail = { ...DOWNLOAD.normal }; private wanted: Detail = DOWNLOAD.normal;
 
   constructor(source: MeshSource, paint: TilePaint, loader: PhotoMesh['loader']) {
@@ -361,8 +362,10 @@ export class PhotoMesh extends THREE.Object3D {
   private launch() {
     if (this.active >= PARALLEL || !this.wishes.length) return;
     const open = this.wishes.filter((e) => e.shape === 'none' || (e.wantsPhoto && e.photo === 'none')).sort((a, b) => b.weight - a.weight);
+    const own = this.opening ? OWN.loading : OWN.flying;
     for (const entry of open) {
       if (this.active >= PARALLEL) break;
+      if (entry.tile.local && this.ownActive >= own) continue;
       // A stopped one is never used again: whoever starts with it would wait for ever.
       if (!entry.abort || entry.abort.signal.aborted) entry.abort = new AbortController();
       const { signal } = entry.abort, parts: ('shape' | 'photo')[] = [];
@@ -373,7 +376,7 @@ export class PhotoMesh extends THREE.Object3D {
   }
 
   private async fetch(entry: Entry, parts: ('shape' | 'photo')[], signal: AbortSignal) {
-    this.active++; entry.jobs++;
+    this.active++; entry.jobs++; if (entry.tile.local) this.ownActive++;
     // Workers cannot be interrupted, so whoever waits for one stops waiting instead.
     const stopped = new Promise<never>((_, reject) => { signal.addEventListener('abort', () => reject(new Error('Not needed any more')), { once: true }); });
     stopped.catch(() => {});
@@ -387,7 +390,7 @@ export class PhotoMesh extends THREE.Object3D {
         else { entry[part] = 'failed'; entry.retryAt = performance.now() + 4000; }
       }
     }));
-    this.active--; entry.jobs--;
+    this.active--; entry.jobs--; if (entry.tile.local) this.ownActive--;
     if (!entry.jobs) entry.abort = null;
     if (this.entries.get(entry.tile.index) !== entry) this.release(entry);
     else if (entry.shape === 'ready' && entry.photo === 'ready' && !entry.mesh && !entry.fresh) this.queue.push(entry);
@@ -427,7 +430,7 @@ export class PhotoMesh extends THREE.Object3D {
     }
     draw();
     progress(1);
-    this.opening = false;
+    this.opening = false; this.loader.calm();
   }
 
   /** Tiles never move; checking hundreds of them every frame would be wasted. */
