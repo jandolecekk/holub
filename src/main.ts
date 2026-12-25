@@ -61,7 +61,7 @@ async function start() {
   // Everything is built and its shaders compiled behind the loading screen; later it would freeze the flight.
   await Promise.all(systems.map((system) => system.ready));
   performance.mark('street life'); emit('load', { share: 0.6 });
-  director.act(0, true); director.film(0, chase.camera.aspect, true);
+  director.act(0, true); director.film(0, true);
   sunset.follow(loft.current.object.position, chase.camera.position);
   // People, cars and birds take their places before the first picture, so their shaders and shadows are part of it.
   for (const system of systems) system.update(0);
@@ -90,7 +90,7 @@ async function start() {
     motion.reduced = wishes.reduced;
     chase.lookBack = wishes.lookBack;
     if (!director.seated) chase.update(flight, city.heights, dt);
-    director.film(dt, chase.camera.aspect, motion.reduced);
+    director.film(dt, motion.reduced);
     effects.update(flight, pigeon, city.heights, chase.camera, dt);
     sunset.follow(pigeon.object.position, chase.camera.position);
     renderer.render(scene, chase.camera);

@@ -6,7 +6,7 @@ import type { BirdId, LookAt, ScreenId } from '../career-types.ts';
 import { buildLedge, buildPile, PILE_HEIGHT } from './ledge.ts';
 import type { Loft } from './loft.ts';
 import { HEADING, HOME, onStage, TAKE_OFF } from './place.ts';
-import { ACTS, forScreen, lens, SHOTS, type Shot } from './shots.ts';
+import { ACTS, forScreen, lens, SHOTS, type Framing, type Shot } from './shots.ts';
 
 const { degToRad, smootherstep } = THREE.MathUtils;
 /** How quickly the camera moves to the next screen, per second. */
@@ -25,7 +25,7 @@ export class Director {
   private readonly set = new THREE.Group(); private readonly pile = buildPile();
   private flight: Flight = startFlight(0, 0, 0, 0);
   private screen: ScreenId = 'title'; private look: LookAt = {};
-  private shot: Shot = { ...SHOTS.title }; private fresh = true;
+  private shot: Shot = forScreen(SHOTS.title, 4, 3); private fresh = true;
   private time = 0; private idle = 0; private crouch = 0; private onFly: (() => void) | null = null;
   private along = 0; private turn = degToRad(ACTS.title.turn); private low = 0; private raised = 0;
   private guest: { model: PigeonModel; flight: Flight; arrived: number } | null = null;
@@ -96,7 +96,7 @@ export class Director {
   }
 
   /** After the chase camera has had its say. */
-  film(dt: number, aspect: number, still: boolean) {
+  film(dt: number, still: boolean) {
     const { camera } = this;
     if (!this.seated) {
       if (this.swoop >= 1) return;
@@ -109,7 +109,7 @@ export class Director {
       if (this.swoop >= 1) this.set.visible = false;
       return;
     }
-    const to = forScreen(this.aimed(), aspect), now = this.fresh || still;
+    const to = forScreen(this.aimed(), innerWidth, innerHeight), now = this.fresh || still;
     for (const key of Object.keys(to) as (keyof Shot)[]) this.shot[key] = now ? to[key] : ease(this.shot[key], to[key], PACE, dt);
     this.fresh = false;
     const { right, up, back, yaw, pitch, fov, aside, lift } = this.shot, sway = still ? 0 : 1;
@@ -121,7 +121,7 @@ export class Director {
   }
 
   /** Tasks and today's paper look for their place in the real city. */
-  private aimed(): Shot {
+  private aimed(): Framing {
     const base = SHOTS[this.screen], { place } = this.look;
     if (!place || (this.screen !== 'tasks' && this.screen !== 'daily')) return base;
     const [x, z] = place, eye = onStage(base.right, base.up, -base.back), away = Math.hypot(x - eye.x, z - eye.z);

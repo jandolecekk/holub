@@ -11,12 +11,14 @@ export interface Shot {
   /** Shares of the picture the view is moved by, to leave room for words: right on wide screens, up on phones. */
   aside: number; lift: number;
 }
+/** `tall` is what differs when the words stand below, `turn` how many degrees further right to look when the window is not wide. */
+export type Framing = Shot & { tall?: Partial<Shot>; turn?: number };
 /** What the pigeon does there: place on the ledge, where it looks, whether it sits low. */
 export interface Act { along: number; turn: number; low: number }
 
 const BASE: Shot = { right: -0.25, up: 1.0, back: 2.9, yaw: 1, pitch: -6.2, fov: 42, aside: 0.17, lift: 0.27 };
-export const SHOTS: Record<ScreenId, Shot> = {
-  title: BASE,
+export const SHOTS: Record<ScreenId, Framing> = {
+  title: { ...BASE, turn: 3.2, tall: { up: 0.85, yaw: 7, fov: 68, lift: 0.18 } },
   daily: { ...BASE, right: -0.5, back: 2.6, yaw: 4, pitch: -8, fov: 37 },
   tasks: { ...BASE, right: 0.1, up: 1.15, back: 2.5, yaw: 3, pitch: -8, fov: 38 },
   birds: { ...BASE, right: 0.1, up: 0.85, back: 2.75, yaw: 0, pitch: -8, fov: 40, aside: 0.2 },
@@ -34,6 +36,18 @@ export const ACTS: Record<ScreenId, Act> = {
 
 /** A long lens: how narrow the view has to be to fill it with a place this far away. */
 export const lens = (distance: number) => Math.min(38, Math.max(11, (2 * Math.atan(55 / Math.max(1, distance)) * 180) / Math.PI));
-/** Phones are narrow, so the lens gets wider and the pigeon still fits between the edges. */
-export const forScreen = (shot: Shot, aspect: number): Shot =>
-  aspect >= 1.15 ? { ...shot, lift: 0 } : { ...shot, aside: 0, fov: Math.min(62, shot.fov * (aspect < 0.8 ? 1.42 : 1.15)) };
+/** The page puts the words under the picture only here; everywhere else they stand left of it. The same limit is in ui/menu.css. */
+export const wordsBelow = (width: number, height: number) => width <= 760 && height >= width;
+/** The shape the shots were composed for. */
+const COMPOSED = 4 / 3;
+const half = (fov: number) => Math.tan((fov * Math.PI) / 360), whole = (tan: number) => (Math.atan(tan) * 360) / Math.PI;
+/** Fits a shot to the window. On a narrow one the lens opens until as much is seen from side to side as before, so bridge, sun and Castle stay in. */
+export function forScreen({ tall, turn = 0, ...shot }: Framing, width: number, height: number): Shot {
+  const aspect = width / height;
+  if (wordsBelow(width, height)) {
+    // A very slim phone sees more up and down, so that the Castle still fits.
+    return { ...shot, aside: 0, ...tall, fov: tall?.fov ? Math.max(tall.fov, whole(0.32 / aspect)) : Math.min(62, shot.fov * 1.42) };
+  }
+  const narrow = Math.max(1, COMPOSED / aspect), room = 1 + 0.17 * Math.min(1, (narrow - 1) * 3);
+  return { ...shot, lift: 0, yaw: shot.yaw + turn * Math.min(1, Math.max(0, (2 - aspect) * 2)), fov: Math.min(90, whole(half(shot.fov) * narrow * room)) };
+}
