@@ -16,8 +16,6 @@ interface Game { city: City; renderer: THREE.WebGLRenderer; scene: THREE.Scene; 
 type Life = Record<'people' | 'cars' | 'trams' | 'flocks' | 'terraces' | 'wedding' | 'food', { group: THREE.Group }> & { update(dt: number): void };
 const page = window as unknown as { holub?: Game; holubLife?: Life; benchResult?: unknown };
 const query = new URLSearchParams(location.search), route = query.get('route') ?? 'bridge', SECONDS = Number(query.get('seconds') ?? 30), TITLE = 3;
-if (query.has('quality')) localStorage.setItem('holub', JSON.stringify({ version: 3, best: 0, learned: [], options: { quality: query.get('quality') } }));
-else localStorage.removeItem('holub');
 
 /** East, south: from the ledge over the roofs to Old Town Square, around it and back towards the river. */
 const SQUARE = { x: 510, z: -70, radius: 42, over: 10 };
@@ -86,16 +84,18 @@ async function parts(game: Game) {
   for (const until = performance.now() + 4000; performance.now() < until; ) { time(); await turn(); }
   photo.autoUpdate = false;
   const sun = scene.children.find((c) => (c as THREE.DirectionalLight).isDirectionalLight) as THREE.DirectionalLight, sky = (sunset as unknown as { sky: THREE.Mesh }).sky;
-  const place = photo.parent!, others = place.children.filter((c) => c !== photo), undo: (() => void)[] = [];
+  const place = photo.parent!, near = city.near as unknown as THREE.Object3D | null, others = place.children.filter((c) => c !== photo && c !== near), undo: (() => void)[] = [];
   const hide = (...list: THREE.Object3D[]) => () => { for (const o of list) { const was = o.visible; o.visible = false; undo.push(() => { o.visible = was; }); } };
   const off = (key: 'contact' | 'glow') => () => { const was = sunset.finish[key]; sunset.finish[key] = false; undo.push(() => { sunset.finish[key] = was; }); };
   const casters = photo.children.filter((c) => c.castShadow);
   const acts: Record<string, () => void> = {
-    'nothing (control)': () => {}, 'city tiles, with their shadows': hide(photo), 'shadows of the city only': hide(...casters),
+    'nothing (control)': () => {}, 'photo tiles, with their shadows': hide(photo), 'near city': hide(...(near ? [near] : [])), 'near city and tiles': hide(photo, ...(near ? [near] : [])), 'shadows of the photo only': hide(...casters),
     'whole shadow map': () => { renderer.shadowMap.autoUpdate = false; undo.push(() => { renderer.shadowMap.autoUpdate = true; }); },
     'people': hide(life.people.group), 'cars': hide(life.cars.group), 'trams, stops and wires': hide(life.trams.group), 'flocks': hide(life.flocks.group), 'tables, wedding, food': hide(life.terraces.group, life.wedding.group, life.food.group), 'all street life': hide(life.people.group, life.cars.group, life.trams.group, life.flocks.group, life.terraces.group, life.wedding.group, life.food.group),
-    'pigeon and its effects': hide(loft.current.object, effects.object), 'sky': hide(sky), 'water, vaults and other fixed parts': hide(...others),
+    'pigeon and its effects': hide(loft.current.object, effects.object), 'sky': hide(sky), 'river, banks, vaults': hide(...others),
     'contact shadows': off('contact'), 'glow': off('glow'), 'contact shadows and glow': () => { off('contact')(); off('glow')(); },
+    // Half the dots in each direction less: how much of the frame is paid per dot.
+    'three quarters of the dots': () => { renderer.setPixelRatio(0.75); undo.push(() => { renderer.setPixelRatio(1.5); }); },
     'everything': () => { hide(...scene.children.filter((c) => c !== sun))(); off('contact')(); off('glow')(); },
   };
   const names = Object.keys(acts), took = Object.fromEntries(names.map((n) => [n, { js: [] as number[], all: [] as number[] }])), base: number[] = [], baseJs: number[] = [];

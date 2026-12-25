@@ -60,7 +60,11 @@ try {
   if (flag('profile')) writeFileSync(join(out, `${name}.cpuprofile`), JSON.stringify((await call('Profiler.stop', {}, sessionId)).profile));
   if (flag('trace')) { const done = new Promise((r) => { traced = r; }); await call('Tracing.end'); await done; writeFileSync(join(out, `${name}.trace.json`), JSON.stringify({ traceEvents: events })); }
   if (flag('debug')) console.log([...server.open].slice(0, 12).map((o) => `${o.path} ${(performance.now() - o.since).toFixed(0)} ms ${o.stage} ${o.done}`).join('\n'), server.open.size);
-  if (!result) console.log('  stuck after', (await call('Runtime.evaluate', { expression: 'JSON.stringify([performance.getEntriesByType("mark").map((m) => m.name + " " + Math.round(m.startTime)), window.benchCity?.photo.stats])' }, sessionId)).result.value);
+  if (!result) {
+    const ask = `JSON.stringify({ marks: performance.getEntriesByType('mark').map((m) => m.name + ' ' + Math.round(m.startTime)), stats: window.benchCity?.photo.stats, wasm: performance.getEntriesByType('resource').filter((r) => /draco|worker/.test(r.name)).map((r) => r.name.split('/').pop() + ' ' + Math.round(r.startTime) + '..' + Math.round(r.responseEnd)), waiting: (({ loader: l }) => ({ files: l?.files?.size, shapes: l?.shapes?.waiting.size, pictures: l?.pictures?.waiting.size, draco: l?.draco?.workerPool.map((w) => w._taskLoad + ':' + Object.keys(w._callbacks).length), bytes: l?.bytes, requests: l?.requests }))(window.benchCity?.photo ?? {}), lost: document.getElementById('view').getContext('webgl2')?.isContextLost() })`;
+    console.log('  stuck:', (await call('Runtime.evaluate', { expression: ask }, sessionId)).result.value);
+    console.log('  server:', [...server.open].slice(0, 5).map((o) => `${o.path} ${Math.round((performance.now() - o.since) / 1000)} s ${o.stage} ${o.done}`), server.open.size, server.count);
+  }
   if (!result || result.error) throw new Error(result?.error ?? 'No result in time');
   Object.assign(result, { name, page, mbit: flag('mbit', 50), delay: flag('delay', 40), loadBefore: load, loadAfter: await idle(), rss: most, server: server.count, line: server.log });
   writeFileSync(join(out, `${name}.json`), JSON.stringify(result));
