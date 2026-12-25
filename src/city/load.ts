@@ -1,14 +1,17 @@
 import * as THREE from 'three';
+import { on } from '../game/events.ts';
+import { getOptions, getQuality } from '../game/settings.ts';
 import { HeightField } from './height-field.ts';
+import { TileLoader } from './photo/loader.ts';
 import { photoMaterial } from './photo/photo-material.ts';
 import { PhotoMesh } from './photo/photo-mesh.ts';
-import { terrainPicture, waterMask } from './water.ts';
+import { terrainPicture, waterMask, wetPlaces } from './water.ts';
 import type { Bundle, MeshSource } from './photo/tree.ts';
 
 /** Height above sea level that becomes y = 0, about the level of the Vltava. */
 const DATUM = 184;
-/** Where the pigeon starts, see main.ts: this place is sharp first. */
-const START = [230, 62, 40] as const;
+/** Where the pigeon starts and what it looks at, see main.ts: this view is sharp first. */
+const START = [230, 62, 40] as const, TARGET = [35, 50, -1] as const;
 
 export type Point = [x: number, z: number];
 
@@ -44,7 +47,7 @@ export interface City {
   waterMasks: { near: THREE.Texture; open: THREE.Texture };
 }
 
-export async function loadCity(base: string, progress: (share: number) => void = () => {}): Promise<City> {
+export async function loadCity(base: string, renderer: THREE.WebGLRenderer, progress: (share: number) => void = () => {}): Promise<City> {
   const request = async (file: string) => {
     const response = await fetch(base + file);
     if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
@@ -67,11 +70,14 @@ export async function loadCity(base: string, progress: (share: number) => void =
   const source: MeshSource = { url: info.photo, bundle, bundleUrl: `${base}photo/tiles`, center: info.center, scale: info.scale, datum: DATUM };
   const { margin, water } = info.around, size = new THREE.Vector2(width, depth), farSize = new THREE.Vector2(width + margin * 2, depth + margin * 2);
   const waterMasks = { near: waterMask(map.water, map.weirs, width, depth, 2048), open: heights.openWater() };
+  const arches = heights.arches(), packed = renderer.extensions.has('WEBGL_compressed_texture_s3tc_srgb');
   const photo = new PhotoMesh(source, photoMaterial({
-    size, farSize, terrain: terrainPicture(heights), openWater: waterMasks.open, water: waterMasks.near, arches: heights.arches(),
+    size, farSize, terrain: terrainPicture(heights), openWater: waterMasks.open, water: waterMasks.near, arches, wet: wetPlaces(width, depth, waterMasks.near, waterMasks.open, arches),
     farWater: waterMask(water, [], farSize.x, farSize.y, 2048),
-  }, bundle.grid));
-  await photo.warmUp(width, depth, new THREE.Vector3(...START), progress);
+  }, bundle.grid, packed), new TileLoader(source, packed));
+  const tune = () => photo.tune(getOptions().download, getQuality());
+  tune(); on('quality', tune); on('options', tune);
+  await photo.warmUp(width, depth, new THREE.Vector3(...START), new THREE.Vector3(...TARGET), progress);
   return { photo, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, waterMasks };
 }
 

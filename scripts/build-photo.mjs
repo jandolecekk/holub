@@ -13,6 +13,8 @@ const { width, depth, scale, center } = info, DATUM = 184, PER_PAGE = 64;
 const AROUND = [{ within: 600, level: 11 }, { within: 4000, level: 10 }], INSIDE = 13, MEASURE = 15, DEEPEST = 16;
 /** Old Town Square, Charles Bridge, Malá Strana. Metres east and south of the centre. */
 const ROUTE = [[560, -90], [470, -30], [400, 40], [230, 40], [30, 10], [-250, -5], [-430, -55], [-620, -90]], FINE = { 14: 320, 15: 90, 16: 12 };
+/** Tall things outside the area that only show from level 12 on, metres east and south; the same as in src/city/photo/tree.ts. */
+const LANDMARKS = [[-1334, 332]], TOWER = 12;
 
 await mkdir(OUT, { recursive: true }); await mkdir(CACHE, { recursive: true });
 
@@ -59,10 +61,11 @@ for (let d = 0; level.length && d < DEEPEST; d++) {
       // Too far to see through the haze: known, so nobody asks for it, but never refined.
       if (away > 4000) { remember(child, []); continue; }
       remember(child);
-      const inside = away === 0, bundle = at >= 10 && (inside ? at <= INSIDE || onRoute(east, south) < FINE[at] + r * 0.5 : AROUND.some((b) => away <= b.within && at <= b.level));
+      const half = 984 / 2 ** (at - 10) / 2, landmark = LANDMARKS.some(([e, s]) => Math.max(Math.abs(e - east), Math.abs(s - south)) < half * 1.15);
+      const inside = away === 0, bundle = at >= 10 && ((landmark && at <= TOWER) || (inside ? at <= INSIDE || onRoute(east, south) < FINE[at] + r * 0.5 : AROUND.some((b) => away <= b.within && at <= b.level)));
       if (child.mesh && bundle) wanted.push({ n: child, at });
       if (child.mesh && at === MEASURE && inside) measured.push(child);
-      if (inside || (at < 11 && away < 4000)) next.push({ n: child, away });
+      if (inside || (landmark && at < TOWER) || (at < 11 && away < 4000)) next.push({ n: child, away });
     }
   });
   level = next;

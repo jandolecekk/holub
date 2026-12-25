@@ -23,7 +23,7 @@ async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas: element('view') as HTMLCanvasElement, antialias: true, powerPreference: 'high-performance', outputBufferType: THREE.HalfFloatType });
   renderer.shadowMap.enabled = true;
 
-  const city = await loadCity(`${import.meta.env.BASE_URL}data/`, (share) => emit('load', { share }));
+  const city = await loadCity(`${import.meta.env.BASE_URL}data/`, renderer, (share) => emit('load', { share: share * 0.6 }));
   const scene = new THREE.Scene();
   const sunset = await Sunset.create(scene, renderer, city.heights);
   scene.add(buildCityMeshes(city));
@@ -50,6 +50,8 @@ async function start() {
   await Promise.all(systems.map((system) => system.ready));
   chase.update(flight, city.heights, 0);
   await renderer.compileAsync(scene, chase.camera);
+  sunset.follow(pigeon.object.position, chase.camera.position);
+  await city.photo.settle(() => renderer.render(scene, chase.camera), 5, (share) => emit('load', { share: 0.6 + share * 0.4 }));
 
   let last = performance.now(), owed = 0;
   const frame = (now: number) => {
