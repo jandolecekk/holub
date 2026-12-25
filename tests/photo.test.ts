@@ -36,12 +36,12 @@ test('black next to a photo stays exactly black in a packed block', () => {
   for (let y = 0; y < 16; y++) for (let x = 8; x < 14; x++) assert.equal(back[(y * 32 + x) * 3] + back[(y * 32 + x) * 3 + 1] + back[(y * 32 + x) * 3 + 2], 0);
 });
 test('colours close narrow gaps in the photo, so smaller copies get no dark seams', () => {
-  const levels = makeLevels(photo(64, 64, 6), 64, 64, false);
-  assert.deepEqual(levels.map((l) => l.width), [64, 32, 16, 8, 4]);
+  const levels = makeLevels(photo(128, 128, 6), 128, 128, false);
+  assert.deepEqual(levels.map((l) => l.width), [64, 32, 16, 8, 4]); // half the size, because nothing packs it
   for (const { data } of levels) for (let i = 0; i < data.length; i += 4) assert.ok(data[i] > 80, 'no black left');
 });
 test('large black areas are holes and stay black', () => {
-  const [{ data }] = makeLevels(photo(256, 64, 200), 256, 64, false), middle = (32 * 256 + 108) * 4;
+  const [{ data, width }] = makeLevels(photo(256, 64, 200), 256, 64, false), middle = (16 * width + 54) * 4;
   assert.equal(data[middle] + data[middle + 1] + data[middle + 2], 0);
 });
 
@@ -81,4 +81,15 @@ test('the rough town leaves no spot without a tile, also across the edge of the 
 test('the lookout tower on Petrin is part of it, although it stands outside the map', () => {
   const { tree, width, depth } = prague(), tower = roughTown(tree, width, depth).filter((t) => t.landmark).map((t) => t.depth);
   assert.ok(tower.includes(12), String(tower));
+});
+test('the rough town fits a phone that cannot read packed photos', () => {
+  const { tree, width, depth } = prague();
+  /** Width and height stand in the header of a JPEG, after the mark of its first frame. */
+  const dots = (index: number) => {
+    const file = readFileSync(new URL(`../public/data/photo/tiles/${index}.tile`, import.meta.url)), jpeg = file.subarray(4 + file.readUInt32LE(0));
+    for (let at = 2; ;) { const mark = jpeg[at + 1]; if (mark >= 0xc0 && mark <= 0xc2) return jpeg.readUInt16BE(at + 5) * jpeg.readUInt16BE(at + 7); at += 2 + jpeg.readUInt16BE(at + 2); }
+  };
+  const bytes = roughTown(tree, width, depth).reduce((sum, tile) => sum + dots(tile.index) * 4 * (4 / 3), 0) / 4;
+  assert.ok(bytes < 100e6, `${(bytes / 1e6).toFixed(0)} MB, ${((bytes * 4) / 1e6).toFixed(0)} at full size`);
+  console.log(`rough town: ${(bytes / 1e6).toFixed(0)} MB, at full size ${((bytes * 4) / 1e6).toFixed(0)} MB`);
 });

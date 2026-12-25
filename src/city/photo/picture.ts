@@ -13,7 +13,9 @@ export function makeLevels(rgba: Uint8ClampedArray, width: number, height: numbe
   for (let i = 0; i < first.length; i += 4) first[i + 3] = first[i] + first[i + 1] + first[i + 2] < GAP ? 0 : 255;
   for (let up = levels[0]; up.width > 4 && up.height > 4; levels.push(up)) up = halve(up);
   for (let i = Math.min(SPREAD, levels.length - 1) - 1; i >= 0; i--) fill(levels[i], levels[i + 1]);
-  return packed ? levels.map((l) => ({ ...l, data: packBc1(l.data, l.width, l.height) })) : levels;
+  // Plain colours take 8 times the room, and the cards that need them are those of phones: there half the size has to do.
+  if (!packed) return levels.length > 1 ? levels.slice(1) : levels;
+  return levels.map((l) => ({ ...l, data: packBc1(l.data, l.width, l.height) }));
 }
 
 function halve({ data, width, height }: Level): Level {

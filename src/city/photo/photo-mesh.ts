@@ -72,7 +72,7 @@ export class PhotoMesh extends THREE.Object3D {
   // The renderer calls update(camera) by itself on objects that say they are a level-of-detail switch.
   readonly isLOD = true; autoUpdate = true;
   readonly stats = { shown: 0, triangles: 0, memory: 0, waiting: 0, loading: 0, missing: 0, blur: 0, nearBlur: 0, /** Spots with nothing to show at all. */ bare: 0 };
-  readonly tree: TileTree; readonly loader: Pick<TileLoader, 'geometry' | 'texture' | 'bytes' | 'requests' | 'heard' | 'calm'>;
+  readonly tree: TileTree; readonly loader: Pick<TileLoader, 'geometry' | 'texture' | 'bytes' | 'requests' | 'heard' | 'calm' | 'packed'>;
   /** Tiles that change places in this frame. */
   readonly fading = new Set<number>();
   private readonly entries = new Map<number, Entry>(); private readonly masks = new Map<Entry, Uint32Array>();
@@ -92,7 +92,7 @@ export class PhotoMesh extends THREE.Object3D {
 
   /** Follows the settings. Detail changes slowly in flight, so no wave of new tiles runs over the city. */
   tune(download: keyof typeof DOWNLOAD, quality: keyof typeof QUALITY) {
-    const detail = DOWNLOAD[download], small = ((globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory ?? 8) <= 4;
+    const detail = DOWNLOAD[download], small = ((globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory ?? 8) <= 4 || !this.loader.packed; // iPhones do not say how much they have
     this.wanted = { ...detail, coarseness: detail.coarseness * QUALITY[quality], memory: small ? Math.min(detail.memory, 250e6) : detail.memory };
     const { coarseness, near } = this.detail;
     this.detail = this.opening ? { ...this.wanted } : { ...this.wanted, coarseness, near };
