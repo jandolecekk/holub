@@ -39,7 +39,7 @@ Frame time in ms, 1254 x 1170, `gl.readPixels` after each frame. Lowest and high
 | D hybrid (mix) | 2 | 8.7 to 14.8 (7.4) | 1 | 11.1 (8.8) |
 | E procedural detail | 2 | 8.7 to 16.0 (6.4) | 1 | 11.3 (9.8) |
 
-These are pictures of the city alone, without pigeon, people and streaming. A and D redraw their shadow maps every frame here (`cache=0`), as flight would.
+These are pictures of the city alone, without pigeon, people and streaming. In five of the square runs (two of A, two of B, one of E) only 112 to 118 of the 125 tiles had arrived when the measurement began, because the test page waited 30 seconds at most; those runs are slightly too kind. A and D redraw their shadow maps every frame here (`cache=0`), as flight would.
 
 | | A light and detail | B rebuilt | C splats | **D hybrid (mix)** | E procedural detail |
 |---|---|---|---|---|---|
