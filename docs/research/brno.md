@@ -205,3 +205,37 @@ About 8 to 9 weeks together. After step 4 the level can be flown; it then looks 
 3. **Saints and the plague column:** targets or not? We suggest not.
 4. Will you write to the city (data@brno.cz) for a licence to the sharper aerial photo and the land-use map?
 5. Could somebody take a 360 walk over Zelný trh and Petrov?
+
+## Prepared data and what the game needs for it
+
+Added on 25 December 2026. `scripts/cities/brno.mjs` describes the city, `npm run data -- --city=brno` and `npm run data:colour -- --city=brno` write `public/data/brno`. The game loads nothing of it; it is only copied into the build.
+
+| File | What |
+|---|---|
+| `city.json` | As in Prague, plus `datum` (200 m), `town` (houses and ground up to 400 m outside), `memorials`; `photo` is `null` |
+| `buildings.bin`, `terrain.bin`, `routes.json` | Same formats as in Prague |
+| `bridges.bin` | Empty: no bridge data was taken over |
+| `map.json` | `points.statues` holds **only allowed targets**. New: `points.spared` with a reason, `points.lamps` with a kind; statues have an `osm` id |
+| `memorials.json` | Place, radius and reason of every memorial, no names |
+| `colour.json`, `colour-*.webp`, `around-colour.webp` | Colour of roofs and ground from above, 0.3 m and 1 m per dot |
+
+**For "level as data" in `src`:**
+1. **`src/city/load.ts`:** take a folder per level; `DATUM`, `START` and `TARGET` from the level; do not ask for `photo/heights.bin.gz` and `photo/tree.json.gz` when `photo` is `null`. The type `City.photo` becomes `PhotoMesh | null`.
+2. **Heights without a photo:** `HeightField.setPhoto` fills roofs and decks today. Without it call `addBuildings` with the inner and the outer houses, as `prototypes/brno/main.ts` does. `openWater()` takes every place without a roof for water, so it needs another source in Brno.
+3. **A base layer in place of the photo mesh:** houses, ground and the town outside with `colour-*.webp`. `prototypes/brno/main.ts` has the material and the split into four pictures. Users of `city.photo` to change: `src/main.ts`, `src/city/meshes.ts`.
+4. **`src/life/skin.ts` (stains):** finds the triangles under a dropping among the visible meshes. Untested with the base layer; one mesh with 185,000 triangles is probably too large to search and should be cut into squares.
+5. **`src/game/memorials.ts`:** the list becomes data of the level. `memorials.json` has the same fields (`at`, `reach`, `why`); `osm` is text with a letter in front, not a number. Prague's list can move into the same format.
+6. **`src/life/layout.ts`:** reads `points.statues` as it is. `points.spared` must be kept free of cars and tables with `footing.take`, as is done for memorials now.
+7. **Level data that does not exist yet:** start and guide line of the first glide, menu ledge, missions, newspaper and spoken lines, look of the trams.
+8. **Water:** two small ponds and no river. `findCurrent`, the river mesh and `createVaults` have not been tried with that.
+
+**Left out on purpose:** saints, the plague column, modern works and everything nobody has looked at yet. That leaves 7 targets: Parnas, the four Mamlas figures, a bust of 1883 and Štursa's Eva. 58 statues are marked `unclear` and wait for a decision.
+
+**Estimated, not measured:** the radii around memorials; positions of the 17 memorials without an OpenStreetMap id, exact only to the house; colours in places that were in shadow, where the photo holds hardly any colour; the plaster colours of the preview, which are invented.
+
+**What the preview shows** (`prototypes/brno`, two places from two heights each):
+- **Shapes hold up close.** Petrov with both spires, buttresses and dormers, St James and the blocks around Svobody are clean from 12 m above the ground. This is the part that was the main fault of the Prague mesh.
+- **Roof colours fit in general**, but the picture lies a metre or two off in places, so edges of roofs show a strip of street or neighbour. From near, roofs need tiles of their own on top of the colour.
+- **The ground is only a colour.** Shadows of lamps, benches and tree crowns are still printed on it, and paving is blurred below about 15 m.
+- **Terrace walls below Petrov are missing:** the terrain has them as steep slopes, so they look like earth. They have to be built by hand.
+- Without facades the squares look like a model. That was expected; walls are the next big step.

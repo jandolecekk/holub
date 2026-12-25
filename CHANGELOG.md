@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Brno prepared as data for a second city: houses, ground, streets, trams and memorials. The game does not use it yet
 - Narrow streets stay readable: their walls hand down some warm light, open places look as before
 - The title keeps bridge, sun and Castle in the picture in every window, phones included
 - Captions stand beside the pigeon or above its wings, so pigeon and landing mark stay free
