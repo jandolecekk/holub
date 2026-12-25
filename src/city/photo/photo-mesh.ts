@@ -223,6 +223,8 @@ export class PhotoMesh extends THREE.Object3D {
     let whole = !look.always && !this.fading.has(entry.tile.index);
     for (let i = 0; whole && i < 8; i++) whole = mask[i] === 0xffffffff;
     mesh.material = whole ? look.whole : look.cut;
+    // three.js would jump between the two shaders. Before everything else (0 and up), one shader after the other, near ones first.
+    mesh.renderOrder = (whole ? -2 : -1) + Math.min(0.99, entry.tile.center.distanceTo(this.view.eye) / 5000);
     mesh.visible = true;
     this.stats.shown++; this.stats.triangles += entry.geometry!.index!.count / 3;
   }
@@ -306,6 +308,7 @@ export class PhotoMesh extends THREE.Object3D {
     if (!this.boxes.length && !entry.look?.always && !entry.caster?.customDepthMaterial) return;
     const { center, radius } = entry.tile, near = this.boxes.filter((b) => Math.hypot(b.x - center.x, b.z - center.z) < radius + Math.hypot(...b.half) && b.y[0] < center.y + radius && b.y[1] > center.y - radius).slice(0, MOST_BOXES);
     entry.look?.setBoxes(near);
+    if (entry.fresh) entry.fresh.material = entry.look!.cut;
     if (!entry.caster) return;
     entry.caster.customDepthMaterial?.dispose();
     entry.caster.customDepthMaterial = near.length ? shadowMaterial(near) : undefined;
@@ -365,8 +368,11 @@ export class PhotoMesh extends THREE.Object3D {
 
   private charge(entry: Entry, bytes: number) { entry.bytes += bytes; this.stats.memory += bytes; }
 
-  /** Loads the rough town that always stays, so nothing is ever empty. Resolves even when some of it fails. */
-  async warmUp(width: number, depth: number, start: THREE.Vector3, progress: (share: number) => void) {
+  /**
+   * Loads the rough town that always stays, so nothing is ever empty, and beside it what the first view needs.
+   * Resolves once the rough town is here, even when some of it fails.
+   */
+  async warmUp(width: number, depth: number, start: THREE.Vector3, target: THREE.Vector3, progress: (share: number) => void) {
     const list: Entry[] = [], visit = (tile: Tile) => {
       const outside = Math.max(Math.abs(tile.center.x) - width / 2, Math.abs(tile.center.z) - depth / 2) - tile.radius * 0.7;
       if (outside > 1800) return;
@@ -380,8 +386,14 @@ export class PhotoMesh extends THREE.Object3D {
     if (root) visit(root);
     this.wishes = [...list];
     this.launch();
-    const waiting = () => list.filter((e) => e.shape === 'none' || e.shape === 'loading' || e.photo === 'none' || e.photo === 'loading').length;
-    for (let left = waiting(); left; left = waiting()) { progress(1 - left / list.length); await new Promise((r) => setTimeout(r, 30)); }
+    const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 12000), waiting = () => list.filter((e) => e.shape === 'none' || e.shape === 'loading' || e.photo === 'none' || e.photo === 'loading').length;
+    camera.position.copy(start); camera.lookAt(target); camera.updateMatrixWorld();
+    for (let left = waiting(); left; left = waiting()) {
+      progress(1 - left / list.length);
+      if (list.every((e) => e.shape !== 'none' && e.photo !== 'none')) this.update(camera);
+      await new Promise((r) => setTimeout(r, 30));
+      this.launch();
+    }
     progress(1);
     this.wishes.length = 0;
   }
@@ -422,7 +434,7 @@ export class PhotoMesh extends THREE.Object3D {
 
   private release(entry: Entry) {
     for (const mesh of [entry.mesh, entry.fresh, entry.caster]) if (mesh) this.remove(mesh);
-    entry.look?.whole.dispose(); entry.look?.cut.dispose(); entry.caster?.customDepthMaterial?.dispose();
+    entry.look?.dispose(); entry.caster?.customDepthMaterial?.dispose();
     entry.geometry?.dispose(); entry.texture?.dispose();
     this.stats.memory -= entry.bytes; entry.bytes = 0; entry.geometry = entry.texture = entry.mesh = entry.fresh = entry.caster = entry.look = null;
     entry.shape = entry.photo = 'none'; // it may still wait in the queue

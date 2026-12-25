@@ -9,8 +9,8 @@ import type { Bundle, MeshSource } from './photo/tree.ts';
 
 /** Height above sea level that becomes y = 0, about the level of the Vltava. */
 const DATUM = 184;
-/** Where the pigeon starts, see main.ts: this place is sharp first. */
-const START = [230, 62, 40] as const;
+/** Where the pigeon starts and what it looks at, see main.ts: this view is sharp first. */
+const START = [230, 62, 40] as const, TARGET = [35, 50, -1] as const;
 
 export type Point = [x: number, z: number];
 
@@ -76,7 +76,7 @@ export async function loadCity(base: string, renderer: THREE.WebGLRenderer, prog
   }, bundle.grid, packed), packed);
   const tune = () => photo.tune(getOptions().download, getQuality());
   tune(); on('quality', tune); on('options', tune);
-  await photo.warmUp(width, depth, new THREE.Vector3(...START), progress);
+  await photo.warmUp(width, depth, new THREE.Vector3(...START), new THREE.Vector3(...TARGET), progress);
   return { photo, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, waterMasks };
 }
 

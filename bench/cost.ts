@@ -61,6 +61,7 @@ async function start() {
     for (const k of Object.keys(acts)) if (k !== 'nothing (control)') delete acts[k];
     const sun = scene.children.find((c) => (c as THREE.DirectionalLight).isDirectionalLight) as THREE.DirectionalLight, group = scene.children.find((c) => (c as THREE.Group).isGroup)!, [tiles, water, vaults] = group.children, sky = scene.children.find((c) => (c as THREE.Mesh).isMesh)!;
     const looks = new Map([...(city.photo as unknown as { entries: Map<number, { mesh: THREE.Mesh | null; look: { cut: THREE.Material; cells: Uint32Array } | null }> }).entries.values()].filter((e) => e.mesh && e.look && shown.includes(e.mesh)).map((e) => { e.look!.cells.fill(0xffffffff); return [e.mesh!, e.look!.cut] as const; }));
+    const dot = new THREE.DataTexture(new Uint8Array([120, 110, 100, 255]), 1, 1); dot.needsUpdate = true;
     const flat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     const without = (o: THREE.Object3D) => () => { o.visible = false; undo.push(() => { o.visible = true; }); };
     Object.assign(acts, {
@@ -68,6 +69,9 @@ async function start() {
       'without tiles': without(tiles), 'without water': without(water), 'without bridge vaults': without(vaults), 'without sky': without(sky),
       'tiles in plain colour': () => { for (const m of shown) { const old = m.material; m.material = flat; undo.push(() => { m.material = old; }); } },
       'every tile with the cutting shader': () => { for (const m of shown) { const old = m.material, look = looks.get(m); if (look) { m.material = look; undo.push(() => { m.material = old; }); } } },
+      'tiles without shadows on them': () => { for (const m of shown) { m.receiveShadow = false; undo.push(() => { m.receiveShadow = true; }); } },
+      'tiles without haze': () => { for (const m of shown) { const o = m.material as THREE.MeshLambertMaterial; o.fog = false; undo.push(() => { o.fog = true; }); } },
+      'photo not sharpened or filtered (1 x 1 view)': () => { for (const m of shown) { const o = m.material as THREE.MeshLambertMaterial, map = o.map; o.map = dot; undo.push(() => { o.map = map; }); } },
       'nothing drawn at all': () => { for (const c of [group, sky]) without(c)(); sun.castShadow = false; undo.push(() => { sun.castShadow = true; }); },
     });
   }

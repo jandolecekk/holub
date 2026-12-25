@@ -13,17 +13,19 @@ export interface PhotoSurroundings {
 export interface Box { x: number; z: number; y: [from: number, to: number]; half: [length: number, width: number]; angle: number }
 export const MOST_BOXES = 8;
 
+type Kind = 'whole' | 'cut' | 'boxed';
+
 /** The looks of one tile. */
 export interface TileLook {
   /** For a tile that is shown whole. Without `discard` graphics cards skip whatever is hidden behind something else. */
   whole: THREE.Material;
-  /** For a tile with pieces missing: finer tiles on it, a fade, the river, cut-out boxes. */
+  /** For a tile with pieces missing: finer tiles on it, a fade, the river, cut-out boxes. Changes when boxes are set. */
   cut: THREE.Material;
   /** 16 x 16 squares of ground, one byte each: 0 hidden, 1 to 100 coming in, 101 to 200 going out, 255 shown. */
   cells: Uint32Array;
   /** The river or a box needs the cut material even when every square is shown. */
-  always: boolean; wet: boolean;
-  setBoxes(boxes: Box[]): void;
+  always: boolean;
+  setBoxes(boxes: Box[]): void; dispose(): void;
 }
 
 const boxGlsl = `
@@ -69,28 +71,37 @@ export function photoMaterial(world: PhotoSurroundings, grid: Grid, packed: bool
     uGrid: { value: new THREE.Vector4(Math.cos(grid.angle), Math.sin(grid.angle), grid.u, grid.v) },
   };
   /** Finished shader texts. three.js asks for every material anew, and putting them together takes time. */
-  const texts = new Map<boolean, { vertex: string; fragment: string }>();
+  const texts = new Map<Kind, { vertex: string; fragment: string }>();
 
   return (tile: Tile, map: THREE.Texture): TileLook => {
     const side = grid.side * 2 ** (10 - tile.depth), cells = new Uint32Array(64), cos = Math.cos(grid.angle), sin = Math.sin(grid.angle);
     // The square of the tile seen from above, as a rectangle along the axes of the game.
     const corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b]) => { const u = grid.u + (tile.column + a) * side, v = grid.v + (tile.row + b) * side; return [u * cos - v * sin, -(u * sin + v * cos)]; });
     const xs = corners.map((c) => c[0]), zs = corners.map((c) => c[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
-    const wet = world.wet(x0 - 2, z0 - 2, x1 + 2, z1 + 2), beyond = Math.max(-x0, x1) > world.size.x / 2 || Math.max(-z0, z1) > world.size.y / 2, boxes = boxUniforms();
-    const own = { uCells: { value: cells }, uSquare: { value: new THREE.Vector3(tile.column * side, tile.row * side, side) }, uWet: { value: wet }, uBeyond: { value: beyond }, ...boxes.uniforms };
-    const make = (cut: boolean) => {
+    const wet = world.wet(x0 - 2, z0 - 2, x1 + 2, z1 + 2), beyond = Math.max(-x0, x1) > world.size.x / 2 || Math.max(-z0, z1) > world.size.y / 2;
+    const own = { uCells: { value: cells }, uSquare: { value: new THREE.Vector3(tile.column * side, tile.row * side, side) }, uWet: { value: wet }, uBeyond: { value: beyond } };
+    const make = (kind: Kind, more: Record<string, THREE.IUniform> = {}) => {
       // Lambert: the sky light is worked out below, more cheaply than from the environment picture.
       const material = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide });
       material.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, shared, own);
-        let text = texts.get(cut);
-        if (!text) texts.set(cut, text = { vertex: vertexText(shader.vertexShader), fragment: fragmentText(shader.fragmentShader, cut, packed) });
+        Object.assign(shader.uniforms, shared, own, more);
+        let text = texts.get(kind);
+        if (!text) texts.set(kind, text = { vertex: vertexText(shader.vertexShader), fragment: fragmentText(shader.fragmentShader, kind, packed) });
         shader.vertexShader = text.vertex; shader.fragmentShader = text.fragment;
       };
-      material.customProgramCacheKey = () => (cut ? 'photo-cut' : 'photo-whole');
+      material.customProgramCacheKey = () => `photo-${kind}`;
       return material;
     };
-    const look: TileLook = { whole: make(false), cut: make(true), cells, always: wet, wet, setBoxes: (list) => { boxes.set(list); look.always = wet || list.length > 0; } };
+    const plain = make('cut');
+    const look: TileLook = {
+      whole: make('whole'), cut: plain, cells, always: wet,
+      setBoxes(list) {
+        if (look.cut !== plain) look.cut.dispose();
+        look.always = wet || list.length > 0; look.cut = plain;
+        if (list.length) { const { uniforms, set } = boxUniforms(); set(list); look.cut = make('boxed', uniforms); }
+      },
+      dispose() { look.whole.dispose(); plain.dispose(); if (look.cut !== plain) look.cut.dispose(); },
+    };
     return look;
   };
 }
@@ -121,7 +132,6 @@ const cutGlsl = `
     float dots = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) * 100.0;
     if (state <= 100u ? dots >= float(state) : dots < float(state) - 100.0) discard;
   }
-  if (uBoxes > 0 && inBox(vWorld)) discard;
   if (uWet && inCity) {
     ground = vWorld.y - textureLod(uTerrain, cityUv, 0.0).r;
     // The river is drawn on its own, so the photographed crust of it is cut out.
@@ -129,11 +139,11 @@ const cutGlsl = `
     if (vWorld.y < textureLod(uArches, cityUv, 0.0).r) discard;
   }`;
 
-const fragmentText = (text: string, cut: boolean, packed: boolean) => text
+const fragmentText = (text: string, kind: Kind, packed: boolean) => text
   .replace('#include <common>', `#include <common>
     uniform sampler2D uTerrain, uOpen, uArches, uWater, uFarWater, uNoise; uniform vec2 uSize, uFarSize; varying vec3 vWorld; varying vec3 vUp;
     uniform highp uvec4 uCells[16]; uniform vec4 uGrid; uniform vec3 uSquare; uniform bool uWet, uBeyond;
-    ${cut ? boxGlsl : ''}
+    ${kind === 'boxed' ? boxGlsl : ''}
     float river = 0.0, ground = 1000.0; vec3 bump = vec3(0.0);`)
   .replace('void main() {', `${skyGlsl}
     vec3 light(vec3 c) { return ${packed ? 'c' : 'c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878)'}; }
@@ -174,7 +184,7 @@ const fragmentText = (text: string, cut: boolean, packed: boolean) => text
     float pixel = max(length(dFdx(vWorld)), length(dFdy(vWorld)));
     vec3 photo = photoAt(vMapUv);
     float bright = max(dot(photo, vec3(0.25, 0.60, 0.15)), 0.003);
-    ${cut ? `${cutGlsl}
+    ${kind !== 'whole' ? `${kind === 'boxed' ? 'if (inBox(vWorld)) discard;' : ''}${cutGlsl}
     // Black crust the photos left along the waterline.
     if (uWet && inCity && bright < 0.02 && ground < 2.6 && textureLod(uWater, vec2(cityUv.x, 1.0 - cityUv.y), 0.0).r > 0.5) discard;` : ''}
     if (uBeyond && !inCity) river = smoothstep(0.4, 0.6, textureLod(uFarWater, vec2(vWorld.x / uFarSize.x + 0.5, 0.5 - vWorld.z / uFarSize.y), 0.0).r);
