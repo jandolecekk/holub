@@ -20,9 +20,12 @@ export class Sound {
   private bells: number[] = [];
 
   constructor() {
+    // Browsers ignore some keys, Escape for one, so keep trying until sound really runs.
     const wake = () => {
-      for (const type of ['pointerup', 'keydown']) removeEventListener(type, wake, true);
       this.start();
+      const context = this.machine?.context;
+      if (!context) return;
+      void context.resume().then(() => { if (context.state === 'running') for (const type of ['pointerup', 'keydown']) removeEventListener(type, wake, true); });
     };
     for (const type of ['pointerup', 'keydown']) addEventListener(type, wake, true);
     document.addEventListener('visibilitychange', () => {
