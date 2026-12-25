@@ -34,9 +34,9 @@ Works: the photographed city, sunset, flight, landing, droppings, people and oth
 All sound, music and interface graphics are made in code. Fonts are the ones already on the device.
 
 - Photographed 3D mesh `praha2023_merged_WM`, terrain, simple bridge and building shapes: [datový podklad © IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted, simplified and relit
-- Water, weirs, trees, statues, footpaths, parking areas, tram lines and other points: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
+- Water, weirs, trees, statues, footpaths, streets, parking areas, tram lines, stops and other points: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
 - Sky, water, haze and the fine grain up close are made in code. Shapes are unpacked with [Draco](https://github.com/google/draco) (Apache 2.0), which comes with three.js.
 - The pigeon, its feather textures and all flight effects are made in code, after published measurements of the rock dove; no outside assets
 - People: bodies, skins, clothes, hair and skeleton from [MakeHuman](https://static.makehumancommunity.org/about/license.html), CC0; printed signs removed, thinned out and put together by `scripts/build-people.mjs`. Their motions are made in code. All people are fictional
 - Table with chairs, covered car, croissant: [Poly Haven](https://polyhaven.com/license) (`outdoor_table_chair_set_01`, `covered_car`, `croissant`), CC0
-- Cars, trams, parasols, umbrellas, other food and stains: made in code. Memorials to victims are left out as targets
+- Cars, trams, wires, other pigeons, bags, cameras, parasols, umbrellas, other food and stains: made in code. The trams copy no real company's colours or signs. Memorials to victims are left out as targets
