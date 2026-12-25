@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Narrow streets stay readable: their walls hand down some warm light, open places look as before
 - The title keeps bridge, sun and Castle in the picture in every window, phones included
 - Captions stand beside the pigeon or above its wings, so pigeon and landing mark stay free
 - Somebody who was just hit is worth almost nothing for half a minute

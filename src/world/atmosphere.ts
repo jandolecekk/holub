@@ -18,6 +18,9 @@ const HORIZON = [[0.9160, 0.5229, 0.3302], [-0.5269, -1.0621, -0.6636], [-4.0793
 /** Direction of the sun when the city was photographed: bearing about 125 degrees (measured on shadows), height 40 (estimate). */
 const NOON = [Math.sin(2.1817) * Math.cos(0.698), Math.sin(0.698), -Math.cos(2.1817) * Math.cos(0.698)];
 
+/** Light in the darkest and narrowest street, before its walls and paving are painted. */
+const STREET = [0.340, 0.272, 0.204];
+
 const n = (v: number) => v.toFixed(6), v3 = (c: number[]) => `vec3(${c.map(n).join(', ')})`;
 
 /** Sky and haze share the colour of the horizon, so the land melts into the sky. */
@@ -31,6 +34,7 @@ export const horizonGlsl = `
 const lightGlsl = `
   #define LIT_BY_SKY
   uniform highp sampler2D uShade; uniform vec4 uShadeArea; uniform float uFarShade;
+  const vec3 STREET = ${v3(STREET)};
   /** Colour and strength of the open sky seen by a surface facing this way (world space). */
   vec3 skyLight(vec3 d) {
     vec3 c = ${v3(SKY[0])} * 0.282095 + ${v3(SKY[1])} * 0.488603 * d.y + ${v3(SKY[2])} * 0.488603 * d.z + ${v3(SKY[3])} * 0.488603 * d.x
@@ -40,20 +44,26 @@ const lightGlsl = `
     float l = max(dot(c, vec3(0.25, 0.60, 0.15)), 0.02);
     return max(mix(l * vec3(0.97, 1.0, 1.07), c, 0.3), vec3(0.01)) * 0.75;
   }
-  /** Red: up to which height the city keeps this spot in shadow. Green, blue, alpha: open sky from 1.5, 8 and 20 m above the ground. */
+  /** Red: up to which height the city keeps this spot in shadow. Green, blue: open sky from 1.5 and 8 m above the ground. Alpha: narrow street, see shade-map.ts. */
   vec4 shadeAt(vec3 p) {
     vec2 uv = (p.xz - uShadeArea.xy) * uShadeArea.zw;
-    return abs(uv.x - 0.5) < 0.499 && abs(uv.y - 0.5) < 0.499 ? textureLod(uShade, uv, 0.0) : vec4(-1000.0, 0.85, 0.95, 1.0);
+    return abs(uv.x - 0.5) < 0.499 && abs(uv.y - 0.5) < 0.499 ? textureLod(uShade, uv, 0.0) : vec4(-1000.0, 0.85, 0.95, 0.0);
   }
   /**
    * The evening light of the whole town, without the sun: multiply it by the reflectance of the surface.
    * world: place in metres. facing: normal in world space, length 1. open: how much of the sky reaches the spot, 0 to 1,
-   * or below 0 to read it from the map of the town, which is what every other surface does.
+   * or below 0 to read it from the map of the town, which is what every other surface does. Only then narrow streets get
+   * the light their walls hand down.
    */
   vec3 eveningLight(vec3 world, vec3 facing, float open) {
-    vec3 d = facing;
-    if (open < 0.0) { vec4 s = shadeAt(world + d * vec3(3.0, 0.0, 3.0)); open = mix(s.g, s.b, 0.35); }
-    return skyLight(d) * open + vec3(0.150, 0.125, 0.105) * (1.0 - open) + vec3(0.085, 0.074, 0.062) * (0.5 - 0.5 * d.y);
+    vec3 street = vec3(0.0);
+    if (open < 0.0) {
+      vec4 s = shadeAt(world + facing * vec3(3.0, 0.0, 3.0)); open = mix(s.g, s.b, 0.35);
+      // Narrow streets: light their walls hand down, warm from where the sun still is. Without it pigeon and people drown in the dark.
+      // Only the lower floors, and only close by, so the town seen from outside or above stays as it is.
+      if (s.a > 0.0) street = STREET * s.a * smoothstep(3.0, 10.0, s.r - world.y) * smoothstep(70.0, 30.0, distance(world, cameraPosition)) * (0.8 - 0.2 * dot(facing, SUN));
+    }
+    return skyLight(facing) * open + vec3(0.150, 0.125, 0.105) * (1.0 - open) + vec3(0.085, 0.074, 0.062) * (0.5 - 0.5 * facing.y) + street;
   }
   /** What glass and metal mirror in a direction: the evening sky without its clouds, and the street where houses stand in the way. */
   vec3 eveningMirror(vec3 way, float open) {
