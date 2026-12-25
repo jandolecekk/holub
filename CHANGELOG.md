@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The game can be played at https://jandolecekk.github.io/holub/
+- The licence texts of three.js and Draco come with the game
+
 ## 0.3.0 (2026-12-25)
 
 The whole way from the bridge to the square close up, and streets that react.

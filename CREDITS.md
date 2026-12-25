@@ -56,6 +56,8 @@ The three statues stand in Austria. On Charles Bridge they are stand-ins, not th
 | [Lerc](https://github.com/Esri/lerc) | Esri | Apache 2.0 | Reads the terrain in `scripts/build-city.mjs`; not part of the game |
 | [Vite](https://github.com/vitejs/vite), [TypeScript](https://github.com/microsoft/TypeScript), [types for three.js](https://github.com/DefinitelyTyped/DefinitelyTyped) | their authors | MIT, Apache 2.0, MIT | Development only |
 
+The licence texts of three.js and Draco travel with the built game in `licences.txt`.
+
 ## Made for this game
 
 - The pigeons, their feathers and all flight effects
