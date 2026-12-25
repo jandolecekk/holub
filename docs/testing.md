@@ -62,7 +62,8 @@ All screens can be opened, walked through and left. In flight: stick, flap, drop
 
 ## Not verified
 
-- Safari on Mac and iPhone, any Android phone, any real gamepad, Windows, Linux, Firefox in a visible window.
+- Not tried on a real iPhone, and not in the iOS Simulator either.
+- Safari on a Mac, any Android phone, any real gamepad, Windows, Linux, Firefox in a visible window.
 - How the sound sounds. Only that it runs.
 - Share sheets and the saved picture on a phone.
 - Sound after a real phone call.
