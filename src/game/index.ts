@@ -17,11 +17,12 @@ import { SettingsScreen } from '../ui/settings/index.ts';
 import { language, texts } from '../ui/texts/index.ts';
 import { Tutorial } from '../ui/tutorial.ts';
 import { Helper } from './assist.ts';
-import { AutoQuality } from './auto-quality.ts';
+import { AutoQuality, WEAK_START } from './auto-quality.ts';
 import { BIRD_LIST } from './birds.ts';
 import { Campaign } from './campaign.ts';
 import { openMissions } from './career.ts';
 import type { ArchivedPage, Mode } from './career-types.ts';
+import { weakDevice } from './device.ts';
 import { emit, on } from './events.ts';
 import { FrameLimit } from './frame-limit.ts';
 import { FRAME, writeFrontPage } from './newspaper.ts';
@@ -75,7 +76,7 @@ class Game implements GameSystem {
   private guided = false; private airborne = 0; private sinceBird = 0;
   private secondsLeft = 0; private edition = 0; private quality: Quality | null = null;
 
-  private readonly limit = new FrameLimit(); private readonly auto = new AutoQuality(); private readonly helper = new Helper();
+  private readonly limit = new FrameLimit(); private readonly auto = new AutoQuality(weakDevice() ? WEAK_START : 0); private readonly helper = new Helper();
   private lastFrame = 0; private pixels = 0; private lookingBack = false; private coos = 0;
   /** Before the clock starts a press waits this many seconds for something to hit, so the first one is hardly ever wasted. */
   private patient = 0;
