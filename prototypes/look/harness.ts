@@ -63,11 +63,13 @@ async function start() {
   let bytes = 0;
   const name = params.get('t') ?? 'today', load = techniques[`./${name}/index.ts`];
   let look: Look | void = undefined;
-  if (load) {
+  // Never pass off today's picture as a technique that did not load.
+  if (!load) throw new Error(`no technique called ${name}; restart the server if its folder is new`);
+  {
     say(`setting up ${name}`);
     look = await (await load()).setup({
       renderer, scene, camera, city, sunset, spot, tiles,
-      async fetch(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); bytes += (await r.clone().arrayBuffer()).byteLength; return r; },
+      async fetch(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); const size = (await r.clone().arrayBuffer()).byteLength; bytes += size; return r; },
       async save(file, data) { const r = await fetch(`/save/${file}`, { method: 'POST', body: data }); if (!r.ok) throw new Error(await r.text()); },
     });
   }
