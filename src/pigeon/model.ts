@@ -81,6 +81,9 @@ export class PigeonModel {
     this.object.rotation.order = 'YXZ';
   }
 
+  /** The beat as it is drawn, so the wings can be heard when they are seen. */
+  get wingbeat(): { beats: number; strength: number } { return this.flapper; }
+
   update(f: Flight, dt: number) {
     if (f !== this.last) this.begin(f);
     this.time += dt;
