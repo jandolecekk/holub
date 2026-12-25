@@ -29,6 +29,22 @@ Source: [open data of the Prague Geoportal](https://geoportalpraha.cz/data-a-slu
 | Water around the playable area | part of `public/data/city.json` |
 | River outlines | used in `photo/heights.bin.gz` |
 
+### Brno
+
+Prepared for the second city in `public/data/brno`. The game does not load it yet; `prototypes/brno` shows it.
+
+**Data: Statutární město Brno, [data.brno.cz](https://data.brno.cz)**, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), modified. The [items](https://www.arcgis.com/home/item.html?id=dc95041d63e44e129ba0d9258a1dddb4) say "CC BY", the [portal](https://data.brno.cz/pages/licence) names version 4.0.
+
+| Data set | Where it is | What we changed |
+|---|---|---|
+| 3D model of buildings LOD2 (2020 and 2021) | `buildings.bin`, `around.bin` | Cut out, parts joined to houses, packed |
+| Digital terrain model 2019 | `terrain.bin`, `around-terrain.bin` | Cut out and resampled |
+| Trees and street lamps | `map.json` | Positions, and the kind of lamp |
+
+**Ortofoto: ČÚZK, 2024**, [CC BY 4.0](https://cuzk.gov.cz/Predpisy/Podminky-poskytovani-prostor-dat-a-sitovych-sluzeb/Podminky-poskytovani-prostorovych-dat-CUZK.aspx), modified: made smaller, shadows taken out, colours in them estimated. In `colour-*.webp` and `around-colour.webp`.
+
+**[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)**, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/): `routes.json`, `memorials.json`, the rest of `map.json` and the water in `city.json`. A few places in `memorials.json` come from addresses in the Encyclopedia of the History of Brno and from Wikidata.
+
 ## Models and pictures
 
 All under [CC0](https://creativecommons.org/publicdomain/zero/1.0/) unless the table says otherwise. CC0 asks for no credit; we give it anyway.
