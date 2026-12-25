@@ -74,14 +74,15 @@ export function coatTextures(): FeatherTextures {
 }
 
 /** Iris with fine spokes, dark rim and a round black pupil in the middle of the texture. */
-export function eyeTexture(): THREE.Texture {
+export function eyeTexture(iris: number): THREE.Texture {
+  const tint = new THREE.Color(iris).convertLinearToSRGB(), [red, green, blue] = [tint.r * 255, tint.g * 255, tint.b * 255];
   const size = 128, canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!, image = ctx.createImageData(size, size);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const dx = (x + 0.5) / size * 2 - 1, dy = (y + 0.5) / size * 2 - 1, r = Math.hypot(dx, dy), spokes = noise(Math.atan2(dy, dx) * 14 + 60, r * 3);
     const pupil = smooth(r, 0.47, 0.52), rim = 1 - smooth(r, 0.8, 0.97) * 0.85, inner = 1 - smooth(r, 0.5, 0.68), glow = (0.72 + spokes * 0.5) * rim * pupil;
-    image.data.set([(196 + inner * 36) * glow + 4, (78 + inner * 78) * glow + 4, (20 + inner * 26) * glow + 5, 255], (y * size + x) * 4);
+    image.data.set([(red + inner * 36) * glow + 4, (green + inner * 78) * glow + 4, (blue + inner * 26) * glow + 5, 255], (y * size + x) * 4);
   }
   ctx.putImageData(image, 0, 0);
   const texture = new THREE.CanvasTexture(canvas);

@@ -3,6 +3,7 @@ import { footing, type Flight, type Surroundings } from './flight.ts';
 import type { PigeonModel } from './model.ts';
 import { motion } from './motion.ts';
 import { featherGeometry, featherMaterial } from './plumage.ts';
+import { BLUE_BAR } from './variants.ts';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const LOOSE = 36, STREAKS = 48, TRAIL = 22;
@@ -23,10 +24,10 @@ export class PigeonEffects {
   constructor() {
     const geometry = featherGeometry().translate(0, 0, -0.5);
     geometry.setAttribute('band', new THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: LOOSE }, (_, i) => [2, 2, i % 3 ? 0 : 0.4, 0.5]).flat()), 4));
-    this.feathers = new THREE.InstancedMesh(geometry, featherMaterial(), LOOSE);
+    this.feathers = new THREE.InstancedMesh(geometry, featherMaterial(BLUE_BAR.plumage), LOOSE);
     for (let i = 0; i < LOOSE; i++) {
       this.loose.push({ position: new THREE.Vector3(), velocity: new THREE.Vector3(), spin: new THREE.Euler(), rate: 0, life: 0, size: 0 });
-      this.feathers.setColorAt(i, new THREE.Color(i % 3 ? 0xa3a8b2 : 0x7b7f8a));
+      this.feathers.setColorAt(i, new THREE.Color(i % 3 ? BLUE_BAR.plumage.wing : BLUE_BAR.plumage.wingShade));
     }
     this.streaks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xfff1da, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), STREAKS);
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blob(), color: 0x000000, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
