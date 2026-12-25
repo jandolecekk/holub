@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-25)
 
+Prague close up, a menu worth staying in, and controls for everyone.
+
+- Charles Bridge and Old Town Square rebuilt near the pigeon: flat walls, real windows, setts, parapets, the bridge tower, Týn, trees
 - Evening light from a real sky, shadows over the whole town, a river with foam and glitter
 - The city streams in smaller, cheaper steps and fades between levels; the gap in the hill is closed
 - A menu in one unbroken shot above Charles Bridge, ten tasks as newspaper ads, seven pigeons, a daily edition, an archive and challenge links
@@ -17,6 +20,8 @@
 - City: hardly any stutter while new pieces load, no sudden popping near the pigeon, half the memory for tiles, cheaper to draw
 - City: detail follows the picture quality and the download setting
 - The hill west of the Old Town has no gap any more, and the lookout tower on it is always there
+
+Known limits: streets between the square and the bridge still look melted from low down; on the square some awnings are black and one house has a blank patch; loose crumbs of the photo hang near the bridge. Statues on the bridge are stand-ins. How smoothly the whole game runs is still being measured, and loading took about 15 seconds on a busy computer. Not tried on real phones, gamepads, in Safari or in Firefox; nobody has listened to the sound yet.
 
 ## 0.1.0 (2026-12-25)
 
