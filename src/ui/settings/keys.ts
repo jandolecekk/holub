@@ -38,7 +38,7 @@ export class KeyTable implements Row {
   readonly node: HTMLElement;
   private readonly hooks: KeyHooks;
   private readonly slots: { place: Place; button: HTMLButtonElement; remove: HTMLButtonElement }[] = [];
-  private readonly rows = new Map<Action, HTMLElement>();
+  private readonly rows = new Map<Action, HTMLElement>(); private readonly resets = new Map<Action, HTMLElement>();
   private readonly padNote = h('p', { class: 'note' });
   private message: HTMLElement | null = null;
   private waiting: AbortController | null = null;
@@ -79,6 +79,9 @@ export class KeyTable implements Row {
   private show(options: Options) {
     const t = texts(), k = t.settings.keys;
     this.bindings = options.bindings;
+    // Going back is offered only where something differs from the style the player started with.
+    const original = presetBindings(options.base);
+    for (const [action, button] of this.resets) button.classList.toggle('idle', JSON.stringify(original[action]) === JSON.stringify(options.bindings[action]));
     for (const { place, button, remove } of this.slots) {
       const { action, side, slot } = place, code = options.bindings[action][side][slot], name = code ? nameOf(code) : k.empty;
       button.textContent = name;
@@ -99,9 +102,11 @@ export class KeyTable implements Row {
       this.slots.push({ place, button, remove });
       cells[side].append(h('span', { class: 'pair' }, button, remove));
     }
+    const reset = h('button', { type: 'button', id: `key-${action}-reset`, class: 'button reset', 'aria-label': k.resetOne(name), click: () => this.reset(action) }, k.reset);
+    this.resets.set(action, reset);
     const row = h('div', { class: 'key-row', role: 'group', 'aria-label': name },
       h('span', { class: 'action' }, name), cells.keys, cells.pad,
-      h('button', { type: 'button', id: `key-${action}-reset`, class: 'button reset', 'aria-label': k.resetOne(name), click: () => this.reset(action) }, k.reset));
+      reset);
     this.rows.set(action, row);
     return row;
   }
@@ -167,6 +172,7 @@ export class KeyTable implements Row {
   private reset(action: Action) {
     const { bindings, base } = getOptions(), t = texts();
     setOptions({ bindings: resetAction(bindings, action, base) });
+    document.getElementById(idOf({ action, side: 'keys', slot: 0 }))?.focus(); // the button has just hidden itself
     this.tell(action, `${t.actions[action]}: ${t.settings.keys.resetDone}`);
   }
 

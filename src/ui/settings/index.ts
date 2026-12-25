@@ -39,6 +39,8 @@ export class SettingsScreen {
     // Flight keys listen on the whole page and must not hear what happens here.
     for (const type of ['keydown', 'keyup']) this.dialog.addEventListener(type, (event) => event.stopPropagation());
     this.dialog.addEventListener('cancel', (event) => { if (this.keys?.capturing) event.preventDefault(); });
+    // The bumpers of a gamepad, from src/input/menu.ts.
+    this.dialog.addEventListener('tabstep', (event) => this.nextTab((event as CustomEvent<number>).detail));
     this.dialog.addEventListener('close', () => {
       if (this.moving) return;
       this.keys?.stop();
