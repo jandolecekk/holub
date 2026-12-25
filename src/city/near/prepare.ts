@@ -8,12 +8,21 @@ export interface Level { width: number; height: number; data: Uint8Array<ArrayBu
 export interface Part { page: number; leaves: boolean; casts: boolean; index: Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer>; centre: [number, number, number]; radius: number }
 export interface Prepared {
   column: number; row: number; low: [number, number, number]; size: [number, number, number];
+  /** From where to where its surfaces really go, world metres: lowest and highest x, lowest and highest z. `size` is only the scale of the numbers. */
+  reach: [number, number, number, number];
   position: Uint16Array<ArrayBuffer>; normal: Int8Array<ArrayBuffer>; uv: Uint16Array<ArrayBuffer>; tint: Uint8Array<ArrayBuffer>;
   /** Number of the kind, column and row in the map of shown cells, and a number of the window pane or leaf corner. */
   kind: Uint8Array<ArrayBuffer>;
   parts: Part[]; pages: Level[][];
   /** The pictures are BC1 blocks, an eighth of the size, and not plain bytes. */
   packed: boolean;
+}
+
+function reachOf(p: Packed): Prepared['reach'] {
+  const least = [65535, 65535], most = [0, 0], AXES = [0, 2];
+  for (let i = 0; i < p.position.length; i += 4) for (let n = 0; n < 2; n++) { const v = p.position[i + AXES[n]]; if (v < least[n]) least[n] = v; if (v > most[n]) most[n] = v; }
+  const metres = (v: number, n: number) => p.low[AXES[n]] + (v / 65535) * p.size[AXES[n]];
+  return [metres(least[0], 0), metres(most[0], 0), metres(least[1], 1), metres(most[1], 1)];
 }
 
 /** Smaller sizes than this mix neighbours on the page: the builder leaves only a few dots between them. */
@@ -35,7 +44,7 @@ export function prepare(p: Packed, pages: Level[], column: number, row: number, 
     const from = p.index.subarray(start, start + count), index = points > 65535 ? from.slice() : Uint16Array.from(from);
     return { page, leaves, casts, index, ...ball(p, from) };
   });
-  return { column: p.column, row: p.row, low: p.low, size: p.size, position, normal: p.normal.slice(), uv, tint: p.tint.slice(), kind, parts, packed, pages: pages.map((page, n) => { const levels = shrink(page); if (!packed) return levels; const paved = pavedBlocks(p, n, page); return levels.map((level, i) => blocks(level, coarser(paved, i, level))); }) };
+  return { column: p.column, row: p.row, low: p.low, size: p.size, reach: reachOf(p), position, normal: p.normal.slice(), uv, tint: p.tint.slice(), kind, parts, packed, pages: pages.map((page, n) => { const levels = shrink(page); if (!packed) return levels; const paved = pavedBlocks(p, n, page); return levels.map((level, i) => blocks(level, coarser(paved, i, level))); }) };
 }
 
 /** Middle of the box and the way to its farthest point. */

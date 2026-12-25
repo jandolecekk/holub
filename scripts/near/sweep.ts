@@ -17,6 +17,8 @@ export async function sweep(site: Core, out: Collector) {
   // 0. The photographed statues are fatter than the new ones and closed to lumps: nothing of them stays around a figure or its pedestal.
   statues(site, out);
 
+  await crane(site, out);
+
   // 1. Blocks with photo in them that the cut leaves. Lowest and highest dot of each, so that edges are exact.
   const blocks = new Map<number, { low: number; high: number; group: number }>(), SIDE = 40;
   for (const { box } of areas) for (let x = box[0] - EDGE; x < box[2] + EDGE; x += SIDE) for (let z = box[1] - EDGE; z < box[3] + EDGE; z += SIDE) {
@@ -103,6 +105,20 @@ export async function sweep(site: Core, out: Collector) {
   }
   console.log(`sweep: ${note.pieces} separate pieces of photo left, taken away ${note.hanging} hanging, ${note.water} over the river, ${note.crumbs} crumbs; ${note.walls} pieces of walls that were not rebuilt stay; ${note.blocked} squares kept a scrap because something else stands in the same range`);
   for (const l of large) console.log(`sweep: hangs but is large, stays: ${l}`);
+}
+
+/** A building crane stood behind the south side of the square when the photos were taken. Everything there high above the houses goes. */
+const CRANE: [number, number, number, number] = [594, -62, 682, -8];
+async function crane(site: Core, out: Collector) {
+  const box = CRANE, roofs = new Roofs([box[0] - 5, box[1] - 5, box[2] + 5, box[3] + 5], site.buildings), base = (x: number, z: number) => { let y = site.heights.ground(x, z); for (const i of [-1.5, 0, 1.5]) for (const j of [-1.5, 0, 1.5]) y = Math.max(y, roofs.height(x + i, z + j)); return y; }, found = new Set<string>();
+  // Read from the finest mesh itself: the height map misses its thin parts.
+  const p = await site.photo.triangles([box[0], 15, box[1]], [box[2], 120, box[3]]);
+  for (let t = 0; t < p.length; t += 9) {
+    const n = Math.max(1, Math.ceil(Math.max(Math.hypot(p[t] - p[t + 3], p[t + 2] - p[t + 5]), Math.hypot(p[t] - p[t + 6], p[t + 2] - p[t + 8]), Math.hypot(p[t + 3] - p[t + 6], p[t + 5] - p[t + 8])) / 0.4));
+    for (let i = 0; i <= n; i++) for (let j = 0; i + j <= n; j++) { const v = i / n, w = j / n, u = 1 - v - w, x = p[t] * u + p[t + 3] * v + p[t + 6] * w, y = p[t + 1] * u + p[t + 4] * v + p[t + 7] * w, z = p[t + 2] * u + p[t + 5] * v + p[t + 8] * w; if (x < box[0] || z < box[1] || x > box[2] || z > box[3]) continue; const key = `${Math.floor(x * 2)},${Math.floor(z * 2)}`; if (!found.has(key) && y > base(x, z) + 6) found.add(key); }
+  }
+  for (const key of found) { const [a, b] = key.split(',').map((v) => +v / 2 + 0.25), y = base(a, b); for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) out.cut(a + i / 2, b + j / 2, y + 3, 120); }
+  console.log(`sweep: took a building crane away over ${found.size} squares`);
 }
 
 const ROOM = 1.5, LOW = 0.5, TOP = 12;
