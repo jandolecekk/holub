@@ -17,5 +17,5 @@ Then: 5. performance, README video and GitHub Pages. 6. Brno as the second level
 - Parts talk only through `src/game/events.ts`.
 - Units are metres: x east, z south, y up from the Vltava. Use `city.heights` for anything that stands on something.
 - Budget on an Apple M5 at 1254 x 1170: the base costs about 7 ms per frame. All parts together must stay under 14 ms, so use instancing for anything repeated.
-- Free assets only, CC0 or made in code. List every one in the README.
+- Free assets only, CC0 or made in code. List every one in `CREDITS.md`.
 - `npm test` and `npm run build` pass before each commit. Small commits, one change each.
