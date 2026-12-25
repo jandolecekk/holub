@@ -45,6 +45,8 @@ export class Flapper {
   /** 0 gliding, 1 beating. */
   strength = 0;
   beating = false;
+  /** Beats begun so far, for the sound. */
+  beats = 0;
   private left = 0; private rest = 0; private level = false; private before = 0;
   private seed: number;
 
@@ -59,7 +61,7 @@ export class Flapper {
     this.rest = wanted && this.level && beat <= this.before ? this.rest - dt : 0;
     this.before = beat;
     if (wanted && !this.beating && this.rest <= 0) {
-      this.beating = true;
+      this.beating = true; this.beats++;
       this.left = BURST.beats[0] + Math.floor(this.random() * (BURST.beats[1] - BURST.beats[0] + 1));
       if (this.strength < 0.3) this.phase = 0;
     }
@@ -69,7 +71,7 @@ export class Flapper {
       while (this.phase >= TURN) {
         this.phase -= TURN; this.left--;
         // Beats are never cut short, so even a tap is a whole one.
-        if (wanted && !(this.level && this.left <= 0)) continue;
+        if (wanted && !(this.level && this.left <= 0)) { this.beats++; continue; }
         this.beating = false;
         this.rest = wanted ? BURST.glide[0] + this.random() * (BURST.glide[1] - BURST.glide[0]) : 0;
       }

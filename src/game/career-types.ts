@@ -2,7 +2,7 @@
 import type { TargetKind } from './events.ts';
 import type { FrontPage } from './newspaper.ts';
 
-export const MISSIONS = ['transfer', 'soup', 'tradition', 'bridge', 'white', 'kafka', 'nine', 'hercules', 'decent', 'inventory'] as const;
+export const MISSIONS = ['transfer', 'soup', 'tradition', 'bridge', 'white', 'kafka', 'nine', 'hercules', 'colleagues', 'again', 'stowaway', 'post', 'tour', 'decent', 'inventory'] as const;
 export type MissionId = (typeof MISSIONS)[number];
 
 export const BIRDS = ['prazak', 'bochnik', 'zavodnik', 'svatebcanka', 'mostecky', 'stamgast', 'zlaty'] as const;

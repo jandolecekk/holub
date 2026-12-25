@@ -125,10 +125,10 @@ export class Wedding {
   }
 
   /** Moves to the best place ahead of the pigeon, near but not popping up right in front of it. */
-  bring(f: Flight): Spot | null {
-    let best: Spot | null = null, score = 300;
+  bring(f: Flight, room: (spot: Spot) => number = () => 25): Spot | null {
+    let best: Spot | null = null, score = 400;
     for (const s of this.spots) {
-      const dx = s.x - f.x, dz = s.z - f.z, d = Math.hypot(dx, dz), front = (dx * Math.sin(f.yaw) - dz * Math.cos(f.yaw)) / (d || 1), value = d * (1.6 - 0.6 * front);
+      const dx = s.x - f.x, dz = s.z - f.z, d = Math.hypot(dx, dz), front = (dx * Math.sin(f.yaw) - dz * Math.cos(f.yaw)) / (d || 1), value = d * (1.6 - 0.6 * front) * (25 / room(s));
       if (d > 50 && value < score) { score = value; best = s; }
     }
     if (best) this.move(best);

@@ -4,9 +4,15 @@ import skyUrl from './sky.jpg';
 
 const flat = Math.hypot(SUN.x, SUN.z), f = (v: number) => v.toFixed(5);
 
+const fetchPicture = async () => createImageBitmap(await (await fetch(skyUrl)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+let coming: ReturnType<typeof fetchPicture> | null = null;
+/** Starts the download early; createSky() takes it from there. */
+export function fetchSky(): void { coming ??= fetchPicture(); coming.catch(() => {}); }
+
 /** Real evening clouds, turned so that their sun stands where ours does, on top of the haze colour at the horizon. */
 export async function createSky(): Promise<THREE.Mesh> {
-  const picture = new THREE.Texture(await createImageBitmap(await (await fetch(skyUrl)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) as never);
+  fetchSky();
+  const picture = new THREE.Texture(await coming as never);
   picture.flipY = false; picture.wrapS = THREE.RepeatWrapping; picture.minFilter = THREE.LinearMipmapLinearFilter; picture.needsUpdate = true;
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { uSky: { value: picture } },

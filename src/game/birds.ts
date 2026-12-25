@@ -10,7 +10,7 @@ const bird = (id: BirdId, variant: string, unlock: Bird['unlock'], traits: Parti
 export const BIRD_LIST: readonly Bird[] = [
   bird('prazak', 'blue-bar', null),
   bird('bochnik', 'fat', 'meals', { maxAmmo: 16, startAmmo: 10, climb: 0.8 }),
-  bird('zavodnik', 'slim', 'hercules', { speed: 1.2, turn: 0.8 }),
+  bird('zavodnik', 'slim', 'post', { speed: 1.2, turn: 0.8 }),
   // Traits cannot say yet that people notice her late, so for now she is light: she climbs well.
   bird('svatebcanka', 'white', 'white', { climb: 1.2, maxAmmo: 9, startAmmo: 6 }),
   // Nor can they give him a longer landing mark, so for now experience shows in tight turns.

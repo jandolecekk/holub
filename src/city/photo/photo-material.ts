@@ -22,24 +22,33 @@ export interface CutMap {
 }
 const CELL = 48;
 
-type Kind = 'whole' | 'cut' | 'carved';
+export type Kind = 'whole' | 'cut' | 'carved';
 
-/** The looks of one tile. */
+/** What one tile adds to the materials that all tiles share. */
 export interface TileLook {
-  /** For a tile that is shown whole. Without `discard` graphics cards skip whatever is hidden behind something else. */
-  whole: THREE.Material;
-  /** For a tile with pieces missing: finer tiles on it, a fade, the river. */
-  cut: THREE.Material;
-  /** The same with room for things built anew, once there is a cut map that touches the tile. */
-  carved: THREE.Material | null;
   /** 16 x 16 squares of ground, one byte each: 0 hidden, 1 to 100 coming in, 101 to 200 going out, 255 shown. */
   cells: Uint32Array;
   /** The river needs the cut material even when every square is shown. */
   wet: boolean;
-  carve(map: CutMap | null): void;
+  /** Finds out whether the cut map touches this tile. */
+  carve(): void;
   /** Is something built anew showing on this tile right now? */
   open(): boolean;
-  dispose(): void;
+  /** Right before the tile is drawn with a material of this kind. */
+  dress(kind: Kind): void;
+}
+/** The paint for all tiles. */
+export interface TilePaint {
+  /**
+   * `whole`: a tile that is shown whole. Without `discard` graphics cards skip whatever is hidden behind something else.
+   * `cut`: with pieces missing for finer tiles, a fade or the river. `carved`: also with room for what is built anew.
+   */
+  materials: Record<Kind, THREE.Material>;
+  /** Sends the photo of a tile to the graphics card and gets the tile ready to be drawn. */
+  look(tile: Tile, map: THREE.Texture): TileLook;
+  carve(map: CutMap | null): void;
+  /** Before every picture. */
+  begin(): void;
 }
 
 const carveGlsl = `
@@ -51,7 +60,7 @@ const carveGlsl = `
     vec2 range = texelFetch(uCutRange, square, 0).rg;
     return range.x < at.y && at.y < range.y ? texelFetch(uCutShow, cell, 0).r : 0.0;
   }`;
-const carveUniforms = (map: CutMap) => ({ uCutRange: { value: map.range }, uCutShow: { value: map.show }, uCutGrid: { value: new THREE.Vector3(map.x, map.z, map.step) }, uCutCell: { value: new THREE.Vector2(map.showColumn, map.showRow) } });
+const carveUniforms = (map: CutMap | null) => ({ uCutRange: { value: map?.range ?? null }, uCutShow: { value: map?.show ?? null }, uCutGrid: { value: new THREE.Vector3(map?.x, map?.z, map?.step) }, uCutCell: { value: new THREE.Vector2(map?.showColumn, map?.showRow) } });
 
 /** Casts the shadow of the photo without what is built anew. */
 export function shadowMaterial(map: CutMap): THREE.Material {
@@ -70,53 +79,80 @@ export function shadowMaterial(map: CutMap): THREE.Material {
  * come down and its shadows come up. Then the low sun with real shadows, the coloured sky and reflections light it again.
  * Far away one look into the photo is enough; sharpening and grain are only paid for near the camera.
  */
-export function photoMaterial(world: PhotoSurroundings, grid: Grid, packed: boolean) {
+export function photoMaterial(world: PhotoSurroundings, grid: Grid, packed: boolean, renderer: THREE.WebGLRenderer): TilePaint {
   const shared = {
     uSize: { value: world.size }, uFarSize: { value: world.farSize }, uTerrain: { value: world.terrain },
     uOpen: { value: world.openWater }, uWater: { value: world.water }, uArches: { value: world.arches }, uFarWater: { value: world.farWater }, uNoise: { value: noiseTexture() },
     uGrid: { value: new THREE.Vector4(Math.cos(grid.angle), Math.sin(grid.angle), grid.u, grid.v) },
+    // Different for each tile. As arrays, because three.js remembers the last value of anything else.
+    uCells: { value: new Uint32Array(64) }, uPlace: { value: new Float32Array(4) },
+  }, carving = carveUniforms(null), cos = Math.cos(grid.angle), sin = Math.sin(grid.angle);
+  const make = (kind: Kind) => {
+    // Lambert: the sky light comes from src/world, more cheaply than from the environment picture.
+    const material = new THREE.MeshLambertMaterial({ map: placeholder(packed), side: THREE.DoubleSide });
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, shared, carving);
+      shader.vertexShader = vertexText(shader.vertexShader); shader.fragmentShader = fragmentText(shader.fragmentShader, kind, packed);
+    };
+    material.customProgramCacheKey = () => `photo-${kind}`;
+    return material;
   };
-  /** Finished shader texts. three.js asks for every material anew, and putting them together takes time. */
-  const texts = new Map<Kind, { vertex: string; fragment: string }>();
+  const materials = { whole: make('whole'), cut: make('cut'), carved: make('carved') };
+  /** Whose shader the graphics card holds right now. */
+  let active: Kind | null = null, cuts: CutMap | null = null;
 
-  return (tile: Tile, map: THREE.Texture): TileLook => {
-    const side = grid.side * 2 ** (10 - tile.depth), cells = new Uint32Array(64), cos = Math.cos(grid.angle), sin = Math.sin(grid.angle);
-    // The square of the tile seen from above, as a rectangle along the axes of the game.
-    const corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b]) => { const u = grid.u + (tile.column + a) * side, v = grid.v + (tile.row + b) * side; return [u * cos - v * sin, -(u * sin + v * cos)]; });
-    const xs = corners.map((c) => c[0]), zs = corners.map((c) => c[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
-    const wet = world.wet(x0 - 2, z0 - 2, x1 + 2, z1 + 2), beyond = Math.max(-x0, x1) > world.size.x / 2 || Math.max(-z0, z1) > world.size.y / 2;
-    const own = { uCells: { value: cells }, uSquare: { value: new THREE.Vector3(tile.column * side, tile.row * side, side) }, uWet: { value: wet }, uBeyond: { value: beyond } };
-    const make = (kind: Kind, more: Record<string, THREE.IUniform> = {}) => {
-      // Lambert: the sky light is worked out below, more cheaply than from the environment picture.
-      const material = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide });
-      material.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, shared, own, more);
-        let text = texts.get(kind);
-        if (!text) texts.set(kind, text = { vertex: vertexText(shader.vertexShader), fragment: fragmentText(shader.fragmentShader, kind, packed) });
-        shader.vertexShader = text.vertex; shader.fragmentShader = text.fragment;
+  return {
+    materials,
+    begin() { active = null; },
+    carve(map) {
+      cuts = map;
+      const next = carveUniforms(map);
+      for (const key of Object.keys(next) as (keyof typeof next)[]) carving[key].value = next[key].value;
+    },
+    look(tile, map) {
+      renderer.initTexture(map);
+      const side = grid.side * 2 ** (10 - tile.depth), cells = new Uint32Array(64);
+      // The square of the tile seen from above, as a rectangle along the axes of the game.
+      const corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b]) => { const u = grid.u + (tile.column + a) * side, v = grid.v + (tile.row + b) * side; return [u * cos - v * sin, -(u * sin + v * cos)]; });
+      const xs = corners.map((c) => c[0]), zs = corners.map((c) => c[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+      const wet = world.wet(x0 - 2, z0 - 2, x1 + 2, z1 + 2), place = new Float32Array([tile.column * side, tile.row * side, side, wet ? 1 : 0]);
+      const low = new THREE.Vector3(x0, tile.center.y - tile.radius, z0), high = new THREE.Vector3(x1, tile.center.y + tile.radius, z1);
+      let near: CutMap | null = null;
+      return {
+        cells, wet,
+        carve() { near = cuts?.touches(low, high) ? cuts : null; },
+        open() {
+          if (!near) return false;
+          const { data, width, height } = near.show.image as { data: Uint8Array; width: number; height: number };
+          for (let r = Math.max(0, Math.floor(z0 / CELL) - near.showRow); r <= Math.min(height - 1, Math.floor(z1 / CELL) - near.showRow); r++) for (let c = Math.max(0, Math.floor(x0 / CELL) - near.showColumn); c <= Math.min(width - 1, Math.floor(x1 / CELL) - near.showColumn); c++) if (data[r * width + c]) return true;
+          return false;
+        },
+        /**
+         * three.js sets every uniform again when the material changes, which for hundreds of tiles took most of the time
+         * on the main thread. They share one material instead: it is filled in here for the first tile, and for the ones
+         * right after it, where three.js sees no change, only what differs is sent.
+         */
+        dress(kind) {
+          const material = materials[kind];
+          material.map = map; shared.uCells.value = cells; shared.uPlace.value = place;
+          if (active === kind) {
+            const gl = renderer.getContext() as WebGL2RenderingContext, { currentProgram } = renderer.properties.get(material) as { currentProgram: { getUniforms(): { map: Record<string, { addr: WebGLUniformLocation; cache: number[] }> } } }, at = currentProgram.getUniforms().map;
+            renderer.state.bindTexture(gl.TEXTURE_2D, (renderer.properties.get(map) as { __webglTexture: WebGLTexture }).__webglTexture, gl.TEXTURE0 + at.map.cache[0]);
+            if (at.uCells) gl.uniform4uiv(at.uCells.addr, cells);
+            if (at.uPlace) gl.uniform4fv(at.uPlace.addr, place);
+          }
+          active = kind;
+        },
       };
-      material.customProgramCacheKey = () => `photo-${kind}`;
-      return material;
-    };
-    let near: CutMap | null = null;
-    const low = new THREE.Vector3(x0, tile.center.y - tile.radius, z0), high = new THREE.Vector3(x1, tile.center.y + tile.radius, z1);
-    const look: TileLook = {
-      whole: make('whole'), cut: make('cut'), carved: null, cells, wet,
-      carve(cuts) {
-        look.carved?.dispose();
-        near = cuts?.touches(low, high) ? cuts : null;
-        look.carved = near && make('carved', carveUniforms(near));
-      },
-      open() {
-        if (!near) return false;
-        const { data, width, height } = near.show.image as { data: Uint8Array; width: number; height: number };
-        for (let r = Math.max(0, Math.floor(z0 / CELL) - near.showRow); r <= Math.min(height - 1, Math.floor(z1 / CELL) - near.showRow); r++) for (let c = Math.max(0, Math.floor(x0 / CELL) - near.showColumn); c <= Math.min(width - 1, Math.floor(x1 / CELL) - near.showColumn); c++) if (data[r * width + c]) return true;
-        return false;
-      },
-      dispose() { look.whole.dispose(); look.cut.dispose(); look.carved?.dispose(); },
-    };
-    return look;
+    },
   };
+}
+
+/** Tells three.js what kind of photo to expect before the first one is here. */
+function placeholder(packed: boolean) {
+  const map = packed ? new THREE.CompressedTexture([{ data: new Uint8Array(8), width: 4, height: 4 }], 4, 4, THREE.RGBA_S3TC_DXT1_Format) : new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  map.colorSpace = packed ? THREE.SRGBColorSpace : THREE.NoColorSpace; map.needsUpdate = true;
+  return map;
 }
 
 const vertexText = (text: string) => text
@@ -125,8 +161,8 @@ const vertexText = (text: string) => text
 
 /** Makes room for finer tiles, for the river and for pieces built anew. */
 const cutGlsl = `
-  vec2 spot = vec2(vWorld.x * uGrid.x - vWorld.z * uGrid.y, -vWorld.z * uGrid.x - vWorld.x * uGrid.y) - uGrid.zw - uSquare.xy;
-  ivec2 cell = clamp(ivec2(floor(spot / uSquare.z * 16.0)), ivec2(0), ivec2(15));
+  vec2 spot = vec2(vWorld.x * uGrid.x - vWorld.z * uGrid.y, -vWorld.z * uGrid.x - vWorld.x * uGrid.y) - uGrid.zw - uPlace[0].xy;
+  ivec2 cell = clamp(ivec2(floor(spot / uPlace[0].z * 16.0)), ivec2(0), ivec2(15));
   uint state = (uCells[cell.y][cell.x >> 2] >> uint((cell.x & 3) * 8)) & 255u;
   if (state == 0u) discard;
   if (state < 255u) {
@@ -134,7 +170,7 @@ const cutGlsl = `
     float dots = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) * 100.0;
     if (state <= 100u ? dots >= float(state) : dots < float(state) - 100.0) discard;
   }
-  if (uWet && inCity) {
+  if (uPlace[0].w > 0.5 && inCity) {
     ground = vWorld.y - textureLod(uTerrain, cityUv, 0.0).r;
     // The river is drawn on its own, so the photographed crust of it is cut out.
     if (textureLod(uOpen, cityUv, 0.0).r > 0.5 && ground < 30.0) discard;
@@ -144,7 +180,7 @@ const cutGlsl = `
 const fragmentText = (text: string, kind: Kind, packed: boolean) => text
   .replace('#include <common>', `#include <common>
     uniform sampler2D uTerrain, uOpen, uArches, uWater, uFarWater, uNoise; uniform vec2 uSize, uFarSize; varying vec3 vWorld; varying vec3 vUp;
-    uniform highp uvec4 uCells[16]; uniform vec4 uGrid; uniform vec3 uSquare; uniform bool uWet, uBeyond;
+    uniform highp uvec4 uCells[16]; uniform vec4 uGrid; uniform vec4 uPlace[1];
     ${kind === 'carved' ? carveGlsl : ''}
     float river = 0.0, ground = 1000.0; vec3 bump = vec3(0.0);`)
   .replace('void main() {', `
@@ -188,8 +224,8 @@ const fragmentText = (text: string, kind: Kind, packed: boolean) => text
     float bright = max(dot(photo, vec3(0.25, 0.60, 0.15)), 0.003);
     ${kind !== 'whole' ? `${kind === 'carved' ? 'if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < carved(vWorld)) discard;' : ''}${cutGlsl}
     // Black crust the photos left along the waterline.
-    if (uWet && inCity && bright < 0.02 && ground < 2.6 && textureLod(uWater, vec2(cityUv.x, 1.0 - cityUv.y), 0.0).r > 0.5) discard;` : ''}
-    if (uBeyond && !inCity) river = smoothstep(0.4, 0.6, textureLod(uFarWater, vec2(vWorld.x / uFarSize.x + 0.5, 0.5 - vWorld.z / uFarSize.y), 0.0).r);
+    if (uPlace[0].w > 0.5 && inCity && bright < 0.02 && ground < 2.6 && textureLod(uWater, vec2(cityUv.x, 1.0 - cityUv.y), 0.0).r > 0.5) discard;` : ''}
+    if (!inCity) river = smoothstep(0.4, 0.6, textureLod(uFarWater, vec2(vWorld.x / uFarSize.x + 0.5, 0.5 - vWorld.z / uFarSize.y), 0.0).r);
     diffuseColor.rgb = mix(plainPhoto(photo, normalize(vUp) * (gl_FrontFacing ? 1.0 : -1.0)), vec3(0.02, 0.03, 0.028), river);
     diffuseColor.rgb = grain(diffuseColor.rgb, normalize(vUp), pixel, cityUv, inCity);`)
   .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>

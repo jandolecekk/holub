@@ -4,7 +4,7 @@ import { Sound } from '../audio/sound.ts';
 import type { Input, InputHooks } from '../input.ts';
 import type { Action } from '../input/actions.ts';
 import { captureInput } from '../input/capture.ts';
-import { onTarget, requestDrop, setCloseUps, setLandingMark, targetAhead } from '../life/index.ts';
+import { crowdAround, onTarget, requestDrop, setCloseUps, setLandingMark, setLetter, startSurprise, targetAhead } from '../life/index.ts';
 import type { Controls } from '../pigeon/flight.ts';
 import { motion } from '../pigeon/motion.ts';
 import type { GameContext, GameSystem } from '../systems.ts';
@@ -33,6 +33,7 @@ import { getOptions, getQuality, memory, reducedMotion, setAutomatic, setOptions
 import { download, share } from './share.ts';
 import type { Director } from './stage/director.ts';
 import type { Loft } from './stage/loft.ts';
+import { SlowMotion } from './slow-motion.ts';
 import { alongBridge, bridgeEnds } from './stage/place.ts';
 
 export type Phase = 'loading' | 'title' | 'flying' | 'paused' | 'over';
@@ -56,11 +57,19 @@ const GLIDE = 22;
 const PIXELS: Record<Quality, number> = { low: 0.75, medium: 1, high: 1.5 };
 const DISTANCE = { near: 0.75, normal: 1, far: 1.5 };
 
+/** What happens in the street when a surprise comes. The rule holds even when there is no room for the show. */
+const STREET = { rush: 'tour', goldenHour: 'wedding', feast: 'shower' } as const;
+/** Metres from which hitting a statue by name is worth a slower look. */
+const HIGH = 35;
+/** Seconds the rain is heard, about as long as it is seen. */
+const SHOWER = 22;
+
 class Game implements GameSystem {
   phase: Phase = 'loading';
   round = new Round();
   private context!: GameContext; private stage!: Stage;
   private hud!: Hud; private screens!: Screens; private tutorial!: Tutorial; private settings!: SettingsScreen; private readonly sound = new Sound(); private reporter!: Reporter;
+  private readonly slow = new SlowMotion(); private showering = 0;
   private menu!: Menu; readonly campaign = new Campaign();
   /** The first flight follows the bridge until the player takes over. */
   private guided = false; private airborne = 0; private sinceBird = 0;
@@ -73,6 +82,8 @@ class Game implements GameSystem {
 
   /** Pixels drawn per page pixel. main.ts asks for it on every resize. */
   get pixelRatio() { return Math.min(devicePixelRatio, getOptions().quality === 'auto' ? this.auto.level.pixels : PIXELS[getQuality()]); }
+  /** How fast time runs: 1, or less for a moment after a special hit. */
+  get pace() { return this.phase === 'flying' ? this.slow.pace : 1; }
   /** Cuts instead of camera moves, for players who want a still picture. */
   get still() { return reducedMotion() || !getOptions().movingMenu; }
   /** Nothing moves in the pause, nor behind the menus when the player wants a still picture. */
@@ -184,7 +195,8 @@ class Game implements GameSystem {
   update(dt: number) {
     if (this.phase === 'loading') return;
     const flight = this.context.flight();
-    this.sound.update(flight, flight.y - this.context.city.heights.ground(flight.x, flight.z));
+    this.sound.update(flight, flight.y - this.context.city.heights.ground(flight.x, flight.z), this.stage.loft.current.wingbeat);
+    this.sound.crowd(crowdAround());
     setLandingMark(getOptions().landingMark && this.phase !== 'title');
     if (this.phase === 'title') { this.prepareBirds(dt); return; }
     if (this.phase !== 'flying' || this.stage.director.seated) return;
@@ -198,8 +210,15 @@ class Game implements GameSystem {
       if (onTarget() || !this.patient || !round.waiting) { this.patient = 0; requestDrop(); }
     }
     if (round.waiting && (this.airborne > PATIENCE || round.ammo === 0)) this.startClock();
+    this.slow.update(dt / this.slow.pace);
+    this.sound.slow(this.slow.pace);
+    setLetter(campaign.posting && !round.waiting);
+    if (this.showering > 0 && (this.showering -= dt) <= 0) this.sound.rain(false);
     const surprise = campaign.update(round);
-    if (surprise && surprise !== 'none') this.hud.proclaim(texts().first[surprise]);
+    if (surprise && surprise !== 'none') {
+      const shown = startSurprise(STREET[surprise]);
+      this.hud.proclaim(shown ? texts().first.street[STREET[surprise]] : texts().first[surprise]);
+    }
     this.reporter.update(flight, dt);
     this.tutorial.update(flight, round, dt);
     this.hud.update(round);
@@ -219,7 +238,8 @@ class Game implements GameSystem {
     loft.use(this.campaign.bird.id);
     this.round.waiting = this.guided = first;
     this.airborne = 0; this.secondsLeft = 0; this.patient = 0;
-    this.reporter.reset(); this.hud.reset(); this.helper.reset();
+    this.reporter.reset(); this.hud.reset(); this.helper.reset(); this.slow.reset();
+    this.sound.rain(false); this.sound.slow(1); this.showering = 0;
     this.tutorial.start();
     this.sound.greet();
     this.menu.close();
@@ -245,9 +265,10 @@ class Game implements GameSystem {
   private pause() { if (this.phase === 'flying') this.enter('paused'); }
   private resume() { if (this.phase === 'paused') { this.enter('flying'); this.grabMouse(); } }
   private grabMouse() { if (getOptions().mouseSteer && this.stage.input.device !== 'touch') this.stage.input.lockMouse(); }
-  private home() { this.stage.sit(); this.stage.loft.use(memory.saved.career.bird); this.enter('title'); this.menu.open('title'); }
+  private home() { setLetter(false); this.sound.rain(false); this.stage.sit(); this.stage.loft.use(memory.saved.career.bird); this.enter('title'); this.menu.open('title'); }
 
   private finish() {
+    setLetter(false); this.sound.rain(false);
     const { round, campaign } = this, photo = this.reporter.develop(this.context.flight()), record = memory.record(round.score), czech = language() === 'cs';
     const page = (czech ? writeFrontPage : writeEnglishPage)(round, this.edition++), words = texts();
     const gain = campaign.finish(round, { language: czech ? 'cs' : 'en', page, record, photo: shrink(photo) });
@@ -327,9 +348,25 @@ class Game implements GameSystem {
       if (this.phase !== 'flying') return;
       const hit = this.round.hit(event);
       if (!hit) return;
-      this.hud.hit(hit, this.round.comboSeconds); this.sound.hit(hit.kind); this.reporter.assign(hit);
+      this.hud.hit(hit, this.round.comboSeconds); this.sound.hit(hit.kind, event, this.context.flight()); this.reporter.assign(hit);
       if (this.round.waiting) this.startClock();
-      this.praise(this.campaign.hit(hit, this.round));
+      const done = this.campaign.hit(hit, this.round);
+      this.praise(done);
+      if (!reducedMotion() && (done.length || hit.kind === 'wedding' || (hit.kind === 'statue' && hit.name && hit.fall >= HIGH))) this.slow.strike();
+    });
+    on('pass', (event) => { if (this.phase === 'flying') this.campaign.pass(event, this.round); });
+    on('ride', (event) => { this.sound.ride(event); if (this.phase === 'flying') this.praise(this.campaign.ride(event, this.round)); });
+    on('letter', (event) => {
+      this.sound.letter(event.state);
+      if (this.phase !== 'flying') return;
+      this.hud.proclaim(texts().first.letter[event.state]);
+      this.praise(this.campaign.post(event, this.round));
+    });
+    on('flock', (spot) => this.sound.flock(spot, this.context.flight()));
+    on('umbrellas', () => { if (this.phase === 'flying') { const f = this.context.flight(); this.sound.umbrellas(f, f); } });
+    on('surprise', ({ kind }) => {
+      this.sound.surprise(kind);
+      if (kind === 'shower') { this.sound.rain(true); this.showering = SHOWER; }
     });
   }
 }

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { on } from '../game/events.ts';
 import { getOptions, getQuality } from '../game/settings.ts';
-import { HOME } from '../game/stage/place.ts';
+import { HEADING, onStage } from '../game/stage/place.ts';
+import { SHOTS } from '../game/stage/shots.ts';
 import { HeightField } from './height-field.ts';
 import { openGates } from './near/gates.ts';
 import { overlayHeights } from './near/heights.ts';
@@ -15,8 +16,6 @@ import type { Bundle, MeshSource } from './photo/tree.ts';
 
 /** Height above sea level that becomes y = 0, about the level of the Vltava. */
 const DATUM = 184;
-/** Where the pigeon starts and what it looks at, see main.ts: this view is sharp first. */
-const START = [230, 62, 40] as const, TARGET = [35, 50, -1] as const;
 
 export type Point = [x: number, z: number];
 
@@ -86,13 +85,25 @@ export async function loadCity(base: string, renderer: THREE.WebGLRenderer, prog
   const photo = new PhotoMesh(source, photoMaterial({
     size, farSize, terrain: terrainPicture(heights), openWater: waterMasks.open, water: waterMasks.near, arches, wet: wetPlaces(width, depth, waterMasks.near, waterMasks.open, arches),
     farWater: waterMask(water, [], farSize.x, farSize.y, 2048),
-  }, bundle.grid, packed), new TileLoader(source, packed));
+  }, bundle.grid, packed, renderer), new TileLoader(source, packed));
   const tune = () => { photo.tune(getOptions().download, getQuality()); if (near) near.eager = getOptions().download !== 'saver'; };
   tune(); on('quality', tune); on('options', tune);
   photo.cut(near?.cuts ?? null);
-  const start = new THREE.Vector3(...START), shares = [0, near ? 0 : 1], report = (of: number) => (share: number) => { shares[of] = share; progress(near ? shares[0] * 0.75 + shares[1] * 0.25 : shares[0]); };
-  await Promise.all([photo.warmUp(width, depth, start, new THREE.Vector3(...TARGET), report(0)), near?.warmUp(new THREE.Vector3(HOME.x, HOME.y, HOME.z), report(1))]);
+  const view = firstView();
+  if (import.meta.env.DEV) Object.assign(window, { benchCity: { photo, near } });
+  photo.begin(width, depth, view);
+  progress(1);
+  // The clean pieces near the start come in beside whatever else is being built, and fade in if the title is up already.
+  void near?.warmUp(view.position);
   return { photo, near, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, waterMasks };
+}
+
+/** The game opens on the ledge, see game/stage. A little wider than the real view, which is shifted to leave room for words. */
+function firstView(): THREE.PerspectiveCamera {
+  const { right, up, back, yaw, pitch, fov } = SHOTS.title, camera = new THREE.PerspectiveCamera(Math.max(fov, 50), (innerWidth / innerHeight) * 1.35, 0.1, 12000), { x, y, z } = onStage(right, up, -back);
+  camera.position.set(x, y, z); camera.rotation.set(THREE.MathUtils.degToRad(pitch), -(HEADING + THREE.MathUtils.degToRad(yaw)), 0, 'YXZ');
+  camera.updateMatrixWorld();
+  return camera;
 }
 
 /** Some servers unpack .gz files on their own, so look at the data and not at the name. */

@@ -29,6 +29,8 @@ export interface ScoredHit {
   x: number; y: number; z: number;
   /** Order in its combo: 1 starts a new one. The multiplier cannot tell, because a repeated kind does not raise it. */
   chain: number;
+  /** A car whose owner has washed it again, and how many of one tour group were hit. */
+  rewashed?: boolean; groupHits?: number;
 }
 
 const NO_KINDS: readonly TargetKind[] = [];
@@ -89,7 +91,7 @@ export class Round {
   }
 
   /** Scores a hit. Returns null when it does not count. */
-  hit({ kind, name, x, y, z }: GameEvents['hit']): ScoredHit | null {
+  hit({ kind, name, x, y, z, rewashed, groupHits }: GameEvents['hit']): ScoredHit | null {
     if (this.over || (kind === 'statue' && isMemorial(name))) return null;
     const drop = this.origin(y), fall = drop ? drop.y - y : 0;
 
@@ -110,7 +112,7 @@ export class Round {
     this.chain++; this.lastHit = this.time;
     const { combo } = this;
     this.bestCombo = Math.max(this.bestCombo, combo);
-    const scored = { kind, name, points: base * combo * this.boost, combo, bonuses, fall, x, y, z, chain: this.chain };
+    const scored = { kind, name, points: base * combo * this.boost, combo, bonuses, fall, x, y, z, chain: this.chain, rewashed, groupHits };
     this.score += scored.points;
     this.hits.push(scored);
     return scored;

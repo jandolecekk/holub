@@ -24,18 +24,22 @@ export class HeightField {
     // The lowest surface over a spot: the vault of an arch, or the foot of a pier.
     const upsideDown = positions.map((v, i) => (i % 3 === 1 ? -v : v)), low = new Float32Array(this.cols * this.rows).fill(-Infinity);
     this.raster(low, upsideDown, indices);
-    // Only where there is a real thickness of bridge above, and room below: piers have a top but no modelled floor.
-    this.vaults = low.map((v, i) => {
-      const x = (i % this.cols) + 0.5 - this.width / 2, z = Math.floor(i / this.cols) + 0.5 - this.depth / 2;
-      return v > -Infinity && this.decks[i] + v > 0.8 && -v > this.ground(x, z) + 1.2 ? -v : -Infinity;
-    });
+    // Bridges cover little of the map, so everything below looks only at their squares.
+    const { cols, rows, decks } = this, vaults = new Float32Array(low.length).fill(-Infinity), squares: number[] = [], model = new Uint8Array(low.length);
+    for (let i = 0; i < low.length; i++) if (low[i] > -Infinity || decks[i] > -Infinity) squares.push(i);
+    const bed = (i: number) => this.ground((i % cols) + 0.5 - this.width / 2, Math.floor(i / cols) + 0.5 - this.depth / 2);
+    for (const i of squares) {
+      if (decks[i] > -Infinity) model[i] = 1;
+      // Only where there is a real thickness of bridge above, and room below: piers have a top but no modelled floor.
+      if (low[i] > -Infinity && decks[i] + low[i] > 0.8 && -low[i] > bed(i) + 1.2) vaults[i] = -low[i];
+    }
     // The model's cornice and parapet have no floor below; the arch goes on under them.
     for (let n = 0; n < 3; n++) {
-      const known = Float32Array.from(this.vaults);
-      for (let i = this.cols; i < known.length - this.cols; i++) if (known[i] === -Infinity && this.decks[i] > -Infinity)
-        for (const k of [i - 1, i + 1, i - this.cols, i + this.cols]) if (known[k] > this.ground((k % this.cols) + 0.5 - this.width / 2, Math.floor(k / this.cols) + 0.5 - this.depth / 2) + 4) this.vaults[i] = Math.max(this.vaults[i], known[k]);
+      const known = vaults.slice();
+      for (const i of squares) if (i >= cols && i < cols * (rows - 1) && known[i] === -Infinity && decks[i] > -Infinity)
+        for (const k of [i - 1, i + 1, i - cols, i + cols]) if (known[k] > -Infinity && known[k] > bed(k) + 4) vaults[i] = Math.max(vaults[i], known[k]);
     }
-    this.model = Uint8Array.from(this.decks, (v) => (v > -Infinity ? 1 : 0));
+    this.vaults = vaults; this.model = model;
   }
 
   /**
@@ -79,19 +83,22 @@ export class HeightField {
    * Reaches a little past the bridge, because the crust bulges out.
    */
   arches(): THREE.Texture {
-    const { cols, rows } = this, none = -4, REACH = 7; // below any water, so blending with a neighbour still gives a clean edge
-    let cut = new Float32Array(cols * rows).fill(none);
-    if (this.vaults) {
-      const known = new Uint8Array(cols * rows);
-      for (let i = 0; i < cut.length; i++) { if (this.vaults[i] > -Infinity) cut[i] = this.vaults[i] - 0.3; if (this.model[i]) known[i] = 1; }
+    const { cols, rows, vaults, model } = this, none = -4, REACH = 7; // below any water, so blending with a neighbour still gives a clean edge
+    const half = THREE.DataUtils.toHalfFloat, data = new Uint16Array(cols * rows).fill(half(none));
+    if (vaults) {
+      const cut = new Float32Array(cols * rows).fill(none), known = new Uint8Array(cols * rows), used: number[] = [];
+      let edge: number[] = [];
+      for (let i = 0; i < cut.length; i++) { if (vaults[i] > -Infinity) { cut[i] = vaults[i] - 0.3; used.push(i); } if (model[i]) { known[i] = 1; edge.push(i); } }
+      // Grows outwards square by square from the last ones reached.
       for (let n = 0; n < REACH; n++) {
-        const next = new Float32Array(cut), add: number[] = [];
-        for (let i = cols; i < cut.length - cols; i++) if (!known[i]) for (const k of [i - 1, i + 1, i - cols, i + cols]) if (known[k]) { next[i] = Math.max(next[i], cut[k]); add.push(i); }
-        for (const i of add) known[i] = 1;
-        cut = next;
+        const next = new Set<number>();
+        for (const k of edge) for (const i of [k - 1, k + 1, k - cols, k + cols]) if (i >= cols && i < cols * (rows - 1) && !known[i]) { cut[i] = Math.max(cut[i], cut[k]); next.add(i); }
+        edge = [...next];
+        for (const i of edge) { known[i] = 1; used.push(i); }
       }
+      for (const i of used) data[i] = half(cut[i]);
     }
-    const texture = new THREE.DataTexture(Uint16Array.from(cut, (v) => THREE.DataUtils.toHalfFloat(v)), cols, rows, THREE.RedFormat, THREE.HalfFloatType);
+    const texture = new THREE.DataTexture(data, cols, rows, THREE.RedFormat, THREE.HalfFloatType);
     texture.minFilter = texture.magFilter = THREE.LinearFilter; texture.needsUpdate = true;
     return texture;
   }

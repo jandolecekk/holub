@@ -2,6 +2,7 @@
 import { birdById, isUnlocked } from './birds.ts';
 import { finishRound, openMissions, watchedMissions, type RoundGain } from './career.ts';
 import type { ArchivedPage, Bird, BirdId, Challenge, Edition, MissionId, Mode, Surprise } from './career-types.ts';
+import type { GameEvents } from './events.ts';
 import { decodeChallenge, editionFor, encodeChallenge, pragueDate } from './daily.ts';
 import { MissionWatch } from './missions.ts';
 import { Round, ROUND_SECONDS, type ScoredHit } from './round.ts';
@@ -49,6 +50,12 @@ export class Campaign {
     return this.surprise;
   }
 
+  /** The letter lies on Old Town Square only while its ad runs. */
+  get posting() { return this.offered.includes('post') && !this.completed.includes('post'); }
+
+  pass(event: GameEvents['pass'], round: Round) { this.watch.pass(event, round); }
+  ride(event: GameEvents['ride'], round: Round): MissionId[] { return this.note(this.watch.ride(event, round)); }
+  post(event: GameEvents['letter'], round: Round): MissionId[] { return this.note(this.watch.post(event, round)); }
   hit(hit: ScoredHit, round: Round): MissionId[] { return this.note(this.watch.hit(hit, round)); }
   eat(food: string, round: Round): MissionId[] { return this.note(this.watch.eat(food, round)); }
 

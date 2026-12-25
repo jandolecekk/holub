@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { TileLoader } from './loader.ts';
-import { shadowMaterial, type CutMap, type TileLook } from './photo-material.ts';
+import { shadowMaterial, type CutMap, type Kind, type TileLook, type TilePaint } from './photo-material.ts';
 import { TileTree, type MeshSource, type Tile } from './tree.ts';
 
 /** Seen only by the sun: rough shapes that throw shadows even when they are out of view. */
@@ -34,10 +34,12 @@ export const DOWNLOAD: Record<'saver' | 'normal' | 'full', Detail> = {
 };
 const QUALITY = { high: 1, medium: 1.35, low: 1.8 };
 
+const ORDER: Record<Kind, number> = { whole: -3, cut: -2, carved: -1 };
+
 type Part = 'none' | 'loading' | 'ready' | 'failed';
 interface Entry {
   tile: Tile; shape: Part; photo: Part;
-  geometry: THREE.BufferGeometry | null; texture: THREE.Texture | null; mesh: THREE.Mesh | null; caster: THREE.Mesh | null; look: TileLook | null;
+  geometry: THREE.BufferGeometry | null; texture: THREE.Texture | null; mesh: THREE.Mesh | null; caster: THREE.Mesh | null; look: TileLook | null; kind: Kind;
   /** Sent to the graphics card in this frame, to be shown from the next one on. */
   fresh: THREE.Mesh | null; sent: boolean;
   bytes: number; used: number; wished: number; retryAt: number; abort: AbortController | null; base: boolean;
@@ -64,22 +66,22 @@ interface View {
 export class PhotoMesh extends THREE.Object3D {
   // The renderer calls update(camera) by itself on objects that say they are a level-of-detail switch.
   readonly isLOD = true; autoUpdate = true;
-  readonly stats = { shown: 0, triangles: 0, memory: 0, waiting: 0, loading: 0, missing: 0, blur: 0, nearBlur: 0 };
+  readonly stats = { shown: 0, triangles: 0, memory: 0, waiting: 0, loading: 0, missing: 0, blur: 0, nearBlur: 0, /** Spots with nothing to show at all. */ bare: 0 };
   readonly tree: TileTree; readonly loader: Pick<TileLoader, 'geometry' | 'texture' | 'bytes' | 'requests'>;
   /** Tiles that change places in this frame. */
   readonly fading = new Set<number>();
   private readonly entries = new Map<number, Entry>(); private readonly masks = new Map<Entry, Uint32Array>();
   private readonly frustum = new THREE.Frustum(); private readonly sphere = new THREE.Sphere(); private readonly lens = new THREE.Matrix4(); private readonly spot = new THREE.Vector3(); private readonly way = new THREE.Vector3();
-  private readonly createLook: (tile: Tile, texture: THREE.Texture) => TileLook;
+  private readonly paint: TilePaint;
   private readonly casterMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   private readonly views = new WeakMap<THREE.Camera, View>(); private view: View = newView();
-  private wishes: Entry[] = []; private queue: Entry[] = []; private fresh: Entry[] = []; private cuts: CutMap | null = null;
+  private wishes: Entry[] = []; private queue: Entry[] = []; private fresh: Entry[] = []; private cuts: CutMap | null = null; private rough: Entry[] = []; private pump: ReturnType<typeof setInterval> | undefined;
   private frame = 0; private active = 0; private pixels = 1000; private casters = 0; private opening = true;
   private area = { width: 0, depth: 0 }; private detail: Detail = { ...DOWNLOAD.normal }; private wanted: Detail = DOWNLOAD.normal;
 
-  constructor(source: MeshSource, look: (tile: Tile, texture: THREE.Texture) => TileLook, loader: PhotoMesh['loader']) {
+  constructor(source: MeshSource, paint: TilePaint, loader: PhotoMesh['loader']) {
     super();
-    this.tree = new TileTree(source); this.loader = loader; this.createLook = look;
+    this.tree = new TileTree(source); this.loader = loader; this.paint = paint;
     this.matrixAutoUpdate = false;
   }
 
@@ -93,25 +95,26 @@ export class PhotoMesh extends THREE.Object3D {
 
   /** Makes room for what is built anew. The map stays the same object; its `show` may change in flight. */
   cut(map: CutMap | null) {
-    this.cuts = map;
+    this.cuts = map; this.paint.carve(map);
     for (const entry of this.entries.values()) this.carve(entry);
   }
 
   update(camera: THREE.PerspectiveCamera) {
     this.frame++;
+    this.paint.begin();
     this.follow(camera);
     this.frustum.setFromProjectionMatrix(this.lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.pixels = innerHeight * Math.min(devicePixelRatio, 1.5) * camera.projectionMatrix.elements[5];
     for (const child of this.children) child.visible = false;
     this.wishes.length = 0; this.masks.clear(); this.casters = 0;
-    Object.assign(this.stats, { shown: 0, triangles: 0, missing: 0, blur: 0, nearBlur: 0 });
+    Object.assign(this.stats, { shown: 0, triangles: 0, missing: 0, blur: 0, nearBlur: 0, bare: 0 });
     const root = this.tree.start(), view = this.view;
     if (!root) return;
     this.fresh = this.fresh.filter((entry) => {
       if (!entry.fresh) return false;
       // Someone may have asked for an update without drawing.
       if (!entry.sent) return entry.fresh.visible = true;
-      entry.mesh = entry.fresh; entry.mesh.frustumCulled = true; entry.mesh.onBeforeRender = () => {}; entry.fresh = null;
+      entry.mesh = entry.fresh; entry.mesh.frustumCulled = true; entry.fresh = null;
       return false;
     });
     this.finish();
@@ -120,7 +123,9 @@ export class PhotoMesh extends THREE.Object3D {
     this.fade();
     for (const [entry, mask] of this.masks) this.show(entry, mask);
     this.pickCasters(root);
-    if (this.detail.around > 0) this.loadAround(root);
+    // Behind the loading screen everything goes into the first view.
+    if (this.detail.around > 0 && (!this.opening || !this.stats.missing)) this.loadAround(root);
+    if (this.rough.length) this.rough = this.rough.filter((e) => { if (e.mesh || e.fresh) return false; this.wish(e.tile, true, this.inSight(e.tile) ? 8 : 0.03); return true; });
     this.request();
     this.forget();
   }
@@ -162,7 +167,7 @@ export class PhotoMesh extends THREE.Object3D {
     if (gap >= 3) { let step = tile; while (step.parent && tile.depth - step.depth < 2) step = step.parent; if (step.geometry !== null && step.depth > (stand?.tile.depth ?? 0)) this.wish(step, true, weight * 1.6); }
     // Flying away from something: its finer pieces may still be here.
     if (tile.children?.length && tile.children.every((c) => this.entries.get(c.index)?.mesh || c.geometry === null)) { for (const child of tile.children) { const e = this.entries.get(child.index); if (e?.mesh) { e.used = this.frame; this.cover(e, child); } } return; }
-    if (stand) this.cover(stand, tile);
+    if (stand) this.cover(stand, tile); else this.stats.bare++;
   }
 
   /** The coarsest level that still has the shape of what stands here. */
@@ -231,9 +236,10 @@ export class PhotoMesh extends THREE.Object3D {
     const open = look.open();
     let whole = !look.wet && !open && !this.fading.has(entry.tile.index);
     for (let i = 0; whole && i < 8; i++) whole = mask[i] === 0xffffffff;
-    mesh.material = whole ? look.whole : open ? look.carved! : look.cut;
-    // three.js would jump between the two shaders. Before everything else (0 and up), one shader after the other, near ones first.
-    mesh.renderOrder = (whole ? -2 : -1) + Math.min(0.99, entry.tile.center.distanceTo(this.view.eye) / 5000);
+    entry.kind = whole ? 'whole' : open ? 'carved' : 'cut';
+    mesh.material = this.paint.materials[entry.kind];
+    // Before everything else (0 and up), one shader after the other as dress() relies on, near ones first.
+    mesh.renderOrder = ORDER[entry.kind] + Math.min(0.99, entry.tile.center.distanceTo(this.view.eye) / 5000);
     mesh.visible = true;
     this.stats.shown++; this.stats.triangles += entry.geometry!.index!.count / 3;
   }
@@ -304,9 +310,10 @@ export class PhotoMesh extends THREE.Object3D {
     for (const entry of this.queue) {
       if (!this.opening && (sent >= PER_FRAME || performance.now() - from > SEND_TIME)) break;
       sent++;
-      entry.look = this.createLook(entry.tile, entry.texture!);
-      const mesh = entry.fresh = this.place(new THREE.Mesh(entry.geometry!, entry.look.cut), entry.tile);
-      mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.onBeforeRender = () => { entry.sent = true; };
+      const look = entry.look = this.paint.look(entry.tile, entry.texture!); entry.kind = 'cut';
+      const mesh = entry.fresh = this.place(new THREE.Mesh(entry.geometry!, this.paint.materials.cut), entry.tile);
+      mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.renderOrder = ORDER.cut;
+      mesh.onBeforeRender = () => { entry.sent = true; look.dress(entry.kind); };
       entry.sent = false;
       if (this.cuts) this.carve(entry); this.fresh.push(entry);
     }
@@ -314,7 +321,7 @@ export class PhotoMesh extends THREE.Object3D {
   }
 
   private carve({ tile: { center, radius }, look, caster }: Entry) {
-    look?.carve(this.cuts);
+    look?.carve();
     if (!caster) return;
     caster.customDepthMaterial?.dispose();
     const low = this.spot.copy(center).subScalar(radius), high = this.way.copy(center).addScalar(radius);
@@ -331,7 +338,7 @@ export class PhotoMesh extends THREE.Object3D {
 
   private entry(tile: Tile): Entry {
     let entry = this.entries.get(tile.index);
-    if (!entry) this.entries.set(tile.index, entry = { tile, shape: 'none', photo: 'none', geometry: null, texture: null, mesh: null, caster: null, look: null, fresh: null, sent: false, bytes: 0, used: this.frame, wished: -1, retryAt: 0, abort: null, base: false, opened: -9, mask: new Uint32Array(8), masked: -1, wantsPhoto: false, weight: 0 });
+    if (!entry) this.entries.set(tile.index, entry = { tile, shape: 'none', photo: 'none', geometry: null, texture: null, mesh: null, caster: null, look: null, kind: 'cut', fresh: null, sent: false, bytes: 0, used: this.frame, wished: -1, retryAt: 0, abort: null, base: false, opened: -9, mask: new Uint32Array(8), masked: -1, wantsPhoto: false, weight: 0 });
     if (entry.retryAt && performance.now() > entry.retryAt) { entry.retryAt = 0; if (entry.shape === 'failed') entry.shape = 'none'; if (entry.photo === 'failed') entry.photo = 'none'; }
     return entry;
   }
@@ -376,41 +383,35 @@ export class PhotoMesh extends THREE.Object3D {
   private charge(entry: Entry, bytes: number) { entry.bytes += bytes; this.stats.memory += bytes; }
 
   /**
-   * Loads the rough town that always stays, so nothing is ever empty, and beside it what the first view needs.
-   * Resolves once the rough town is here, even when some of it fails.
+   * Starts loading and returns at once: first what the camera will see, then the rough town that always stays, so
+   * nothing is ever empty. Goes on by itself beside the rest of the loading, until settle() takes over.
    */
-  async warmUp(width: number, depth: number, start: THREE.Vector3, target: THREE.Vector3, progress: (share: number) => void) {
+  begin(width: number, depth: number, camera: THREE.PerspectiveCamera) {
     this.area = { width, depth };
-    const list = roughTown(this.tree, width, depth).map((tile) => { const entry = this.entry(tile); entry.base = entry.wantsPhoto = true; entry.weight = 1e6 - tile.center.distanceTo(start); return entry; });
-    this.wishes = [...list];
-    this.launch();
-    const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 12000), waiting = () => list.filter((e) => e.shape === 'none' || e.shape === 'loading' || e.photo === 'none' || e.photo === 'loading').length;
-    camera.position.copy(start); camera.lookAt(target); camera.updateMatrixWorld();
-    for (let left = waiting(); left; left = waiting()) {
-      progress(1 - left / list.length);
-      if (list.every((e) => e.shape !== 'none' && e.photo !== 'none')) this.update(camera);
-      await new Promise((r) => setTimeout(r, 30));
-      this.launch();
-    }
-    progress(1);
-    this.wishes.length = 0;
+    this.rough = roughTown(this.tree, width, depth).map((tile) => { const entry = this.entry(tile); entry.base = true; return entry; });
+    this.update(camera);
+    this.pump = setInterval(() => this.update(camera), 30);
   }
 
   /**
-   * Draws behind the loading screen until everything in the first view is as sharp as it will be and sent to the graphics
-   * card, or time is up: a slow connection should not keep anybody waiting for long.
+   * Behind the loading screen: waits until everything in view is as sharp as it will be and on the graphics card.
+   * After `seconds` a slow connection may start with less, but never with holes.
    */
-  async settle(draw: () => void, seconds: number, progress: (share: number) => void) {
-    const from = performance.now();
-    let most = 1;
+  async settle(camera: THREE.PerspectiveCamera, draw: () => void, seconds: number, progress: (share: number) => void) {
+    clearInterval(this.pump); camera.updateMatrixWorld();
+    const from = performance.now(), { stats } = this;
+    let most = 1, drawn = from;
     for (;;) {
-      draw();
-      const { missing } = this.stats, over = (performance.now() - from) / 1000 / seconds;
-      most = Math.max(most, missing);
-      if ((!missing && !this.queue.length && !this.fresh.length && !this.tree.pending) || over >= 1) break;
-      progress(Math.max(over, 1 - missing / most));
-      await new Promise((r) => setTimeout(r, 25));
+      this.update(camera);
+      most = Math.max(most, stats.missing);
+      const all = stats.missing <= this.fresh.length, over = (performance.now() - from) / 1000 / seconds;
+      progress(1 - stats.missing / most);
+      // Drawing is what gets new tiles onto the graphics card, but every picture also takes time from unpacking the next ones.
+      if (this.fresh.length && (all || performance.now() - drawn > 250)) { draw(); drawn = performance.now(); this.update(camera); }
+      if (!stats.missing || (over >= 1 && !stats.bare)) break;
+      await new Promise((r) => setTimeout(r, 15));
     }
+    draw();
     progress(1);
     this.opening = false;
   }
@@ -432,7 +433,7 @@ export class PhotoMesh extends THREE.Object3D {
 
   private release(entry: Entry) {
     for (const mesh of [entry.mesh, entry.fresh, entry.caster]) if (mesh) this.remove(mesh);
-    entry.look?.dispose(); entry.caster?.customDepthMaterial?.dispose();
+    entry.caster?.customDepthMaterial?.dispose();
     entry.geometry?.dispose(); entry.texture?.dispose();
     this.stats.memory -= entry.bytes; entry.bytes = 0; entry.geometry = entry.texture = entry.mesh = entry.fresh = entry.caster = entry.look = null;
     entry.shape = entry.photo = 'none'; // it may still wait in the queue

@@ -1,43 +1,36 @@
-import type { TargetKind } from '../game/events.ts';
-import type { Options } from '../game/options.ts';
+import type { StreetSurprise, TargetKind } from '../game/events.ts';
 import type { Flight } from '../pigeon/flight.ts';
-import { bell, coo, makeNoise, peck, puff, reactions, release, splat, tick, tone, wingbeat, type Voice } from './instruments.ts';
-import { Organ } from './organ.ts';
+import { Gate } from './limits.ts';
+import { blow, buildMachine, CHANNELS, loudness, masterLevel, slowDown, strike, type Machine, type Mix } from './machine.ts';
+import type { ShotName } from './shots.ts';
 
 export type Scene = 'title' | 'flying' | 'paused' | 'over';
 interface Spot { x: number; y: number; z: number }
 
-/** Each has its own volume. */
-const CHANNELS = ['music', 'city', 'pigeon', 'voices'] as const;
-type Channel = (typeof CHANNELS)[number];
-type Mix = Pick<Options, 'volume' | 'muted' | 'muteHidden' | Channel>;
-
-interface Machine {
-  context: AudioContext; master: GainNode; world: GainNode; organ: Organ;
-  /** `far` belongs to the city and goes quiet in menus, `near` does not. */
-  far: Record<Channel, Voice>; near: Record<Channel, Voice>;
-  wind: { gain: GainNode; filter: BiquadFilterNode }; street: GainNode;
-}
+const SURPRISES: Record<StreetSurprise, ShotName[]> = { wedding: ['weddingBells', 'weddingMarch'], tour: ['whistle', 'tourMurmur'], shower: ['thunder'] };
 
 /** All game sound. Silent and free until the first click or key press. */
 export class Sound {
-  private machine: Machine | null = null;
+  private machine: Machine | null = null; private context: AudioContext | null = null;
   private scene: Scene = 'title';
   private mix: Mix = { volume: 1, muted: false, muteHidden: true, music: 1, city: 1, pigeon: 1, voices: 1 };
-  private wing = 0; private nextMix = 0; private nextCoo = 0; private nextStreet = 0;
+  private readonly gate = new Gate();
+  private beats = 0; private nextMix = 0; private nextCoo = 0; private nextStreet = 0;
+  // Remembered, so they are right even when the first click comes later.
+  private raining = false; private people = 0; private rate = 1;
   private bells: number[] = [];
 
   constructor() {
     // Browsers ignore some keys, Escape for one, so keep trying until sound really runs.
     const wake = () => {
       this.start();
-      const context = this.machine?.context;
+      const { context } = this;
       if (!context) return;
       void context.resume().then(() => { if (context.state === 'running') for (const type of ['pointerup', 'keydown']) removeEventListener(type, wake, true); });
     };
     for (const type of ['pointerup', 'keydown']) addEventListener(type, wake, true);
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.mix.muteHidden) void this.machine?.context.suspend(); else void this.machine?.context.resume();
+      if (document.hidden && this.mix.muteHidden) void this.context?.suspend(); else void this.context?.resume();
     });
   }
 
@@ -46,13 +39,14 @@ export class Sound {
     const { machine } = this;
     if (!machine) return;
     const now = machine.context.currentTime;
-    machine.master.gain.setTargetAtTime(this.level(), now, 0.03);
+    machine.master.gain.setTargetAtTime(masterLevel(mix), now, 0.03);
     for (const channel of CHANNELS) for (const { out } of [machine.far[channel], machine.near[channel]]) (out as GainNode).gain.setTargetAtTime(loudness(mix[channel]), now, 0.03);
   }
 
   enter(scene: Scene) {
     this.scene = scene;
     this.bells.forEach(clearTimeout); this.bells = [];
+    if (scene === 'title' || scene === 'over') this.slow(1);
     const { machine } = this;
     if (!machine) return;
     machine.world.gain.setTargetAtTime({ title: 0.35, flying: 1, paused: 0.08, over: 0.3 }[scene], machine.context.currentTime, 0.2);
@@ -61,71 +55,78 @@ export class Sound {
 
   /** Nine o'clock: the round is over. */
   strikeNine() {
-    for (let i = 0; i < 9; i++) this.bells.push(window.setTimeout(() => this.play('near', 'city', (v, at) => bell(v, at, 174, 0.34)), i * 1250));
+    for (let i = 0; i < 9; i++) this.bells.push(window.setTimeout(() => this.play('nine'), i * 1250));
   }
 
-  update(f: Flight, height: number) {
-    const { machine } = this;
+  /** `wings.beats` counts the beats the player has seen, so ear and eye agree. */
+  update(f: Flight, height: number, wings: { beats: number; strength: number }) {
+    const beat = wings.beats > this.beats, { machine } = this;
+    this.beats = wings.beats;
     if (!machine || this.scene === 'paused') return;
-    const now = machine.context.currentTime, beat = Math.floor(f.wing / (Math.PI * 2));
-    if (beat !== this.wing) {
-      this.wing = beat;
-      if (!f.perched && f.flapping > 0.25) wingbeat(machine.far.pigeon, now, f.flapping);
-    }
+    if (beat) this.play('wing', Math.min(1, wings.strength));
+    const now = machine.context.currentTime;
     if (now < this.nextMix) return;
     this.nextMix = now + 0.1;
-    const rush = Math.min(1, f.speed / 42), low = Math.max(0, 1 - height / 90);
-    machine.wind.gain.gain.setTargetAtTime(f.perched ? 0.015 : 0.03 + rush * rush * 0.42, now, 0.15);
-    machine.wind.filter.frequency.setTargetAtTime(260 + rush * 1500, now, 0.15);
-    machine.street.gain.setTargetAtTime(0.025 + low * low * 0.13, now, 0.4);
-    if (f.perched && now > this.nextCoo) { this.nextCoo = now + 3 + Math.random() * 4; coo(machine.far.pigeon, now); }
+    const low = Math.max(0, 1 - height / 90);
+    blow(machine, now, Math.min(1, f.speed / 42), low, f.perched);
+    machine.crowd.set(this.people); machine.crowd.fill(now + 0.5);
+    if (f.perched && now > this.nextCoo) { this.nextCoo = now + 3 + Math.random() * 4; this.play('rest'); }
     if (now > this.nextStreet) {
-      // Far below: a tram bell, a voice, a passing car.
       this.nextStreet = now + 5 + Math.random() * 9;
-      const pick = Math.random(), level = 0.25 + low * 0.75;
-      if (pick < 0.4) for (const i of [0, 0.2]) tone(machine.far.city, now + i, 1250, 1245, 0.4, 0.03 * level);
-      else if (pick < 0.7) puff(machine.far.city, now, 180, 420, 2.4, 0.1 * level, 'bandpass', 1, 1);
-      else tone(machine.far.city, now, 300, 240, 0.3, 0.025 * level, 'triangle', 0.05);
+      const pick = Math.random();
+      this.play(pick < 0.4 ? 'farTram' : pick < 0.7 ? 'farCar' : 'farVoice', 0.25 + low * 0.75);
     }
   }
 
-  drop() { this.play('far', 'pigeon', release); }
-  eat() { this.play('far', 'pigeon', peck); }
-  splat(spot: Spot, listener: Spot) { const near = nearness(spot, listener); this.play('far', 'pigeon', (v, at) => splat(v, at, near)); }
-  /** People answer in their own channel, things in the city's. */
-  hit(kind: TargetKind) { this.play('far', kind === 'tourist' || kind === 'wedding' || kind === 'terrace' ? 'voices' : 'city', (v, at) => reactions[kind](v, at + 0.12)); }
-  tick() { this.play('near', 'city', tick); }
-  greet() { this.play('near', 'pigeon', (v, at) => coo(v, at, 0.26)); }
+  drop() { this.play('drop'); }
+  eat() { this.play('eat'); }
+  splat(spot: Spot, listener: Spot) { this.play('splat', nearness(spot, listener)); }
+  /** Give both places and a car alarm is quieter from far away. */
+  hit(kind: TargetKind, spot?: Spot, listener?: Spot) { this.play(kind, spot && listener ? nearness(spot, listener) : 1, 0.12); }
+  tick() { this.play('tick'); }
+  greet() { this.play('greet'); }
+  flock(spot: Spot, listener: Spot) { this.play('flock', nearness(spot, listener)); }
+  umbrellas(spot: Spot, listener: Spot) { this.play('umbrellas', nearness(spot, listener)); }
+  letter(state: 'taken' | 'delivered' | 'lost') { this.play('rustle'); this.play(state); }
+  surprise(kind: StreetSurprise) { for (const name of SURPRISES[kind]) this.play(name); }
 
-  private play(place: 'far' | 'near', channel: Channel, sound: (voice: Voice, at: number) => void) {
-    if (this.machine) sound(this.machine[place][channel], this.machine.context.currentTime);
+  rain(on: boolean) { this.raining = on; this.machine?.rain.set(on); }
+  /** 0 nobody, 1 in the middle of them. */
+  crowd(level: number) { this.people = Math.min(1, Math.max(0, level)); }
+
+  /** Pass on every `ride` event: the wheels stop by themselves when they no longer come. */
+  ride({ seconds, over }: { seconds: number; over: boolean }) {
+    const { machine } = this;
+    if (!machine) return;
+    const now = machine.context.currentTime;
+    if (over) { machine.rails.roll(now, 0.05); this.play('goodbye'); return; }
+    if (seconds < 1) this.play('tramBell');
+    machine.rails.roll(now, 2.2 / this.rate);
+    this.play('joint', 1, (0.2 + Math.random() * 0.15) / this.rate);
   }
-  private level() { return this.mix.muted ? 0 : loudness(this.mix.volume); }
+
+  /** 1 is normal, 0.25 slow motion. */
+  slow(rate: number) {
+    if (rate === this.rate) return;
+    this.rate = Math.max(0.05, rate);
+    if (this.machine) slowDown(this.machine, this.machine.context.currentTime, this.rate);
+  }
+
+  private play(name: ShotName, amount = 1, delay = 0) {
+    const { machine } = this;
+    if (!machine || amount < 0.01) return;
+    const now = machine.context.currentTime;
+    if (this.gate.allows(name, now)) strike(machine, name, now + delay, amount);
+  }
 
   private start() {
     if (this.machine || !('AudioContext' in window)) return;
-    const context = new AudioContext(), master = context.createGain(), world = context.createGain(), limiter = context.createDynamicsCompressor();
-    master.gain.value = this.level();
-    world.connect(master); master.connect(limiter).connect(context.destination);
-    const noise = makeNoise(context);
-    const voices = (to: AudioNode) => Object.fromEntries(CHANNELS.map((channel) => {
-      const out = context.createGain();
-      out.gain.value = loudness(this.mix[channel]); out.connect(to);
-      return [channel, { context, out, noise }];
-    })) as unknown as Record<Channel, Voice>;
-    const far = voices(world), near = voices(master);
-    const hum = (frequency: number, q: number) => {
-      const source = context.createBufferSource(), filter = context.createBiquadFilter(), gain = context.createGain();
-      source.buffer = noise; source.loop = true;
-      filter.type = 'bandpass'; filter.frequency.value = frequency; filter.Q.value = q; gain.gain.value = 0;
-      source.connect(filter).connect(gain).connect(far.city.out); source.start();
-      return { gain, filter };
-    };
-    this.machine = { context, master, world, far, near, organ: new Organ(near.music), wind: hum(400, 0.6), street: hum(190, 0.5).gain };
+    this.context = new AudioContext();
+    this.machine = buildMachine(this.context, this.mix);
+    this.machine.rain.set(this.raining);
+    slowDown(this.machine, this.context.currentTime, this.rate);
     this.enter(this.scene);
   }
 }
 
-/** Ears hear in steps, so the slider is squared. */
-const loudness = (share: number) => share * share;
 const nearness = (a: Spot, b: Spot) => 1 / (1 + Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) / 45);

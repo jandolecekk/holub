@@ -32,3 +32,5 @@ jobs:
         run: npm test
       - name: Types and build
         run: npm run build
+      - name: Types and build of the bench
+        run: npm run check && npx vite build --config bench/vite.config.ts --logLevel error

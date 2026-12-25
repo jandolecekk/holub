@@ -353,7 +353,10 @@ export class Menu {
         link('https://www.openstreetmap.org/copyright', c.osm), `. ${a.dataText}`),
       h('h2', {}, a.made),
       h('p', {}, `${a.people} `, link('https://static.makehumancommunity.org/about/license.html', 'MakeHuman'), `, ${a.free}. ${a.props} `,
-        link('https://polyhaven.com/license', 'Poly Haven'), `, ${a.free}. ${a.engine} `, link('https://threejs.org', 'three.js'), ', MIT.'),
+        link('https://polyhaven.com/license', 'Poly Haven'), `, ${a.free}. ${a.stone} `, link('https://ambientcg.com', 'ambientCG'), ` ${a.and} Poly Haven, ${a.free}. ${a.engine} `, link('https://threejs.org', 'three.js'), ', MIT.'),
+      h('p', {}, `${a.statues} `, link('https://zenodo.org/records/21646406', a.xavier), ` ${a.and} `, link('https://zenodo.org/records/21489222', a.anthony), ', ',
+        link('https://www.noe-3d.at', 'www.noe-3d.at'), ', ', link(`https://creativecommons.org/licenses/by/4.0/deed.${language()}`, 'CC BY 4.0'), `, ${c.changed}. ${a.nepomuk} `,
+        link('https://zenodo.org/records/21569632', 'www.noe-3d.at'), `, ${a.free}. ${a.standIns}`),
       para(a.own),
       // data-slot="repository": the link to the code comes here once the repository is public.
       this.deeds(),

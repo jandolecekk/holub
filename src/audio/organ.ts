@@ -11,22 +11,57 @@ const CHORDS = { Dm: [50, 62, 65, 69], Gm: [43, 62, 67, 70], A: [45, 61, 64, 67]
 const HARMONY: (keyof typeof CHORDS)[] = ['Dm', 'Dm', 'Gm', 'A', 'Dm', 'Bb', 'A', 'Dm', 'F', 'C', 'F', 'A', 'Gm', 'Dm', 'A', 'Dm'];
 const BEAT = 60 / 126, AHEAD = 0.5;
 
+const makePipe = (context: BaseAudioContext) => context.createPeriodicWave(new Float32Array(8), new Float32Array([0, 1, 0.45, 0.3, 0.12, 0.14, 0.05, 0.04]));
+
+function note({ context, budget }: Voice, out: AudioNode, pipe: PeriodicWave, pitch: number, at: number, length: number, level: number) {
+  // Counted like any other sound, but a tune must not lose notes.
+  budget.take(at, at + length + 0.06, Infinity, context.currentTime, 2);
+  const gain = context.createGain();
+  gain.gain.setValueAtTime(0, at);
+  gain.gain.linearRampToValueAtTime(level, at + 0.025);
+  gain.gain.setValueAtTime(level, at + length);
+  gain.gain.linearRampToValueAtTime(0, at + length + 0.06);
+  gain.connect(out);
+  // Two pipes slightly apart give the fairground wobble.
+  for (const cents of [-6, 7]) {
+    const osc = context.createOscillator();
+    osc.setPeriodicWave(pipe);
+    osc.frequency.value = 440 * 2 ** ((pitch - 69) / 12); osc.detune.value = cents;
+    osc.connect(gain); osc.start(at); osc.stop(at + length + 0.08);
+  }
+}
+
+/** What the letter for the Castle sounds like, on the same organ: the waltz sets out, comes home to D, or stops on its question. */
+const PHRASES: Record<'taken' | 'delivered' | 'lost', [number, number][]> = {
+  taken: [[74, 0.5], [77, 0.5], [81, 1.5]],
+  delivered: [[81, 0.5], [82, 0.5], [85, 0.5], [86, 2]],
+  lost: [[77, 0.5], [76, 0.5], [73, 2]],
+};
+
+export function phrase(voice: Voice, at: number, state: keyof typeof PHRASES) {
+  const pipe = makePipe(voice.context);
+  let start = at + 0.15;
+  for (const [pitch, length] of PHRASES[state]) { note(voice, voice.out, pipe, pitch, start, length * BEAT * 0.8, 0.07); start += length * BEAT * 0.85; }
+  if (state === 'delivered') for (const pitch of CHORDS.Dm) note(voice, voice.out, pipe, pitch, start - 2 * BEAT * 0.85, BEAT * 1.6, 0.025);
+}
+
 export class Organ {
   private readonly voice: Voice; private readonly pipe: PeriodicWave;
   private timer = 0; private bar = 0; private next = 0;
   private gain: GainNode | null = null;
 
-  constructor(voice: Voice) {
-    this.voice = voice;
-    this.pipe = voice.context.createPeriodicWave(new Float32Array(8), new Float32Array([0, 1, 0.45, 0.3, 0.12, 0.14, 0.05, 0.04]));
-  }
+  constructor(voice: Voice) { this.voice = voice; this.pipe = makePipe(voice.context); }
 
   play() {
     if (this.timer) return;
+    this.begin();
+    this.timer = window.setInterval(() => this.fill(this.voice.context.currentTime + AHEAD), 120);
+  }
+
+  begin() {
     const { context, out } = this.voice;
     this.gain = context.createGain(); this.gain.gain.value = 0.5; this.gain.connect(out);
     this.bar = 0; this.next = context.currentTime + 0.15;
-    this.timer = window.setInterval(() => this.schedule(), 120);
   }
 
   stop() {
@@ -37,31 +72,16 @@ export class Organ {
     setTimeout(() => gain!.disconnect(), 1500);
   }
 
-  private schedule() {
-    const now = this.voice.context.currentTime;
+  /** Writes whole bars until the given moment. */
+  fill(until: number) {
+    const now = this.voice.context.currentTime, play = (pitch: number, at: number, length: number, level: number) => note(this.voice, this.gain!, this.pipe, pitch, at, length, level);
     if (this.next < now) this.next = now + 0.1; // the tab was asleep
-    for (; this.next < now + AHEAD; this.next += BEAT * 3, this.bar = (this.bar + 1) % TUNE.length) {
+    for (; this.next < until; this.next += BEAT * 3, this.bar = (this.bar + 1) % TUNE.length) {
       let beat = 0;
-      for (const [pitch, length] of TUNE[this.bar]) { this.note(pitch, this.next + beat * BEAT, length * BEAT * 0.9, 0.11); beat += length; }
+      for (const [pitch, length] of TUNE[this.bar]) { play(pitch, this.next + beat * BEAT, length * BEAT * 0.9, 0.11); beat += length; }
       const [bass, ...chord] = CHORDS[HARMONY[this.bar]];
-      this.note(bass, this.next, BEAT * 0.8, 0.13);
-      for (const at of [1, 2]) for (const pitch of chord) this.note(pitch, this.next + at * BEAT, BEAT * 0.4, 0.028);
-    }
-  }
-
-  private note(pitch: number, at: number, length: number, level: number) {
-    const { context } = this.voice, gain = context.createGain();
-    gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(level, at + 0.025);
-    gain.gain.setValueAtTime(level, at + length);
-    gain.gain.linearRampToValueAtTime(0, at + length + 0.06);
-    gain.connect(this.gain!);
-    // Two pipes slightly apart give the fairground wobble.
-    for (const cents of [-6, 7]) {
-      const osc = context.createOscillator();
-      osc.setPeriodicWave(this.pipe);
-      osc.frequency.value = 440 * 2 ** ((pitch - 69) / 12); osc.detune.value = cents;
-      osc.connect(gain); osc.start(at); osc.stop(at + length + 0.08);
+      play(bass, this.next, BEAT * 0.8, 0.13);
+      for (const at of [1, 2]) for (const pitch of chord) play(pitch, this.next + at * BEAT, BEAT * 0.4, 0.028);
     }
   }
 }

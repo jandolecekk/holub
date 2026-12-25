@@ -26,12 +26,18 @@ export class Footing {
 
   private fill(ring: Point[], change: (value: number) => number) {
     const ox = this.heights.width / 2, oz = this.heights.depth / 2;
-    for (let r = 0; r < this.rows; r++) {
-      const z = r + 0.5 - oz, cuts: number[] = [];
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-        const [ax, az] = ring[i], [bx, bz] = ring[j];
-        if (az > z !== bz > z) cuts.push(ax + ((z - az) / (bz - az)) * (bx - ax));
+    // Each edge is walked once and leaves its crossing in every row it passes.
+    const crossings = new Map<number, number[]>();
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[j], first = Math.max(0, Math.floor(Math.min(az, bz) + oz - 1)), last = Math.min(this.rows - 1, Math.ceil(Math.max(az, bz) + oz));
+      for (let r = first; r <= last; r++) {
+        const z = r + 0.5 - oz;
+        if (az > z === bz > z) continue;
+        const row = crossings.get(r), x = ax + ((z - az) / (bz - az)) * (bx - ax);
+        if (row) row.push(x); else crossings.set(r, [x]);
       }
+    }
+    for (const [r, cuts] of crossings) {
       cuts.sort((a, b) => a - b);
       for (let k = 0; k + 1 < cuts.length; k += 2) {
         const from = Math.max(0, Math.ceil(cuts[k] + ox - 0.5)), to = Math.min(this.cols - 1, Math.floor(cuts[k + 1] + ox - 0.5));
