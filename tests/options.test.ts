@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AutoQuality, LEVELS } from '../src/game/auto-quality.ts';
 import { FrameLimit } from '../src/game/frame-limit.ts';
+import { isWeak } from '../src/game/device.ts';
 import { changeOptions, defaultOptions, readOptions, usePreset } from '../src/game/options.ts';
 import { assign } from '../src/input/bindings.ts';
 
@@ -56,6 +57,18 @@ test('quality returns after six good windows, eighteen where it failed before', 
   assert.equal(run(auto, 16.7, 5), null); assert.deepEqual(run(auto, 16.7, 1), LEVELS[1]);
   run(auto, 30, 2); assert.deepEqual(auto.level, LEVELS[2]);
   assert.equal(run(auto, 16.7, 17), null); assert.deepEqual(run(auto, 16.7, 1), LEVELS[1]);
+});
+test('a crawling computer drops two levels after one short window', () => {
+  const auto = new AutoQuality(), frames = (ms: number) => { let n = 1; while (!auto.sample(ms, 16.7)) n++; return n; };
+  assert.ok(frames(200) <= 20); assert.deepEqual(auto.level, LEVELS[2]);
+  frames(200); assert.deepEqual(auto.level, LEVELS[4]);
+  frames(200); assert.deepEqual(auto.level, LEVELS[5]);
+});
+test('weak devices start with fewer downloads, strong ones do not', () => {
+  assert.ok(isWeak({}, true)); assert.ok(isWeak({ hardwareConcurrency: 4 }, false)); assert.ok(isWeak({ hardwareConcurrency: 8, deviceMemory: 4 }, false));
+  assert.ok(!isWeak({ hardwareConcurrency: 10 }, false)); assert.ok(!isWeak({}, false));
+  assert.equal(defaultOptions().download, 'normal'); assert.equal(defaultOptions(false, true).download, 'saver'); assert.equal(defaultOptions(true).download, 'saver');
+  assert.equal(readOptions({ download: 'full' }, true).download, 'full');
 });
 test('hidden tabs and rare hitches do not count as slow', () => {
   const auto = new AutoQuality();

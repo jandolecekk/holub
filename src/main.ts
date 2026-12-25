@@ -14,8 +14,7 @@ import { stepFlight } from './pigeon/flight.ts';
 import { motion } from './pigeon/motion.ts';
 import { applyWishes } from './pigeon/tuning.ts';
 import { createSystems, fetchSystems } from './systems.ts';
-import { watchLoading } from './ui/loading.ts';
-import { texts } from './ui/texts/index.ts';
+import { giveUp, watchLoading } from './ui/loading.ts';
 import { buildShaders, warmUp } from './warm-up.ts';
 import { Sunset } from './world/light.ts';
 import { fetchSky } from './world/sky.ts';
@@ -25,7 +24,8 @@ const element = (id: string) => document.getElementById(id)!;
 
 async function start() {
   watchLoading();
-  const renderer = new THREE.WebGLRenderer({ canvas: element('view') as HTMLCanvasElement, antialias: true, powerPreference: 'high-performance', outputBufferType: THREE.HalfFloatType });
+  const canvas = element('view') as HTMLCanvasElement;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', outputBufferType: THREE.HalfFloatType });
   renderer.shadowMap.enabled = true;
   performance.mark('renderer');
 
@@ -96,13 +96,15 @@ async function start() {
     renderer.render(scene, chase.camera);
   };
   renderer.setAnimationLoop(frame);
+  // Photos leave our memory once the graphics card has them, so after this there is nothing to draw from.
+  canvas.addEventListener('webglcontextlost', () => { renderer.setAnimationLoop(null); giveUp('lost'); });
 
   element('loading').hidden = true;
   game.open({ renderer, director, loft, input, resize, sit, forget: () => chase.reset() });
-  if (import.meta.env.DEV) Object.assign(window, { holub: { city, renderer, scene, sunset, chase, director, loft, effects, flight: () => flight } });
+  if (import.meta.env.DEV) Object.assign(window, { holub: { game, city, renderer, scene, sunset, chase, director, loft, effects, flight: () => flight } });
 }
 
 start().catch((error) => {
   console.error(error);
-  element('loading').textContent = texts().loading.failed;
+  giveUp(document.createElement('canvas').getContext('webgl2') ? 'failed' : 'old');
 });

@@ -8,7 +8,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--dark); color: var(--light); font: 400 1.0625rem/1.45 var(--text); }
 [hidden] { display: none !important; }
-#view { display: block; width: 100vw; height: 100vh; }
+/* Not just 100vh: on a phone that is taller than the picture we draw, while the browser shows its bars. */
+#view { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 :focus-visible, html[data-input=pad] :focus { outline: 2px solid var(--sun); outline-offset: 4px; }
 
@@ -84,7 +85,7 @@ html[data-input=touch] #captions { bottom: 190px; }
 body:not([data-phase=flying]) #touch { display: none; }
 
 /* Dialogs */
-dialog { width: min(400px, calc(100vw - 32px)); max-height: calc(100vh - 24px); padding: 30px 34px; border: 0; background: var(--dark); color: var(--light); }
+dialog { width: min(400px, calc(100vw - 32px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); padding: 30px 34px; border: 0; background: var(--dark); color: var(--light); }
 dialog[open] { display: grid; gap: 10px; }
 dialog::backdrop { background: #17111a59; }
 dialog h2 { margin: 0 0 10px; font: 700 2.375rem/1.05 var(--title); }
@@ -144,6 +145,12 @@ footer a { color: inherit; pointer-events: auto; }
   dialog { padding: 14px 24px; }
   dialog[open] { gap: 2px; }
   dialog h2 { margin: 0; font-size: 1.625rem; }
+  /* The newspaper needs the height more than the row under it. */
+  .actions { gap: 0 16px; padding: 4px 12px; }
+  .actions .button { font-size: 1rem; }
+  .outcome { max-width: none; margin: 0; }
+  #rank { font-size: 1.25rem; }
+  #next, #gains { display: none; }
 }
 /* Set by the player or, unless changed, by the device. */
 html[data-motion=reduced] :is(.sheet, #loading i) { animation: none; }

@@ -62,14 +62,14 @@ export function presetOptions(preset: PresetName): Decided {
 }
 const DECIDED = ['bindings', 'assist', 'restartHold', 'mouseSteer', 'invertClimb'] as const;
 
-/** Fresh options. On a touch device the Simple preset comes first. */
-export function defaultOptions(touch = false): Options {
+/** Fresh options. On a touch device the Simple preset comes first, and a weak device starts with fewer downloads. */
+export function defaultOptions(touch = false, weak = touch): Options {
   const preset = touch ? 'simple' : 'classic';
   const saver = (globalThis.navigator as { connection?: { saveData?: boolean } } | undefined)?.connection?.saveData;
   return {
     ...presetOptions(preset), preset, base: preset, letters: {}, landingMark: true, diveToggle: false, flapToggle: false,
     mouseSpeed: 1, stickSpeed: 1, keyTurn: 'medium', deadZone: 0.16, invertTurn: each(false), touchSize: 1, touchHand: 'right',
-    quality: 'auto', frameLimit: 60, download: saver ? 'saver' : 'normal', cameraDistance: 'normal', closeUps: true,
+    quality: 'auto', frameLimit: 60, download: saver || weak ? 'saver' : 'normal', cameraDistance: 'normal', closeUps: true,
     volume: 0.7, muted: false, muteHidden: true, music: 1, city: 1, pigeon: 1, voices: 1,
     textSize: 1, motion: 'system', shake: 0.3, tilt: 0.5, movingMenu: true, subtitles: true, contrast: false,
     language: 'auto',
@@ -108,8 +108,8 @@ export const RANGES = {
 const SWITCHES = ['landingMark', 'restartHold', 'diveToggle', 'flapToggle', 'mouseSteer', 'closeUps', 'muted', 'muteHidden', 'movingMenu', 'subtitles', 'contrast'] as const satisfies (keyof Options)[];
 
 /** Reads saved options that may be old, damaged or from another version. */
-export function readOptions(raw: unknown, touch = false): Options {
-  const fresh = defaultOptions(touch);
+export function readOptions(raw: unknown, touch = false, weak = touch): Options {
+  const fresh = defaultOptions(touch, weak);
   if (!raw || typeof raw !== 'object') return fresh;
   const saved = raw as Record<string, unknown>;
   const base = PRESETS.find((preset) => preset === saved.base) ?? fresh.base;

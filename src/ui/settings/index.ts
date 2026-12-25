@@ -1,6 +1,7 @@
 /** Settings, as a panel that opens over anything. Every change applies at once. */
 import type { Code, Side } from '../../input/actions.ts';
 import { on } from '../../game/events.ts';
+import { onTouch, weakDevice } from '../../game/device.ts';
 import { defaultOptions } from '../../game/options.ts';
 import { choosePreset, getOptions, store } from '../../game/settings.ts';
 import { language, texts } from '../texts/index.ts';
@@ -199,7 +200,7 @@ export class SettingsScreen {
       this.deed('relearn', [t.relearn], () => { this.hooks.relearn(); return t.relearnDone; }),
       this.deed('reset', t.reset, () => {
         // The language stays, or the player could face a screen they cannot read.
-        store({ ...defaultOptions(matchMedia('(pointer: coarse)').matches), language: getOptions().language });
+        store({ ...defaultOptions(onTouch(), weakDevice()), language: getOptions().language });
         return t.resetDone;
       }),
       this.deed('wipe', t.wipe, () => { this.hooks.wipe(); return texts().settings.wipeDone; }, { ask: t.wipeAsk, yes: t.wipeYes, no: t.wipeNo }),

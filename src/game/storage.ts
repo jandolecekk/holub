@@ -1,6 +1,7 @@
 /** Remembers settings, the best score and the career. Works without localStorage, only until the page closes. */
 import { freshCareer, readCareer } from './career.ts';
 import type { Career } from './career-types.ts';
+import { onTouch, weakDevice } from './device.ts';
 import { defaultOptions, readOptions, type Options, type Quality } from './options.ts';
 
 export type { Quality };
@@ -10,8 +11,7 @@ const KEY = 'holub', VERSION = 3;
 
 export interface Store { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem?(key: string): void }
 
-const fresh = (): Saved => ({ best: 0, learned: [], options: defaultOptions(onTouch()), career: freshCareer() });
-const onTouch = () => typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
+const fresh = (): Saved => ({ best: 0, learned: [], options: defaultOptions(onTouch(), weakDevice()), career: freshCareer() });
 
 export class Memory {
   readonly saved: Saved;
@@ -27,7 +27,7 @@ export class Memory {
       if (typeof raw.best === 'number' && Number.isFinite(raw.best)) this.saved.best = Math.max(0, raw.best);
       if (Array.isArray(raw.learned)) this.saved.learned = raw.learned.filter((item) => typeof item === 'string');
       // Before version 2 volume, muted and quality lay next to the score, under the names they still have.
-      this.saved.options = readOptions('options' in raw ? raw.options : raw, onTouch());
+      this.saved.options = readOptions('options' in raw ? raw.options : raw, onTouch(), weakDevice());
       // Version 3 added the career. Older saves start a new one.
       this.saved.career = readCareer(raw.career);
     } catch { /* blocked or damaged: defaults are fine */ }
