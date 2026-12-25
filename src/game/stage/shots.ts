@@ -14,7 +14,7 @@ export interface Shot {
 /** What the pigeon does there: place on the ledge, where it looks, whether it sits low. */
 export interface Act { along: number; turn: number; low: number }
 
-const BASE: Shot = { right: -0.25, up: 1.0, back: 2.9, yaw: 1, pitch: -6.2, fov: 42, aside: 0.17, lift: 0.17 };
+const BASE: Shot = { right: -0.25, up: 1.0, back: 2.9, yaw: 1, pitch: -6.2, fov: 42, aside: 0.17, lift: 0.27 };
 export const SHOTS: Record<ScreenId, Shot> = {
   title: BASE,
   daily: { ...BASE, right: -0.5, back: 2.6, yaw: 4, pitch: -8, fov: 37 },

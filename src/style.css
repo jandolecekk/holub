@@ -29,7 +29,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--dark);
 /* Black bars on the title and in the pause; they open when the flight starts. */
 body::before, body::after { content: ""; position: fixed; left: 0; right: 0; height: var(--bar); background: #000; pointer-events: none; transition: translate 0.9s cubic-bezier(0.6, 0, 0.2, 1); }
 body::before { top: 0; translate: 0 -100%; }
-body::after { bottom: 0; translate: 0 100%; }
+body::after { bottom: 0; height: max(var(--bar), var(--foot, 0px)); translate: 0 100%; }
 body[data-phase=loading]::before, body[data-phase=loading]::after, body[data-phase=title]::before, body[data-phase=title]::after, body[data-phase=paused]::before, body[data-phase=paused]::after { translate: none; }
 
 /* In flight: light from above is dimmed a little, so white figures stay readable against the sun. */
@@ -109,7 +109,7 @@ footer a { color: inherit; pointer-events: auto; }
   .actions .main { padding: 11px 22px; }
 }
 @media (max-width: 600px) {
-  :root { --edge: 16px; }
+  :root { --edge: 16px; --bar: 5vh; }
   .score, .time time { font-size: 1.6875rem; }
   .score { line-height: 40px; }
   .time { left: var(--edge); translate: none; text-align: left; }

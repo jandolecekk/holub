@@ -1,7 +1,7 @@
 /* The menu: film titles over one long shot. The picture keeps the right half of a wide screen, or the upper part of a tall one.
    Sizes are in rem, and container queries in rem react to the text size, unlike media queries. */
-#menu { position: fixed; z-index: 1; inset: var(--bar) 0 max(var(--bar), var(--foot, 0px)); overflow: hidden auto; overscroll-behavior: contain; scroll-padding: 1.5rem 0 6rem; container: menu / size; background: linear-gradient(90deg, #17111aeb, #17111ad9 34%, #17111a8c 48%, #17111a00 66%); outline: 0 !important; }
-#menu .scene { display: flex; flex-direction: column; width: max(46vw, min(100vw, 26rem)); min-height: 100%; padding: 1.75rem clamp(16px, 2vw, 32px) 0 clamp(16px, 6vw, 96px); }
+#menu { --words: max(46vw, min(100vw, 26rem)); position: fixed; z-index: 1; inset: var(--bar) 0 max(var(--bar), var(--foot, 0px)); overflow: hidden auto; overscroll-behavior: contain; scroll-padding: 1.5rem 0 6rem; container: menu / size; background: linear-gradient(90deg, #17111aeb, #17111ad9 calc(var(--words) * 0.74), #17111aa6 var(--words), #17111a00 calc(var(--words) * 1.42)); outline: 0 !important; }
+#menu .scene { display: flex; flex-direction: column; width: var(--words); min-height: 100%; padding: 1.75rem clamp(16px, 2vw, 32px) 0 clamp(16px, 6vw, 96px); }
 #menu .scene.enter { animation: menu-in 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
 @keyframes menu-in { from { opacity: 0; transform: translateX(-14px); } }
 #menu h1 { margin: 0 0 0.75rem; font: 700 min(3.25rem, 13vw)/1 var(--title); letter-spacing: -0.01em; overflow-wrap: break-word; }
@@ -16,11 +16,13 @@
 #menu dd { margin: 0; }
 #menu .button { min-height: 2.75rem; }
 #menu .button.main { align-self: flex-start; }
+/* Words line up with the title; only filled buttons have sides. */
+#menu .button:not(.main) { padding-inline: 0; }
 
 /* The way on and the way back stay in reach while the rest scrolls, unless large text would leave no room for the rest. */
 #menu .deeds { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.75rem; margin-top: auto; padding: 1.5rem 0 0.75rem; }
 @container menu (min-height: 20rem) {
-  #menu .deeds { position: sticky; bottom: 0; z-index: 2; background: linear-gradient(#17111a00, #17111af2 1.25rem); }
+  #menu .deeds { position: sticky; bottom: 0; z-index: 2; background: linear-gradient(#17111a00, var(--dark) 1.25rem); }
 }
 /* What was said last, as a subtitle in the pigeon's half, so it never covers a button. */
 #menu-said { position: fixed; z-index: 2; right: var(--edge); bottom: calc(max(var(--bar), var(--foot, 0px)) + 1rem); max-width: min(26rem, 44vw); margin: 0; padding: 0.4rem 1rem; background: var(--shade); font-size: 1.1875rem; pointer-events: none; }
@@ -31,7 +33,7 @@
 #menu[data-screen=title] h1 { margin: 0; font-size: min(clamp(3rem, 13vmin, 8.25rem), 17vw); line-height: 0.92; letter-spacing: -0.015em; text-shadow: 0 2px 24px #17111a80; }
 #menu[data-screen=title] h1 span { display: block; }
 #menu[data-screen=title] p { margin: 0; }
-#menu nav ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr)); gap: 0 1.25rem; max-width: 24rem; }
+#menu nav ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr)); gap: 0 1.25rem; max-width: 24rem; }
 #menu nav .button { color: var(--soft); text-decoration-color: transparent; }
 #menu nav .button:is(:hover, :focus) { color: var(--sun); text-decoration-color: var(--sun); }
 #menu .dare { padding-left: 1rem; box-shadow: inset 2px 0 var(--sun); }
@@ -80,7 +82,8 @@
 @media (max-width: 760px) and (orientation: portrait) {
   #menu { top: 42vh; background: linear-gradient(#17111a00, #17111ad1 2.5rem, #17111af2 6rem); mask-image: linear-gradient(transparent, #000 1.5rem); scroll-padding-top: 2rem; }
   #menu .scene, #menu[data-screen=page] .scene { width: 100%; padding-top: 2.25rem; }
-  #menu[data-screen=title] { top: 34vh; }
+  #menu[data-screen=title] { top: 40vh; }
+  #menu[data-screen=title] h1 { font-size: min(3rem, 14vw); }
   #menu[data-screen=page] { top: var(--bar); background: var(--dark); }
   #menu h1 { font-size: min(2.5rem, 12vw); }
   #menu-said { left: 16px; right: 16px; top: calc(var(--bar) + 1rem); bottom: auto; max-width: none; text-align: center; }
@@ -90,8 +93,12 @@
   #menu .scene { padding-top: 0.75rem; }
   #menu h1 { font-size: min(2.25rem, 12vw); }
   #menu[data-screen=title] .scene { gap: 0.25rem; padding-bottom: 0.5rem; }
-  #menu[data-screen=title] h1 { font-size: 2.75rem; }
+  #menu[data-screen=title] h1 { font-size: min(2.5rem, 7.2vw); line-height: 1; }
+  #menu[data-screen=title] h1 span { display: inline; }
+  #menu nav .button { min-height: 2.75rem; padding-block: 0.25rem; }
   #menu .deeds { padding: 0.75rem 0 0.375rem; }
+  #menu .dare { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.25rem; }
+  #menu[data-screen=title] .dare p { font-size: 1rem; }
 }
 
 html[data-motion=reduced] #menu .scene { animation: none; }
