@@ -1,6 +1,6 @@
 /** Small ads in the evening paper: what has to happen, and a watch that notices when it does. Pure logic. */
 import type { Mission, MissionId } from './career-types.ts';
-import type { TargetKind } from './events.ts';
+import type { GameEvents, TargetKind } from './events.ts';
 import { LONG_DROP, ROUND_SECONDS, type Round, type ScoredHit } from './round.ts';
 
 type Point = readonly [x: number, z: number];
@@ -16,6 +16,11 @@ export const MISSION_LIST: readonly Mission[] = [
   // The clock itself hangs too close to the memorial of the 27 executed.
   { id: 'nine', secret: false, place: null, steps: 1 },
   { id: 'hercules', secret: false, place: [-417, -436.4], steps: 3 },
+  { id: 'colleagues', secret: false, place: [-342.8, 244.2], steps: 2 },
+  { id: 'again', secret: false, place: null, steps: 2 },
+  { id: 'stowaway', secret: false, place: [-60, 570], steps: 10 }, // seconds on the roof
+  { id: 'post', secret: false, place: [549, -94], steps: 2 }, // the letter waits on Old Town Square
+  { id: 'tour', secret: false, place: [-221, -7.5], steps: 4 },
   { id: 'decent', secret: true, place: null, steps: 1 },
   { id: 'inventory', secret: true, place: null, steps: 5 },
 ];
@@ -35,6 +40,9 @@ export function onCharlesBridge(x: number, z: number): boolean {
   });
 }
 
+/** A tourist this near the penguins counts as somebody nearby, metres. */
+const NEIGHBOURS = 90;
+const PENGUINS = 'Tučňáci';
 const LAST_SECONDS = 5;
 /** Two hits closer than this are the same statue. */
 const SAME_STATUE = 20;
@@ -48,6 +56,7 @@ export class MissionWatch {
   private readonly onBridge = new Set<string>();
   private readonly kafkas: Point[] = []; private readonly hercules: Point[] = [];
   private cake = false;
+  private penguins: Point | null = null; private washings = 0; private riding = 0; private letter = false; private grouped = 0;
 
   constructor(active: readonly MissionId[]) { this.left = new Set(active); }
 
@@ -61,7 +70,11 @@ export class MissionWatch {
       if (hit.name === 'Franz Kafka') another(this.kafkas, hit);
       if (hit.name.startsWith('Herkul')) another(this.hercules, hit);
     }
+    if (hit.name === PENGUINS) this.penguins = null;
+    if (hit.kind === 'car') this.washings = Math.max(this.washings, hit.rewashed ? 2 : 1);
+    this.grouped = Math.max(this.grouped, hit.groupHits ?? 0);
     const found = this.settle();
+    if (this.penguins && hit.kind === 'tourist' && Math.hypot(hit.x - this.penguins[0], hit.z - this.penguins[1]) < NEIGHBOURS) found.push(...this.finish('colleagues'));
     if (hit.kind === 'wedding' && hit.fall >= LONG_DROP) found.push(...this.finish('white'));
     if (round.elapsed >= ROUND_SECONDS - LAST_SECONDS) found.push(...this.finish('nine'));
     if (this.cake && hit.kind === 'tourist') found.push(...this.finish('tradition'));
@@ -73,6 +86,23 @@ export class MissionWatch {
     this.round = round;
     if (food === 'trdelník' && !round.over) this.cake = true;
     return [];
+  }
+
+  /** Flew low past the penguins without a dropping. */
+  pass({ x, z }: GameEvents['pass'], round: Round) { if (!round.over) this.penguins = [x, z]; }
+
+  ride({ seconds, over }: GameEvents['ride'], round: Round): MissionId[] {
+    this.round = round;
+    if (round.over) return [];
+    this.riding = seconds;
+    const found = this.settle();
+    if (over) this.riding = 0;
+    return found;
+  }
+
+  post({ state }: GameEvents['letter'], round: Round): MissionId[] {
+    this.round = round; this.letter = state === 'taken';
+    return state === 'delivered' && !round.over ? this.finish('post') : [];
   }
 
   /** Call when the time is up. A round that was left early does not count as decent. */
@@ -96,6 +126,11 @@ export class MissionWatch {
       case 'bridge': return this.onBridge.size;
       case 'kafka': return this.kafkas.length;
       case 'hercules': return this.hercules.length;
+      case 'colleagues': return this.penguins ? 1 : 0;
+      case 'again': return this.washings;
+      case 'stowaway': return this.riding;
+      case 'post': return this.letter ? 1 : 0;
+      case 'tour': return this.grouped;
       case 'tradition': return this.cake ? 1 : 0;
       default: return 0;
     }

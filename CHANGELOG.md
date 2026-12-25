@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Five new tasks from the street: penguins, a car washed twice, a tram ride, a letter for the Castle and a tour group
+- The surprise of a round now happens in the street: a tour, a wedding or a shower. A light shows where the wedding and the letter are
+- Sound follows the wings you see, and there is rain, a tram bell, a car alarm, a crowd and a flock
+- A short slow motion on special hits, off with reduced motion
+- Scanned statues on Charles Bridge are credited in About
 - Streets that react: rides on tram roofs, a car owner who washes again, a tour group with a guide, a letter for the Castle, showers with umbrellas
 - River and town shadows are prepared about three seconds faster while loading
 - Checks on every push, credits for every outside asset, notes on how the game is built

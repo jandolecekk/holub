@@ -54,6 +54,8 @@ export function setLandingMark(on: boolean): void { landingMark = on; }
 let current: Life | null = null;
 /** Starts something unusual near the pigeon. Returns false when there is no room for it here. */
 export function startSurprise(kind: StreetSurprise): boolean { return current?.surprise(kind) ?? false; }
+/** 0 to 1: how much of a crowd the pigeon hears around it. */
+export function crowdAround(): number { return current?.murmur() ?? 0; }
 let letterOut = false;
 /** Puts the letter for the Castle on Old Town Square, or takes it away. Off until a task asks for it. */
 export function setLetter(on: boolean): void { letterOut = on; if (!on) current?.recallLetter(); }
@@ -64,6 +66,8 @@ export function targetAhead(x: number, z: number, yaw: number, reach: number): {
 /** Would a dropping released right now hit somebody or something? */
 export function onTarget(): boolean { return current?.locked ?? false; }
 
+/** Seconds a light shows where a wedding has just stepped out. */
+const LURE = 25;
 interface Falling extends Body { filmed: boolean; age: number; /** Where it is heading. */ goal: Contact | null }
 
 type Found =
@@ -99,7 +103,7 @@ class Life {
   private readonly launch = new Launch(); private aimed: Body | null = null; private held: object | null = null; private readonly counts = new Map<string, number>();
   private sincePause = PAUSE;
   private readonly penguins: Pass | null; private readonly penguinsAt: { x: number; y: number; z: number } | null; private readonly ride = new Ride<TramCar>(); private readonly letter: Letter | null;
-  private readonly envelope = envelopeMesh(); private readonly goal = goalMesh(); private readonly shower = new Shower();
+  private readonly envelope = envelopeMesh(); private readonly goal = goalMesh(); private readonly lure = goalMesh(); private lureFor = 0; private readonly shower = new Shower();
 
   constructor(context: GameContext, routes: Routes, cast: Cast, models: Models) {
     this.context = context; this.quiet = routes.quiet;
@@ -121,7 +125,7 @@ class Life {
     this.flocks = new Flock(net, footing, heights);
     this.flocks.onBurst = (at) => emit('flock', { x: at.x, y: at.y, z: at.z, count: at.count });
     this.penguinsAt = findPenguins(city, footing); this.penguins = this.penguinsAt && new Pass(this.penguinsAt);
-    this.letter = planLetter(routes, footing);
+    this.letter = planLetter(city, routes, footing);
     setMovingRoofs((x, z) => roofAt(this.roofs(), x, z));
     this.food = new Food(net, layout.tables, footing, models);
 
@@ -133,7 +137,7 @@ class Life {
     const { group } = this;
     group.name = 'life';
     this.bubbles = new Bubbles(group);
-    group.add(this.people.group, this.cars.group, this.trams.group, this.terraces.group, this.wedding.group, this.food.group, this.flocks.group, this.envelope, this.goal, this.shower.group, this.splats.group, this.blobs, this.mark.group, this.closeUp.mesh, this.closeUp.probe);
+    group.add(this.people.group, this.cars.group, this.trams.group, this.terraces.group, this.wedding.group, this.food.group, this.flocks.group, this.envelope, this.goal, this.lure, this.shower.group, this.splats.group, this.blobs, this.mark.group, this.closeUp.mesh, this.closeUp.probe);
     scene.add(group);
     // Done once ahead of time, because the first look at the whole city is slow.
     this.skin.patch({ t: 0, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, water: false }, new THREE.Vector3(0, -1, 0), 1);
@@ -192,27 +196,44 @@ class Life {
       if (news) emit('letter', { state: news, seconds: Math.min(LETTER_SECONDS, news === 'taken' ? 0 : letter.last), x: f.x, y: f.y, z: f.z });
     }
     const shown = letter !== null && (letter.carried || (letterOut && letter.waiting));
-    this.envelope.visible = shown; this.goal.visible = shown && letter!.carried;
+    this.envelope.visible = shown; this.goal.visible = shown;
     if (shown) {
       // On the paving it lies with one corner up; on the way it hangs under the feet.
       if (letter!.carried) { this.envelope.position.set(f.x, f.y - 0.3, f.z); this.envelope.rotation.set(0.5, -f.yaw, 0); this.envelope.scale.setScalar(1); }
       else { this.envelope.position.set(letter!.from.x, letter!.from.y + 0.12, letter!.from.z); this.envelope.rotation.set(-1.2, 0.6, 0); this.envelope.scale.setScalar(2.4); }
-      this.goal.position.set(letter!.to.x, letter!.to.y + 0.1, letter!.to.z);
+      // First the light shows where the letter lies, then where it should go. The ring is as wide as the place counts.
+      const { x, y, z } = letter!.carried ? letter!.to : letter!.from;
+      this.goal.position.set(x, y + 0.1, z); this.goal.children[0].scale.setScalar(letter!.carried ? 1 : 0.12);
     }
     this.people.openUmbrellas(dt, (party) => { emit('umbrellas', { group: party.id, hits: party.hits }); if (party.leader) this.speakPerson('guide', party.leader); });
     this.shower.update(dt);
+    this.lureFor -= dt; this.lure.visible = this.lureFor > 0;
   }
 
   surprise(kind: StreetSurprise): boolean {
     const f = this.context.flight();
     let at: { x: number; y: number; z: number } | null = null;
-    if (kind === 'wedding') at = this.wedding.bring(f);
+    if (kind === 'wedding') { at = this.wedding.bring(f, (s) => this.room(s)); if (at) { this.lureFor = LURE; this.lure.position.set(at.x, at.y + 0.1, at.z); this.lure.children[0].scale.setScalar(0.35); } }
     else if (kind === 'tour') at = this.people.bringTour(f);
     else if (!this.shower.raining) { this.shower.start(24, this.people.spots(46, f)); this.people.rain(22); at = f; }
     if (at) emit('surprise', { kind, x: at.x, y: at.y, z: at.z });
     return at !== null;
   }
   recallLetter() { this.letter?.drop(); }
+
+  /** How far one can see from a spot on average, 60 metres at most. In a dark courtyard nobody finds the wedding. */
+  private room({ x, y, z }: { x: number; y: number; z: number }): number {
+    const { heights } = this.context.city; let sum = 0;
+    for (let k = 0; k < 16; k++) { let d = 2; while (d < 60 && heights.surface(x + Math.cos(k * 0.3927) * d, z + Math.sin(k * 0.3927) * d) < y + 6) d += 3; sum += d; }
+    return sum / 16;
+  }
+
+  /** Everybody within 40 metres counts, the closer the more. */
+  murmur(): number {
+    const f = this.context.flight(); let sum = 0;
+    for (const p of this.people.near) if (!p.hidden) sum += Math.max(0, 1 - Math.hypot(p.x - f.x, p.y - f.y, p.z - f.z) / 40);
+    return Math.min(1, sum / 12);
+  }
 
   ahead(x: number, z: number, yaw: number, reach: number) { return ahead(x, z, yaw, reach, this.people.soon(1.5)); }
 
@@ -386,7 +407,7 @@ class Life {
         this.witness(at, 12, 0.4, guests[0] ?? null);
         return this.hit('terrace', null, at, { site: table.site, target: table.site, times: this.count('terrace', table.site) });
       }
-      case 'arch': this.wedding.celebrate(null); this.confetti(c); this.speak('wedding', () => ({ x: at.x, y: at.y + 0.5, z: at.z })); return this.hit('wedding', null, at);
+      case 'arch': this.lureFor = 0; this.wedding.celebrate(null); this.confetti(c); this.speak('wedding', () => ({ x: at.x, y: at.y + 0.5, z: at.z })); return this.hit('wedding', null, at);
       case 'city': {
         this.splats.lay(c, path, 0.7 + Math.random() * 0.35);
         const witnesses = this.witness({ x: c.x, y: c.y, z: c.z }, 7, 0.2, null);
@@ -403,7 +424,7 @@ class Life {
     else if (person.then.includes('sleeve')) setTimeout(() => { if (person.mood === 'sleeve') this.speakPerson('sleeve', person); }, 6000);
     const { party } = person;
     if (party?.guided && party.leader && party.leader !== person) { const guide = party.leader; setTimeout(() => this.speakPerson('guide', guide), 2600); }
-    if (person.role === 'wedding') { this.wedding.celebrate(person); this.confetti({ t: 0, ...at, nx: 0, ny: 1, nz: 0, water: false }); }
+    if (person.role === 'wedding') { this.lureFor = 0; this.wedding.celebrate(person); this.confetti({ t: 0, ...at, nx: 0, ny: 1, nz: 0, water: false }); }
     this.witness(at, 11, 0.35, person, suspect);
     const site = person.site ?? undefined;
     this.hit(person.role, null, at, person.role === 'terrace' ? { site, target: site, times: site === undefined ? person.hits : this.count('terrace', site) } : { target: person.id, times: person.hits, unseen, group: party?.guided ? party.id : undefined, groupHits: party?.guided ? party.hits : undefined });
@@ -455,16 +476,29 @@ function envelopeMesh(): THREE.Mesh {
   return mesh;
 }
 
-/** Where the letter should go: a ring on the ground and a faint pillar of light that can be seen across the river. */
+/** Where the letter lies or should go: a ring on the ground and a faint pillar of light that can be seen across the river. */
 function goalMesh(): THREE.Group {
-  const group = new THREE.Group(), light = (opacity: number) => new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity, depthWrite: false, fog: false, side: THREE.DoubleSide });
-  const pillar = light(0.3);
-  pillar.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUp = uv.y;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= pow(1.0 - vUp, 1.6);');
-  };
-  pillar.defines = { USE_UV: '' };
-  group.add(new THREE.Mesh(new THREE.RingGeometry(23.2, 24, 72).rotateX(-Math.PI / 2), light(0.6)), new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 130, 20, 1, true).translate(0, 65, 0), pillar));
+  const group = new THREE.Group();
+  const ring = new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.6, depthWrite: false, fog: false });
+  // Brightest in the middle, so it has no edges, and faint for a pigeon right next to it. Far away it grows wider, or nobody would find it across the river.
+  const pillar = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    vertexShader: `varying float vUp, vFacing, vNear;
+      void main() {
+        float far = length((modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz), wide = max(1.0, far / 130.0);
+        vUp = uv.y; vec4 p = modelViewMatrix * vec4(position * vec3(wide, 1.0, wide), 1.0);
+        vec3 n = normalize(normalMatrix * normal); vFacing = dot(normalize(n - viewMatrix[1].xyz * dot(n, viewMatrix[1].xyz)), normalize(vec3(-p.xyz) - viewMatrix[1].xyz * dot(-p.xyz, viewMatrix[1].xyz)));
+        vNear = smoothstep(30.0, 260.0, length(p.xyz)); gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: `varying float vUp, vFacing, vNear;
+      void main() {
+        // Far away it stands against the bright evening sky, so it has to be brighter than that.
+        float core = max(vFacing, 0.0), up = max(1.0 - vUp, 0.0);
+        gl_FragColor = vec4(mix(vec3(1.0, 0.5, 0.12), vec3(1.0, 0.93, 0.7), pow(core, 4.0)) * mix(1.0, 4.0, vNear), pow(core, 2.0) * pow(up, 0.7) * mix(0.2, 1.0, vNear));
+        #include <colorspace_fragment>
+      }`,
+  });
+  group.add(new THREE.Mesh(new THREE.RingGeometry(23.2, 24, 72).rotateX(-Math.PI / 2), ring), new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 130, 24, 1, true).translate(0, 65, 0), pillar));
   group.visible = false; group.userData.playerOnly = true;
   return group;
 }
