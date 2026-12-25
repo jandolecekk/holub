@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { HeightField } from '../src/city/height-field.ts';
+import { packTrue } from '../src/city/near/blocks.ts';
 import { Cuts } from '../src/city/near/cut.ts';
 import { LAYERS } from '../src/city/near/details.ts';
 import { CELL, KINDS, VERSION, pack, toCut, unpack, type NearIndex, type Surface } from '../src/city/near/format.ts';
@@ -98,11 +99,46 @@ test('far cells leave memory when it is full', async () => {
   assert.ok(near.stats.cells >= 5, 'they come back');
 });
 
+/** The graphics card, once the first frame was drawn. */
+const draw = (near: NearCity, initTexture: (t: THREE.Texture) => void = () => {}) => near.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.onBeforeRender({ initTexture } as never, null as never, null as never, null as never, null as never, null as never); });
+const partly = (near: NearCity) => near.index.cells.map(({ column, row }) => ({ column, show: (near.cuts.own.image.data as Uint8Array)[(row - near.cuts.showRow) * near.cuts.showColumns + column - near.cuts.showColumn] / 255 }));
+
+test('after a jump what is loaded is there at once, and what is late comes alone and quickly', async () => {
+  const { near, look } = town(30), late = town(30);
+  for (const t of [near, late.near]) { await t.warmUp(new THREE.Vector3(10, 10, 24)); draw(t); }
+  await look(10, 200); await look(25 * CELL, 300); // the whole row is loaded by now
+  await look(10, 1);
+  const now = partly(near), gone = now.filter((c) => c.column > 20);
+  assert.ok(now.slice(0, 3).every((c) => c.show === 1) && gone.every((c) => c.show === 0), JSON.stringify(now));
+  late.near.eager = false; await late.look(10, 3);
+  // Far from anything loaded: the cells come one after the other, the nearest first.
+  let most = 0, first = -1;
+  for (let i = 0; i < 160; i++) { await late.look(25 * CELL + 10, 1); await new Promise((r) => setTimeout(r)); const fading = partly(late.near).filter((c) => c.show > 0 && c.show < 1 && Math.abs(c.column - 25) * CELL < 100); most = Math.max(most, fading.length); if (first < 0 && fading.length) first = fading[0].column; }
+  assert.equal(most, 1); assert.equal(first, 25);
+  assert.ok(partly(late.near).filter((c) => Math.abs(c.column - 25) < 3).every((c) => c.show === 1));
+});
+
+for (const speed of [15, 35]) test(`at ${speed} m/s every cell is there before it is near, even when it takes 0.8 s to load`, async () => {
+  const { near } = town(60), camera = new THREE.PerspectiveCamera(), late: { due: number; go: () => void }[] = [];
+  const own = (near as unknown as { source: CellSource }).source;
+  await near.warmUp(new THREE.Vector3(10, 10, 24)); draw(near); near.eager = false;
+  (near as unknown as { source: CellSource }).source = { cell: async (...asked) => { await new Promise<void>((go) => late.push({ due: clock + 800, go })); return own.cell(...asked); } };
+  let nearest = Infinity;
+  for (let x = 10; x < 50 * CELL; x += speed * 0.016) {
+    clock += 16; camera.position.set(x, 10, 24); camera.rotation.y = -Math.PI / 2; camera.updateMatrixWorld(); near.update(camera);
+    for (const l of late.splice(0)) if (l.due <= clock) l.go(); else late.push(l);
+    await new Promise((r) => setImmediate(r));
+    for (const { column, show } of partly(near)) if (show < 1 && column * CELL > x) nearest = Math.min(nearest, column * CELL - x);
+  }
+  assert.ok(nearest > 150, `a cell was not finished at ${nearest.toFixed(0)} m`);
+});
+
 test('one picture per frame goes to the graphics card and its cell waits for it', async () => {
   const { near, look, cells } = town(1), sent: THREE.Texture[] = [];
+  draw(near, (t) => sent.push(t)); (near as unknown as { opening: boolean }).opening = false; await look(10, 1); clock += 1100;
+  for (const e of (near as unknown as { order: { state: string }[] }).order) e.state = 'away';
   const page = { width: 8, height: 8, data: new Uint8Array(256).fill(200) };
   (near as unknown as { source: CellSource }).source = { cell: async () => prepare(unpack(pack({ column: 0, row: 0, pages: [0, 1].map(() => ({ width: 8, height: 8, webp: Uint8Array.of(1) })), surfaces: [0, 1].map((p) => quad('plaster', 0, 2, 0, 40, 40, { page: p, uv: new Float32Array(8) })) }).buffer), [page, page], 0, 0) };
-  near.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.onBeforeRender({ initTexture: (t: THREE.Texture) => sent.push(t) } as never, null as never, null as never, null as never, null as never, null as never); });
   await look(10, 1); await new Promise((r) => setTimeout(r, 5));
   assert.ok(cells().every((m) => !m.visible));
   await look(10, 1); assert.equal(sent.length, 1); assert.equal(near.stats.cells, 0);
@@ -126,6 +162,47 @@ test('a window is lit as a whole, a leaf card knows its corners', () => {
   assert.deepEqual([0, 1, 2, 3].map((i) => of(card + i) % 4).sort(), [0, 1, 2, 3]);
   assert.equal(Math.abs((of(card) % 4) - (of(card + 2) % 4)), 2, 'corners across lie opposite each other');
   assert.equal(of(start('leaves', 1)), NO_CARD);
+});
+
+test('packed pictures are an eighth of the size in every size', () => {
+  const page = { width: 1004, height: 716, data: new Uint8Array(1004 * 716 * 4).fill(120) }, file = () => unpack(pack({ column: 0, row: 0, pages: [{ width: 1004, height: 716, webp: Uint8Array.of(1) }], surfaces: [quad('plaster', 0, 0, 0, 9, 9, { page: 0, uv: new Float32Array(8) })] }).buffer);
+  const [levels] = prepare(file(), [page], 0, 0, true).pages;
+  for (const { width, height, data } of levels) assert.equal(data.length, Math.ceil(width / 4) * Math.ceil(height / 4) * 8);
+  assert.deepEqual([levels[1].width, levels[1].height, levels.length], [502, 358, 6]);
+});
+
+test('packed paving keeps its colour, and black stays black', () => {
+  // Dark and almost even, as between two setts of the photographed ground: the worst case for 5 and 6 bits.
+  const side = 64, data = new Uint8Array(side * side * 4).fill(255), tone = (x: number, y: number) => [74 + x / 9 + (y % 3), 68 + x / 10 + (y % 3), 60 + y / 11 + (x % 2)];
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) data.set(y < 4 ? [0, 0, 0] : tone(x, y).map(Math.round), (y * side + x) * 4);
+  const blocks = new Uint32Array(packTrue(data, side, side).buffer), ends = (v: number) => [((v >> 11) * 527 + 23) >> 6, (((v >> 5) & 63) * 259 + 33) >> 6, ((v & 31) * 527 + 23) >> 6];
+  let worst = 0, sum = 0;
+  for (let i = 16; i < 256; i++) {
+    const p = blocks[i * 2] & 65535, q = blocks[i * 2] >>> 16, a = ends(p), b = ends(q), mix = p > q ? [0, 1, 1 / 3, 2 / 3] : [0, 1, 0.5, NaN], off = [0, 0, 0];
+    for (let k = 0; k < 16; k++) { const w = mix[(blocks[i * 2 + 1] >>> (k * 2)) & 3], from = ((Math.floor(i / 16) * 4 + (k >> 2)) * side + (i % 16) * 4 + (k & 3)) * 4; for (let c = 0; c < 3; c++) off[c] += (a[c] + (b[c] - a[c]) * w - data[from + c]) / 16; }
+    const shift = Math.hypot(off[0] - off[1], off[2] - off[1]); worst = Math.max(worst, shift); sum += shift / 240;
+  }
+  assert.ok(sum < 1.2 && worst < 4, `mean ${sum.toFixed(2)}, worst ${worst.toFixed(2)}`);
+  for (let i = 0; i < 16; i++) assert.deepEqual([blocks[i * 2], blocks[i * 2 + 1]], [0, 0xffffffff]);
+});
+
+test('a shop is open or closed as a whole and knows its height', () => {
+  // Three windows a metre apart and one far off, each 3 m high.
+  const window = (x: number): Surface => ({ kind: 'shopglass', position: Float32Array.of(x, 1, 5, x + 2, 1, 5, x + 2, 4, 5, x, 4, 5), normal: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1), index: Uint32Array.of(0, 1, 2, 0, 2, 3) });
+  const p = ready(0, 0, [window(2), window(5), window(8), window(20)]), of = (i: number) => p.kind[i * 4 + 3];
+  assert.equal(KINDS.at(-1), 'shopglass', 'at the end, or the files of other kinds change their meaning');
+  assert.ok([4, 8].every((i) => of(i) === of(0)) && of(12) !== of(0));
+  assert.deepEqual([0, 2, 9, 11].map((i) => p.uv[i * 2 + 1]), [0, 65535, 0, 65535]);
+  let open = 0; for (let i = 0; i < 400; i++) { const one = ready(0, 0, [window((i % 20) * 2.1), { ...quad('metal', 0, i / 10, 0, 40, 40) }]); if (one.kind[[...Array(8).keys()].find((k) => KINDS[one.kind[k * 4]] === 'shopglass')! * 4 + 3] < 153) open++; }
+  assert.ok(open > 180 && open < 300, `${open} of 400 open`);
+});
+
+test('only paving is packed with care, in every size of the page', () => {
+  const page = { width: 260, height: 132, data: new Uint8Array(260 * 132 * 4) };
+  for (let i = 0; i < page.data.length; i += 4) page.data.set([75 + (i % 7), 69 + (i % 5), 61 + (i % 3), 255], i);
+  const cell = (kind: Surface['kind']) => prepare(unpack(pack({ column: 0, row: 0, pages: [{ width: 260, height: 132, webp: Uint8Array.of(1) }], surfaces: [quad(kind, 0, 0, 0, 9, 9, { page: 0, uv: Float32Array.of(0, 0, 1, 0, 1, 1, 0, 1) })] }).buffer), [{ ...page, data: page.data.slice() }], 0, 0, true).pages[0];
+  const paving = cell('cobble'), wall = cell('plaster');
+  paving.forEach((level, i) => { assert.equal(level.data.length, wall[i].data.length); assert.notDeepEqual(level.data, wall[i].data, `size ${i}`); });
 });
 
 test('smaller pictures keep the light of the large one', () => {
@@ -166,4 +243,11 @@ test('new heights are stood on, and one still flies under a new bridge deck', ()
   assert.ok(after.surface(x, z, 3) < 5, 'under the deck the river counts');
   assert.equal(after.surface(x, z - 2.6), before.surface(x, z - 2.6), '0 keeps the height of the photo');
   assert.equal(after.surface(x + 8, z), before.surface(x + 8, z));
+});
+
+test('a cell reaches only as far as its surfaces, however coarse the scale of its numbers', () => {
+  const wall: Surface = { kind: 'plaster', position: Float32Array.of(3, 0, 5, 40, 0, 5, 40, 12, 44), normal: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1), index: Uint32Array.of(0, 1, 2) };
+  const { reach, size } = prepare(unpack(pack({ column: 0, row: 0, surfaces: [wall], pages: [] }).buffer), [], 0, 0);
+  [3, 40, 5, 44].forEach((wanted, i) => assert.ok(Math.abs(reach[i] - wanted) < 0.01, `${reach}`));
+  assert.ok(size[0] > 100, 'the scale is the same for every cell');
 });

@@ -326,7 +326,8 @@ export class People {
   /** Who is hit answers in a few steps. Returns the neighbour who gets the blame, if any. */
   hit(p: Person): Person | null {
     p.splatLeft = 60; p.hits++;
-    if (p.party) { p.party.hits++; if (p.party.guided && !p.party.opened && p.party.opensIn <= 0) p.party.opensIn = 9; }
+    // Four hits on a group mean four of its people.
+    if (p.party) { if (p.hits === 1) p.party.hits++; if (p.party.guided && !p.party.opened && p.party.opensIn <= 0) p.party.opensIn = 9; }
     let suspect: Person | null = null;
     if (!p.seated && p.role === 'tourist') for (const other of this.near) if (other !== p && !other.seated && !other.hidden && Math.hypot(other.x - p.x, other.z - p.z) < 3.2 && Math.abs(other.y - p.y) < 1) { suspect = other; break; }
     if (suspect && Math.random() < 0.55) {

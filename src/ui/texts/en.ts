@@ -29,6 +29,7 @@ export const en: Texts = {
     },
     coo: ['cooing from above', 'croo, crooo, croo'],
     fall: (metres) => `from ${metres} m up`,
+    again: 'not the same the second time',
     sameDive: 'another one from the same dive',
     tram: (line) => `Tram ${line}`,
   },

@@ -14,6 +14,8 @@ export const ORDINARY: Readonly<Traits> = { maxAmmo: MAX_AMMO, startAmmo: START_
 export const POINTS: Record<TargetKind, number> = { tourist: 100, terrace: 120, car: 150, tram: 200, statue: 250, wedding: 400 };
 export const BONUS = { namedStatue: 150, wedding: 300, longDrop: 200, sameDive: 100 };
 export const LONG_DROP = 40;
+/** Somebody who was hit a moment ago is worth almost nothing, until this many seconds after the last hit. */
+export const AGAIN = { points: 10, seconds: 30 };
 
 const GRAVITY = 9.81, DROP_LIFETIME = 12;
 /** Radians of nose-down pitch. Two limits, so a wobble does not split one dive into two. */
@@ -31,6 +33,8 @@ export interface ScoredHit {
   chain: number;
   /** A car whose owner has washed it again, and how many of one tour group were hit. */
   rewashed?: boolean; groupHits?: number;
+  /** The same person as a moment ago. */
+  again?: boolean;
 }
 
 const NO_KINDS: readonly TargetKind[] = [];
@@ -55,7 +59,7 @@ export class Round {
   private pending: Drop[] = [];
   private dive = 0; private diving = false;
   private readonly diveHits = new Map<number, number>();
-  private readonly names = new Set<string>();
+  private readonly names = new Set<string>(); private readonly people = new Map<number, number>();
 
   constructor({ maxAmmo, startAmmo, comboSeconds }: Traits = ORDINARY) {
     this.maxAmmo = maxAmmo; this.ammo = Math.min(startAmmo, maxAmmo); this.comboSeconds = comboSeconds;
@@ -91,9 +95,18 @@ export class Round {
   }
 
   /** Scores a hit. Returns null when it does not count. */
-  hit({ kind, name, x, y, z, rewashed, groupHits }: GameEvents['hit']): ScoredHit | null {
-    if (this.over || (kind === 'statue' && isMemorial(name))) return null;
+  hit({ kind, name, x, y, z, rewashed, groupHits, person }: GameEvents['hit']): ScoredHit | null {
+    if (this.over || (kind === 'statue' && isMemorial(name, x, z))) return null;
     const drop = this.origin(y), fall = drop ? drop.y - y : 0;
+
+    const last = person === undefined ? undefined : this.people.get(person);
+    if (person !== undefined) this.people.set(person, this.time);
+    if (last !== undefined && this.time - last < AGAIN.seconds) {
+      // Neither starts a combo nor keeps one alive.
+      const scored: ScoredHit = { kind, name, points: AGAIN.points, combo: this.combo, bonuses: [], fall, x, y, z, chain: this.chain, again: true };
+      this.score += scored.points; this.hits.push(scored);
+      return scored;
+    }
 
     const bonuses: BonusKind[] = [];
     let base = POINTS[kind];

@@ -1,7 +1,6 @@
 /** Collects what the builders make and writes public/data/near. */
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
-import sharp from 'sharp';
 import { CUT_NONE, PAGE, VERSION, cellAt, cellName, pack, toCut, type NearIndex, type Page, type Surface } from '../../src/city/near/format.ts';
 import { PLACES, type Core } from './site.ts';
 import type { Out, Patch } from './types.ts';
@@ -105,7 +104,7 @@ async function paint(items: Item[]): Promise<{ pages: Page[]; spots: Map<Patch, 
     const mine = [...spots].filter(([, s]) => s.page === n), width = Math.min(PAGE, up4(Math.max(...mine.map(([p, s]) => s.x + p.w + GAP)))), height = Math.min(PAGE, up4(top)), rgb = new Uint8Array(width * height * 3).fill(110);
     // The border repeats the edge, so smaller versions of the page do not mix neighbours.
     for (const [p, s] of mine) for (let y = -GAP; y < p.h + GAP; y++) for (let x = -GAP; x < p.w + GAP; x++) { const from = (Math.max(0, Math.min(p.h - 1, y)) * p.w + Math.max(0, Math.min(p.w - 1, x))) * 3, to = ((s.y + y) * width + s.x + x) * 3; for (let k = 0; k < 3; k++) rgb[to + k] = p.rgb[from + k]; }
-    pages.push({ width, height, webp: new Uint8Array(await sharp(rgb, { raw: { width, height, channels: 3 } }).webp({ quality: QUALITY, effort: 5, smartSubsample: true }).toBuffer()) });
+    pages.push({ width, height, webp: new Uint8Array(await (await import('sharp')).default(rgb, { raw: { width, height, channels: 3 } }).webp({ quality: QUALITY, effort: 5, smartSubsample: true }).toBuffer()) });
   }
   return { pages, spots };
 }

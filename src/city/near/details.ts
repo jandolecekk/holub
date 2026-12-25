@@ -23,6 +23,7 @@ export const LOOKS: Record<Kind, Look> = {
   metal: { layer: null, metres: 1, light: 0, relief: 0, rough: 0.35, mirror: 0.35 },
   cloth: { layer: null, metres: 1, light: 0, relief: 0, rough: 1, mirror: 0 },
   glass: { layer: null, metres: 1, light: 0, relief: 0, rough: 0.12, mirror: 1 },
+  shopglass: { layer: null, metres: 1, light: 0, relief: 0, rough: 0.12, mirror: 1 },
   leaves: { layer: null, metres: 1, light: 0, relief: 0, rough: 0.8, mirror: 0 },
 };
 

@@ -1,8 +1,8 @@
-/** Downloads and unpacks cells and detail layers beside the game, so the flight does not notice. */
+/** Unpacks cells and detail layers beside the game, so the flight does not notice. */
 import { unpack } from './format.ts';
 import { braid, prepare, type Level, type Prepared } from './prepare.ts';
 
-export type Order = { id: number; cell: string; column: number; row: number } | { id: number; layers: string[]; side: number };
+export type Order = { id: number; data: ArrayBuffer; column: number; row: number; packed: boolean } | { id: number; layers: string[]; side: number };
 export type Answer = { id: number; cell: Prepared } | { id: number; layers: Uint8Array<ArrayBuffer> } | { id: number; error: string };
 
 const get = async (url: string) => {
@@ -40,9 +40,9 @@ self.onmessage = async ({ data: order }: MessageEvent<Order>) => {
       send({ id, layers }, [layers.buffer]);
       return;
     }
-    const packed = unpack(await plain(await get(order.cell))), pages: Level[] = [];
+    const packed = unpack(await plain(order.data)), pages: Level[] = [];
     for (const page of packed.pages) pages.push(await pixels(page.webp as Uint8Array<ArrayBuffer>));
-    const cell = prepare(packed, pages, order.column, order.row);
+    const cell = prepare(packed, pages, order.column, order.row, order.packed);
     send({ id, cell }, [cell.position, cell.normal, cell.uv, cell.tint, cell.kind, ...cell.parts.map((p) => p.index), ...cell.pages.flat().map((l) => l.data)].map((a) => a.buffer));
   } catch (error) { send({ id, error: String(error) }); }
 };

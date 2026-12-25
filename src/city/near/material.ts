@@ -8,8 +8,8 @@ import { nearLightDefines, nearLightEnd, nearLightPars, nearLightStart } from '.
 export interface Shared { uDetail: { value: THREE.Texture }; /** Share of each cell on screen, see cut.ts. */ uOwn: { value: THREE.Texture }; uLeaf: { value: THREE.Texture } }
 export const sharedUniforms = (detail: THREE.Texture, own: THREE.Texture): Shared => ({ uDetail: { value: detail }, uOwn: { value: own }, uLeaf: { value: leafTexture() } });
 
-/** Share of windows with a light on, out of 255. An estimate that looks right at sunset. */
-const LIT = 18;
+/** Share of windows with a light on, and of shops that are open, out of 255. Estimates that look right at sunset. */
+const LIT = 18, OPEN = 153;
 /** Rows of setts follow the bridge west of this line and the square east of it, see prototypes/look/d-hybrid. */
 const SPLIT = 250, rows = (degrees: number) => `vec2(${Math.cos((degrees * Math.PI) / 180).toFixed(5)}, ${Math.sin((degrees * Math.PI) / 180).toFixed(5)})`;
 
@@ -37,7 +37,9 @@ const vertexMain = (leaves: boolean, fades: boolean) => `
   int look = clamp(int(kind.x + 0.5), 0, ${KINDS.length - 1});
   vUp = normal; vLookA = LOOK_A[look]; vLookB = LOOK_B[look];
   // Windows carry a number each: a few have a light on, some brighter than others.
-  if (look == ${KINDS.indexOf('glass')} && kind.w < ${LIT.toFixed(1)}) vLookB.z = 0.25 + 0.45 * fract(kind.w * 0.618);`}`;
+  if (look == ${KINDS.indexOf('glass')} && kind.w < ${LIT.toFixed(1)}) vLookB.z = 0.30 + 0.35 * fract(kind.w * 0.618);
+  // An open shop: its number goes on to the fragments, so that no two look the same inside.
+  if (look == ${KINDS.indexOf('shopglass')} && kind.w < ${OPEN.toFixed(1)}) { vLookB.z = 0.38 + 0.22 * fract(kind.w * 0.618); vLookB.w = 1.0 + kind.w; }`}`;
 
 const fragmentPars = (leaves: boolean, fades: boolean) => `
   varying vec3 vWorld; varying vec3 vTint; varying float vOpen; varying vec2 vPageUv; uniform sampler2D uPage;
@@ -56,7 +58,21 @@ const fragmentPars = (leaves: boolean, fades: boolean) => `
     }
     float t = floor(atan(n.z, n.x) / TURN + 0.5) * TURN, e = floor(asin(clamp(n.y, -1.0, 1.0)) / RISE + 0.5) * RISE;
     right = vec3(sin(t), 0.0, -cos(t)); up = vec3(-cos(t) * sin(e), cos(e), -sin(t) * sin(e));
-  }`}`;
+  }${shopGlsl}`}`;
+
+/** What is seen in an open shop, as a share of its light: bright under the ceiling, goods and people as darker shapes in front, soft at a distance. */
+const shopGlsl = `
+  float shopInside(vec3 n, float high, float number, float pixel) {
+    float along = dot(vWorld, normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-5, 0.0, 0.0))), light = mix(0.22, 1.0, smoothstep(0.05, 0.85, high));
+    // Lamps in a row make the light uneven.
+    light *= 0.72 + 0.28 * cos(along * 4.2 + number);
+    for (int row = 0; row < 2; row++) {
+      float wide = row == 0 ? 0.55 : 0.95, at = along / wide + number * (row == 0 ? 0.37 : 0.71), cell = floor(at), chance = fract(sin(cell * 12.9898 + number * 7.13) * 43758.5453);
+      float edge = max(0.06, pixel / wide), top = chance * (row == 0 ? 0.62 : 0.42), across = abs(fract(at) - 0.5);
+      light *= 1.0 - 0.6 * (1.0 - smoothstep(0.36 - edge, 0.36 + edge, across)) * (1.0 - smoothstep(top - 0.03, top + 0.03, high));
+    }
+    return light;
+  }`;
 
 const solidMain = `
   vec3 toEye = cameraPosition - vWorld;
@@ -67,6 +83,7 @@ const solidMain = `
   diffuseColor.rgb = vTint * nearLinear(texture2D(uPage, vPageUv).rgb);
   vec3 stepX = dFdx(vWorld), stepY = dFdy(vWorld), bendX = dFdx(vUp), bendY = dFdy(vUp);
   float pixel = sqrt(length(stepX) * length(stepY));
+  if (vLookB.w > 0.99) nearLit *= shopInside(nearFacing, vPageUv.y, vLookB.w, pixel);
   if (vLookA.x >= 0.0 && pixel < vLookB.w) {
     float close = 1.0 - smoothstep(vLookB.w * 0.45, vLookB.w, pixel), layer = vLookA.x;
     // Statues and mouldings are carved from one piece: no joints of blocks on what bends within less than about a metre.

@@ -109,10 +109,14 @@ export function allWindows(p: Picture, wall = wallLight(p)): Window[] {
     if (row.length < 2) continue;
     const half = median(row.map((o) => o.u1 - o.u0)) / 2, v0 = median(row.map((o) => o.v0)), v1 = median(row.map((o) => o.v1)), arch = median(row.map((o) => o.arch));
     for (const m of columns) {
-      const o = { u0: m - half, v0, u1: m + half, v1, arch };
-      if (out.some((f) => f.u0 < o.u1 + 0.15 && o.u0 < f.u1 + 0.15 && f.v0 < o.v1 + 0.1 && o.v0 < f.v1 + 0.1)) continue;
+      // Pairs of narrow windows may stand closer than the wide ones of this row.
+      const room = Math.min(...columns.filter((c) => c !== m).map((c) => Math.abs(c - m) / 2 - 0.1), half), o = { u0: m - Math.max(0.35, room), v0, u1: m + Math.max(0.35, room), v1, arch };
+      let lost = 0, all = 0; for (let y = Math.floor(v0 / p.texel); y < v1 / p.texel; y++) for (let x = Math.max(0, Math.floor(o.u0 / p.texel)); x < Math.min(p.w, o.u1 / p.texel); x++) { all++; if (y >= 0 && y < p.h && !p.known[y * p.w + x]) lost++; }
+      if (out.some((f) => f.u0 < o.u1 + 0.08 && o.u0 < f.u1 + 0.08 && f.v0 < o.v1 + 0.1 && o.v0 < f.v1 + 0.1)) continue;
       const inner = mean(o.u0, v0, o.u1, v1), left = mean(o.u0 - 0.35, v0, o.u0 - 0.08, v1), right = mean(o.u1 + 0.08, v0, o.u1 + 0.35, v1);
-      if (inner < Math.min(left, right) * 0.93) out.push(o);
+      // Where the photo has a hole, the row and the axis are all there is to go by.
+      const beside = Math.min(...[left, right].filter((v) => v === v));
+      if ((beside < 9 && inner < beside * 0.93) || (lost > all * 0.4 && row.length > 1 && m > half + 0.3 && m < p.w * p.texel - half - 0.3)) out.push(o);
     }
   }
   return raise(p, wall, out);
