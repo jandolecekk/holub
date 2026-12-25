@@ -11,15 +11,22 @@ const DATA = new URL('../../public/data/', import.meta.url), DATUM = 184;
 
 /** Charles Bridge from tower to tower: middle of the roadway, x and z. */
 export const BRIDGE: [number, number][] = [[-494, -81], [-371, -44], [-251, -13.5], [-130, 9], [-40, 29], [4, 39]];
-/** Middle of the narrow street, found as the way with most room between the houses of the city model. */
-export const STREET: [number, number][] = [[304, 49], [318, 45.5], [332, 43.5], [350, 43], [374, 43.5]];
+/** Middle of the narrow street from the bridge tower to Old Town Square, found as the way with most room between the houses of the city model: x, z, metres to each side that belong to it. */
+export const STREET: [x: number, z: number, reach: number][] = [[56, 53, 16], [78, 55, 16], [118, 56, 16], [137, 52, 16], [154, 44, 16], [174, 43, 16], [186, 49, 20], [212, 50, 20], [231, 55, 16], [262, 54, 16], [280, 47, 16], [296, 42, 17], [304, 47, 17], [318, 45.5, 16], [332, 43.5, 16], [350, 43, 16], [374, 43.5, 16], [376, 25, 16], [382, 14, 18], [404, 5, 24], [430, -2, 24], [455, -12, 24], [474, -20, 22]];
 /** Everything a run can rebuild, as the distance in metres to its edge: negative inside. */
 export const PLACES: Record<string, { /** x0, z0, x1, z1 */ box: [number, number, number, number]; edge(x: number, z: number): number }> = {
   square: { box: [435, -210, 672, 10], edge: (x, z) => Math.hypot(x - 545, z + 100) - 110 },
   bridge: { box: [-554, -146, 62, 99], edge: (x, z) => toLine(x, z, BRIDGE) - 60 },
-  /** Test piece of the narrow street between the bridge and the square: from crossing to crossing, 16 m to each side. */
-  karlova: { box: [286, 20, 396, 72], edge: (x, z) => toLine(x, z, STREET) - 16 },
+  /** The narrow street between the two. It ends where they begin, so nothing is built twice and nothing is left out. */
+  karlova: { box: [44, -46, 486, 84], edge: (x, z) => Math.max(toStreet(x, z), -PLACES.bridge.edge(x, z), -PLACES.square.edge(x, z)) },
 };
+
+/** Distance to the edge of the strip along the street, negative inside. Its width changes evenly from corner to corner. */
+function toStreet(x: number, z: number) {
+  let best = Infinity;
+  for (let i = 1; i < STREET.length; i++) { const [ax, az, a] = STREET[i - 1], [bx, bz, b] = STREET[i], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z) - (a + (b - a) * t)); }
+  return best;
+}
 
 function toLine(x: number, z: number, line: [number, number][]) {
   let best = Infinity;

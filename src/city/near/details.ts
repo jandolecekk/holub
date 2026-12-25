@@ -8,8 +8,9 @@ export const DETAIL_SIDE = 512;
 /**
  * How a kind looks up close: detail layer, metres one repeat covers, strength of its brightness and relief, roughness without detail,
  * mirror. `until`: metres one screen pixel may cover before the detail is gone, 0.04 when not given.
+ * `lit`: it shines by itself, always, as strongly as this.
  */
-export interface Look { layer: (typeof LAYERS)[number] | null; metres: number; light: number; relief: number; rough: number; mirror: number; until?: number }
+export interface Look { layer: (typeof LAYERS)[number] | null; metres: number; light: number; relief: number; rough: number; mirror: number; until?: number; lit?: number }
 export const LOOKS: Record<Kind, Look> = {
   plaster: { layer: 'plaster', metres: 2.0, light: 0.9, relief: 1.0, rough: 0.92, mirror: 0 },
   sandstone: { layer: 'blocks', metres: 2.4, light: 0.55, relief: 0.7, rough: 0.9, mirror: 0 },
@@ -24,6 +25,7 @@ export const LOOKS: Record<Kind, Look> = {
   cloth: { layer: null, metres: 1, light: 0, relief: 0, rough: 1, mirror: 0 },
   glass: { layer: null, metres: 1, light: 0, relief: 0, rough: 0.12, mirror: 1 },
   shopglass: { layer: null, metres: 1, light: 0, relief: 0, rough: 0.12, mirror: 1 },
+  lamp: { layer: null, metres: 1, light: 0, relief: 0, rough: 0.8, mirror: 0, lit: 0.5 },
   leaves: { layer: null, metres: 1, light: 0, relief: 0, rough: 0.8, mirror: 0 },
 };
 
@@ -31,7 +33,7 @@ const n = (v: number) => v.toFixed(3), table = (row: (l: Look) => number[]) => K
 /** Two tables for the vertex shader, one row per kind. */
 export const looksGlsl = `
   const vec4 LOOK_A[${KINDS.length}] = vec4[${KINDS.length}](${table((l) => [l.layer ? LAYERS.indexOf(l.layer) : -1, 1 / l.metres, l.light, l.relief])});
-  const vec4 LOOK_B[${KINDS.length}] = vec4[${KINDS.length}](${table((l) => [l.rough, l.mirror, 0, l.until ?? 0.04])});`;
+  const vec4 LOOK_B[${KINDS.length}] = vec4[${KINDS.length}](${table((l) => [l.rough, l.mirror, l.lit ?? 0, l.until ?? 0.04])});`;
 
 export function detailTexture(layers: Uint8Array<ArrayBuffer>): THREE.DataArrayTexture {
   const texture = new THREE.DataArrayTexture(layers, DETAIL_SIDE, DETAIL_SIDE, LAYERS.length);

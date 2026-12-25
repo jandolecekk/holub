@@ -14,7 +14,7 @@ export type Paint = { patch: Patch; uv(p: Vec3): P2; tint?: RGB } | { tint: RGB 
 export type Painter = (kind: Kind, middle: Vec3, normal: Vec3) => Paint;
 /** How much sky reaches a point, 0 to 255. */
 export type Open = number | ((p: Vec3) => number);
-export interface Look { kind: Kind; tint?: RGB; open?: Open; /** Instead of asking the painter. */ paint?: Paint }
+export interface Look { kind: Kind; tint?: RGB; open?: Open; /** Instead of asking the painter. */ paint?: Paint; /** A colour for every point, over all others. */ tints?(p: Vec3): RGB }
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -95,7 +95,7 @@ export class Mason {
     let pile = this.piles.get(key);
     if (!pile) this.piles.set(key, pile = { kind: look.kind, patch, seen: new Map(), position: [], normal: [], uv: [], tint: [], open: [], index: [] });
     for (const p of [a, b, c]) {
-      const open = Math.round(Math.max(0, Math.min(255, typeof look.open === 'function' ? look.open(p) : look.open ?? 255))), colour = paint.tint ?? [255, 255, 255];
+      const open = Math.round(Math.max(0, Math.min(255, typeof look.open === 'function' ? look.open(p) : look.open ?? 255))), colour = look.tints ? look.tints(p) : paint.tint ?? [255, 255, 255];
       const id = `${p.map((v) => Math.round(v * 1000))},${n.map((v) => Math.round(v * 100))},${colour},${open}`;
       let at = pile.seen.get(id);
       if (at === undefined) {

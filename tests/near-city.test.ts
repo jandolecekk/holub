@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { HeightField } from '../src/city/height-field.ts';
 import { packTrue } from '../src/city/near/blocks.ts';
 import { Cuts } from '../src/city/near/cut.ts';
-import { LAYERS } from '../src/city/near/details.ts';
+import { LAYERS, LOOKS } from '../src/city/near/details.ts';
 import { CELL, KINDS, VERSION, pack, toCut, unpack, type NearIndex, type Surface } from '../src/city/near/format.ts';
 import { overlayHeights } from '../src/city/near/heights.ts';
 import { LEAF_EDGE, leafLevels } from '../src/city/near/leaves.ts';
@@ -119,15 +119,17 @@ test('after a jump what is loaded is there at once, and what is late comes alone
 });
 
 for (const speed of [15, 35]) test(`at ${speed} m/s every cell is there before it is near, even when it takes 0.8 s to load`, async () => {
-  const { near } = town(60), camera = new THREE.PerspectiveCamera(), late: { due: number; go: () => void }[] = [];
+  const { near } = town(30), camera = new THREE.PerspectiveCamera(), late: { due: number; go: () => void }[] = [];
   const own = (near as unknown as { source: CellSource }).source;
   await near.warmUp(new THREE.Vector3(10, 10, 24)); draw(near); near.eager = false;
   (near as unknown as { source: CellSource }).source = { cell: async (...asked) => { await new Promise<void>((go) => late.push({ due: clock + 800, go })); return own.cell(...asked); } };
   let nearest = Infinity;
-  for (let x = 10; x < 50 * CELL; x += speed * 0.016) {
+  // Seven cells are here from the start; twenty give the flight enough new ones.
+  for (let x = 10; x < 20 * CELL; x += speed * 0.016) {
     clock += 16; camera.position.set(x, 10, 24); camera.rotation.y = -Math.PI / 2; camera.updateMatrixWorld(); near.update(camera);
-    for (const l of late.splice(0)) if (l.due <= clock) l.go(); else late.push(l);
-    await new Promise((r) => setImmediate(r));
+    // The clock is not the real one. The test only has to let go of the processor when a cell arrives.
+    const due = late.filter((l) => l.due <= clock);
+    if (due.length) { late.splice(0, late.length, ...late.filter((l) => l.due > clock)); for (const l of due) l.go(); await new Promise((r) => setImmediate(r)); }
     for (const { column, show } of partly(near)) if (show < 1 && column * CELL > x) nearest = Math.min(nearest, column * CELL - x);
   }
   assert.ok(nearest > 150, `a cell was not finished at ${nearest.toFixed(0)} m`);
@@ -190,11 +192,22 @@ test('a shop is open or closed as a whole and knows its height', () => {
   // Three windows a metre apart and one far off, each 3 m high.
   const window = (x: number): Surface => ({ kind: 'shopglass', position: Float32Array.of(x, 1, 5, x + 2, 1, 5, x + 2, 4, 5, x, 4, 5), normal: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1), index: Uint32Array.of(0, 1, 2, 0, 2, 3) });
   const p = ready(0, 0, [window(2), window(5), window(8), window(20)]), of = (i: number) => p.kind[i * 4 + 3];
-  assert.equal(KINDS.at(-1), 'shopglass', 'at the end, or the files of other kinds change their meaning');
+  assert.deepEqual(KINDS.slice(11), ['glass', 'leaves', 'shopglass', 'lamp'], 'new ones at the end, or old files change their meaning');
   assert.ok([4, 8].every((i) => of(i) === of(0)) && of(12) !== of(0));
   assert.deepEqual([0, 2, 9, 11].map((i) => p.uv[i * 2 + 1]), [0, 65535, 0, 65535]);
   let open = 0; for (let i = 0; i < 400; i++) { const one = ready(0, 0, [window((i % 20) * 2.1), { ...quad('metal', 0, i / 10, 0, 40, 40) }]); if (one.kind[[...Array(8).keys()].find((k) => KINDS[one.kind[k * 4]] === 'shopglass')! * 4 + 3] < 153) open++; }
   assert.ok(open > 180 && open < 300, `${open} of 400 open`);
+});
+
+test('a street lamp is always lit, mirrors nothing and shows no goods', () => {
+  assert.ok(LOOKS.lamp.lit! > 0.38 && LOOKS.lamp.lit! < 0.6, 'as bright as an open shop');
+  assert.equal(LOOKS.lamp.mirror, 0);
+  for (const [kind, look] of Object.entries(LOOKS)) if (kind !== 'lamp') assert.equal(look.lit, undefined, `${kind} is not lit by itself`);
+  // From 1 up the fourth number stands for an open shop with goods, see material.ts.
+  assert.ok((LOOKS.lamp.until ?? 0.04) < 0.99);
+  // Every lamp gets the same, wherever it stands: no number of its own that could switch it off.
+  const p = ready(0, 0, [3, 9, 20, 31].map((x) => quad('lamp', x, 4, 7, 0.2, 0.2)));
+  assert.deepEqual([0, 4, 8, 12].map((i) => [KINDS[p.kind[i * 4]], p.kind[i * 4 + 3]]), Array(4).fill(['lamp', 0]));
 });
 
 test('only paving is packed with care, in every size of the page', () => {

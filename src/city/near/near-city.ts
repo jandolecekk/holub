@@ -14,6 +14,8 @@ const EARLY = 120;
 const SPARE = 2, TRIES = 3;
 /** Seconds of the cross-fade between photo and clean surfaces, and of one closer than CLOSE metres, where its dots would be seen. */
 const FADE = 0.7, QUICK = 0.25, CLOSE = 120;
+/** A cell closer than CLOSE that has waited this long, in milliseconds, is prepared the quick way. */
+const LATE = 500;
 /** Seconds the flight is thought ahead: the faster it is, the further ahead cells are fetched, so that slow machines keep up. */
 const AHEAD = [1.5, 3, 5, 8];
 /** Cells waited for behind the loading screen, at most. */
@@ -225,7 +227,8 @@ export class NearCity extends THREE.Group {
 
   private async fetch(e: Entry) {
     e.state = 'loading'; e.tries++; this.active++;
-    try { this.build(e, await this.source.cell(`${this.folder}${cellName(e.column, e.row)}.near`, this.cuts.showColumn, this.cuts.showRow, () => this.rank(e))); e.state = 'here'; e.tries = 0; }
+    const asked = performance.now(), hurry = () => !this.opening && e.away < CLOSE && performance.now() - asked > LATE;
+    try { this.build(e, await this.source.cell(`${this.folder}${cellName(e.column, e.row)}.near`, this.cuts.showColumn, this.cuts.showRow, () => this.rank(e), hurry)); e.state = 'here'; e.tries = 0; }
     catch (error) {
       if (error instanceof Dropped) { e.state = 'away'; e.tries--; }
       else {

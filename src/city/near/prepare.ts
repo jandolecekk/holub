@@ -1,4 +1,5 @@
 /** Turns a cell file into what the graphics card takes. Runs in the worker; no three.js, so it also runs in tests. */
+import { packBc1 } from '../photo/picture.ts';
 import { packTrue } from './blocks.ts';
 import { KINDS, type Packed } from './format.ts';
 
@@ -16,7 +17,10 @@ export interface Prepared {
   parts: Part[]; pages: Level[][];
   /** The pictures are BC1 blocks, an eighth of the size, and not plain bytes. */
   packed: boolean;
+  /** Where the time went, milliseconds. Only for measuring. */
+  times: Times;
 }
+export interface Times { unzip: number; bitmap: number; read: number; shape: number; shrink: number; pack: number }
 
 function reachOf(p: Packed): Prepared['reach'] {
   const least = [65535, 65535], most = [0, 0], AXES = [0, 2];
@@ -34,9 +38,10 @@ export const NO_CARD = 255;
 
 const GLASS = KINDS.indexOf('glass'), LEAVES = KINDS.indexOf('leaves'), SHOPGLASS = KINDS.indexOf('shopglass'), PAVING = [KINDS.indexOf('cobble'), KINDS.indexOf('slab')];
 
-/** `column` and `row` are the first ones of the map of shown cells. */
-export function prepare(p: Packed, pages: Level[], column: number, row: number, packed = false): Prepared {
+/** `column` and `row` are the first ones of the map of shown cells. Without `careful` the pictures are packed the quick way, and paving may get a slight tint. */
+export function prepare(p: Packed, pages: Level[], column: number, row: number, packed = false, careful = true): Prepared {
   // Copies, because all lists of the file share one block of memory with the packed pictures.
+  const times: Times = { unzip: 0, bitmap: 0, read: 0, shape: 0, shrink: 0, pack: 0 }, begun = performance.now();
   const position = p.position.slice(), kind = p.kind.slice(), uv = p.uv.slice(), points = kind.length / 4;
   for (let i = 0; i < points; i++) { kind[i * 4 + 1] = p.column - column; kind[i * 4 + 2] = p.row - row; }
   number(p, kind, uv);
@@ -44,7 +49,17 @@ export function prepare(p: Packed, pages: Level[], column: number, row: number, 
     const from = p.index.subarray(start, start + count), index = points > 65535 ? from.slice() : Uint16Array.from(from);
     return { page, leaves, casts, index, ...ball(p, from) };
   });
-  return { column: p.column, row: p.row, low: p.low, size: p.size, reach: reachOf(p), position, normal: p.normal.slice(), uv, tint: p.tint.slice(), kind, parts, packed, pages: pages.map((page, n) => { const levels = shrink(page); if (!packed) return levels; const paved = pavedBlocks(p, n, page); return levels.map((level, i) => blocks(level, coarser(paved, i, level))); }) };
+  const reach = reachOf(p);
+  times.shape = performance.now() - begun;
+  const sizes = pages.map((page, n) => {
+    const from = performance.now(), levels = shrink(page), shrunk = performance.now();
+    times.shrink += shrunk - from;
+    if (!packed) return levels;
+    const paved = careful ? pavedBlocks(p, n, page) : null, all = levels.map((level, i) => blocks(level, paved && coarser(paved, i, level)));
+    times.pack += performance.now() - shrunk;
+    return all;
+  });
+  return { column: p.column, row: p.row, low: p.low, size: p.size, reach, position, normal: p.normal.slice(), uv, tint: p.tint.slice(), kind, parts, packed, pages: sizes, times };
 }
 
 /** Middle of the box and the way to its farthest point. */
@@ -149,18 +164,28 @@ export function shrink(page: Level): Level[] {
     const { width: w, height: h, data: from } = levels[levels.length - 1], width = w >> 1, height = h >> 1;
     if (!width || !height) break;
     const data = new Uint8Array(width * height * 4);
-    for (let y = 0, to = 0; y < height; y++) for (let x = 0; x < width; x++, to += 4) {
-      const a = (y * 2 * w + x * 2) * 4, b = a + w * 4;
-      for (let k = 0; k < 3; k++) data[to + k] = BYTES[((LINEAR[from[a + k]] + LINEAR[from[a + 4 + k]] + LINEAR[from[b + k]] + LINEAR[from[b + 4 + k]]) * STEPS * 0.25 + 0.5) | 0];
-      data[to + 3] = 255;
-    }
+    for (let y = 0; y < height; y++) halveRow(from, y * 2 * w * 4, w * 4, data, y * width * 4, width);
     levels.push({ width, height, data });
   }
   return levels;
 }
 
+/**
+ * One row of the smaller size out of two. A function of its own, called hundreds of times per page: the browser speeds up functions by
+ * how often they are called, while a single long loop is translated in the middle, left and translated again.
+ */
+function halveRow(from: Uint8Array, at: number, line: number, to: Uint8Array, out: number, width: number) {
+  for (let x = 0; x < width; x++) {
+    const a = at + x * 8, b = a + line, o = out + x * 4;
+    to[o] = BYTES[((LINEAR[from[a]] + LINEAR[from[a + 4]] + LINEAR[from[b]] + LINEAR[from[b + 4]]) * STEPS * 0.25 + 0.5) | 0];
+    to[o + 1] = BYTES[((LINEAR[from[a + 1]] + LINEAR[from[a + 5]] + LINEAR[from[b + 1]] + LINEAR[from[b + 5]]) * STEPS * 0.25 + 0.5) | 0];
+    to[o + 2] = BYTES[((LINEAR[from[a + 2]] + LINEAR[from[a + 6]] + LINEAR[from[b + 2]] + LINEAR[from[b + 6]]) * STEPS * 0.25 + 0.5) | 0];
+    to[o + 3] = 255;
+  }
+}
+
 /** Blocks are 4 x 4 dots; where a small size ends inside one, its last dots are repeated. */
-function blocks({ width, height, data }: Level, only: Uint8Array): Level {
+function blocks({ width, height, data }: Level, only: Uint8Array | null): Level {
   const w = (width + 3) & ~3, h = (height + 3) & ~3;
   let whole = data;
   if (w !== width || h !== height) {
@@ -168,7 +193,7 @@ function blocks({ width, height, data }: Level, only: Uint8Array): Level {
     const from = new Uint32Array(data.buffer, data.byteOffset, width * height), to = new Uint32Array(whole.buffer);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) to[y * w + x] = from[Math.min(y, height - 1) * width + Math.min(x, width - 1)];
   }
-  return { width, height, data: packTrue(whole, w, h, only) };
+  return { width, height, data: only ? packTrue(whole, w, h, only) : packBc1(whole, w, h) };
 }
 
 /** A detail file holds four grey pictures below each other; the graphics card wants them as the four channels of one. */

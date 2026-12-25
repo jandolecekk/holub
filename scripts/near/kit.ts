@@ -25,6 +25,8 @@ export interface Front {
   pipe: boolean;
   /** Shops built before this house, so that neighbours do not trade in the same things. */
   trade?: number;
+  /** How much wider or narrower than usual the window over each axis is. */
+  widths?: number[];
   /** Only a ground floor, up to `eave`: the storeys above are somebody else's. Keeps to quiet colours of paint. */
   low?: boolean;
 }
@@ -64,7 +66,7 @@ function wet(drips: Drip[], a: number, y: number, texel: number, seed: number): 
 function patina(a: number, y: number, c: number, r: number, seed: number): number { return 1 + (noise(a * 0.35, y * 0.4, seed + 20) - 0.5) * 0.3 + (noise(a * 1.4, y * 1.2, seed + 11) - 0.5) * 0.16 + (noise(a * 5, y * 5, seed + 13) - 0.5) * 0.08 + (chance(c, r, seed) - 0.5) * 0.05; }
 
 /** One small picture per house: its plaster with what rain, splashes and repairs did to it, and the joints of a rusticated ground floor. */
-export function plaster(f: Front, base: number, field: Vec3, below: Vec3, rustic: boolean, sills: { l: number; r: number; y: number }[]): Patch {
+export function plaster(f: Front, base: number, field: Vec3, below: Vec3, rustic: boolean, sills: { l: number; r: number; y: number }[], lamp?: { a: number; y: number }): Patch {
   const texel = Math.max(0.07, f.wide / 420), w = Math.round(f.wide / texel), h = Math.round((f.eave - base) / texel), rgb = new Uint8Array(w * h * 3), { seed } = f;
   const mends = Array.from({ length: 6 }, (_, i) => ({ a: chance(i, 1, seed) * f.wide, y: base + chance(i, 2, seed) * (f.eave - base), ra: 0.4 + chance(i, 3, seed) * 1.5, ry: 0.3 + chance(i, 4, seed) * 1.0, by: (chance(i, 5, seed) - 0.45) * 0.2 }));
   const drips = [...dripsFrom(0, f.wide, f.eave - 0.55, 0.42, 3.2, seed), ...dripsFrom(0, f.wide, f.ground - 0.03, 0.5, 1.5, seed + 1), ...sills.flatMap(({ l, r, y }, i) => [...dripsFrom(l, r, y, 0.4, 1.3, seed + 2 + i), ...[l + 0.03, r - 0.03].filter((_, k) => chance(i, 8 + k, seed) < 0.6).map((a, k): Drip => ({ a, y, long: 0.3 + 1.2 * chance(i, 10 + k, seed), wide: 0.06, dark: 0.3 }))])];
@@ -77,7 +79,9 @@ export function plaster(f: Front, base: number, field: Vec3, below: Vec3, rustic
     for (const q of sills) { const d = q.y - y; if (d > 0 && d < 0.4 && a > q.l - 0.05 && a < q.r + 0.05) t *= 1 - 0.28 * (1 - d / 0.4) * (0.3 + 0.7 * noise(a * 4, q.y, seed + 6)); }
     t *= 1 - 0.45 * Math.max(0, 1 - up / (0.35 + 1.3 * noise(a * 0.9, 0, seed + 12)));
     if (low && rustic && up > 0.7) { const k = (y - f.ground + 40) / 0.46, row = Math.floor(k), q = a / 0.95 + (row % 2) * 0.5; if ((k - row) * 0.46 < texel) t *= 0.62; else if ((q - Math.floor(q)) * 0.95 < texel) t *= 0.72; t *= 1 + (chance(row, Math.floor(q), seed) - 0.5) * 0.12; }
-    const own = low ? below : field; for (let k = 0; k < 3; k++) rgb[(r * w + c) * 3 + k] = toBytes(own[k] * Math.max(0.25, t) * (k === 2 ? 1 - 0.08 * (1 - Math.min(1, t)) : 1));
+    // The patch of light behind a lamp is part of the colour: there are no real lights in the street.
+    const glow = lamp ? 1.9 * Math.exp(-(((a - lamp.a) / 0.85) ** 2) - ((y - lamp.y + 0.15) / (y < lamp.y ? 1.25 : 0.7)) ** 2) : 0;
+    const own = low ? below : field; for (let k = 0; k < 3; k++) rgb[(r * w + c) * 3 + k] = toBytes(Math.min(0.88, own[k] * Math.max(0.25, t) * (k === 2 ? 1 - 0.08 * (1 - Math.min(1, t)) : 1) * (1 + glow * [1.15, 0.85, 0.5][k])));
   }
   return { w, h, rgb };
 }
@@ -138,10 +142,14 @@ export function buildFront(m: Mason, f: Front) {
     const hole = curved ? bow(a, half, low, high - rise, rise) : square(a, half, low, high); holes.push(hole); doors.push({ hole, what });
   });
 
+  const halfAt = (r: Row, i: number) => r.half * (f.widths?.[i] ?? 1);
+  // A lantern on an arm, one on every second house or so. It is lit.
+  const lamp = f.entrance && wide > 5 && pick(17) < 0.55 ? (() => { const a = wide * (0.3 + 0.4 * pick(18)); return { a: f.axes.every((q) => Math.abs(q - a) > (f.rows[0]?.half ?? 1.2) + 0.3) ? a : f.axes.length > 1 ? (f.axes[0] + f.axes[1]) / 2 : 0.35, y: f.ground + 0.42 }; })() : null;
+
   // Upper windows. The storey above the ground floor is the finest one and gets the richest hoods.
-  const upper: { a: number; row: number; hole: Hole }[] = [];
-  f.rows.forEach((r, row) => { const curved = row === f.rows.length - 1 && pick(10) < (manner === 'baroque' ? 0.4 : 0.22); for (const a of f.axes) { const hole = curved ? bow(a, r.half, r.low, r.high - r.half * 0.35, r.half * 0.35, 6) : square(a, r.half, r.low, r.high); upper.push({ a, row, hole }); holes.push(hole); } });
-  const patch = plaster(f, base, f.colour, below, rustic, upper.map(({ a, row, hole }) => ({ l: a - f.rows[row].half - 0.16, r: a + f.rows[row].half + 0.16, y: hole.low - 0.08 })));
+  const upper: { a: number; row: number; half: number; hole: Hole }[] = [];
+  f.rows.forEach((r, row) => { const curved = row === f.rows.length - 1 && pick(10) < (manner === 'baroque' ? 0.4 : 0.22); f.axes.forEach((a, i) => { const half = halfAt(r, i), hole = curved ? bow(a, half, r.low, r.high - half * 0.35, half * 0.35, 6) : square(a, half, r.low, r.high); upper.push({ a, row, half, hole }); holes.push(hole); }); });
+  const patch = plaster(f, base, f.colour, below, rustic, upper.map(({ a, half, hole }) => ({ l: a - half - 0.16, r: a + half + 0.16, y: hole.low - 0.08 })), lamp ? { a: lamp.a, y: lamp.y - 0.42 } : undefined);
   const wallPaint = { patch, uv: (q: Vec3): P2 => [((q[0] - p.o[0]) * p.r[0] + (q[2] - p.o[2]) * p.r[2]) / wide, (eave - q[1]) / (eave - base)] };
   const sky = (q: Vec3) => 165 + 85 * Math.min(1, Math.max(0, (q[1] - base) / 5)), field: Look = { kind: 'plaster', paint: wallPaint, open: sky };
   m.wall(p, 0, wide, base, eave, holes, field, [], [base + 2, base + 5]);
@@ -149,8 +157,8 @@ export function buildFront(m: Mason, f: Front) {
   const edge = 0.12 + 0.06 * pick(24), thick = 0.025 + 0.015 * pick(25), order = pick(11) < 0.5, sash = -(0.09 + 0.13 * pick(26)), bars = pick(27), blinds = pick(28) < 0.4, tight = Math.min(...f.axes.slice(1).map((a, i) => a - f.axes[i]), 9) / 2 - (f.rows[0]?.half ?? 0.5) - edge;
   // About every third house has shutters, where they fit between the windows.
   const shutters = manner !== 'baroque' && pick(29) < 0.42 && tight > 0.42, leafColour = [[0.05, 0.085, 0.06], [0.1, 0.06, 0.035], [0.12, 0.13, 0.125], [0.06, 0.08, 0.1]][Math.floor(pick(30) * 4)] as Vec3; let boxes = 0;
-  for (const { a, row, hole } of upper) {
-    const r = f.rows[row], top = topOf(hole), curved = hole.ring.length > 4, u = (q: number) => chance(Math.round(a * 20) + q * 131, row + 3, seed); sides(hole, 0.01 - sash + 0.05, dressed, 140, true);
+  for (const { a, row, half, hole } of upper) {
+    const r = { ...f.rows[row], half }, top = topOf(hole), curved = hole.ring.length > 4, u = (q: number) => chance(Math.round(a * 20) + q * 131, row + 3, seed); sides(hole, 0.01 - sash + 0.05, dressed, 140, true);
     // Mostly dark behind the glass, sometimes with a trace of a lit room further in.
     const lit = u(1) < 0.12; m.fill(p, hole, sash - 0.05, { kind: 'glass', tint: lit ? [74, 54, 34] : u(1) < 0.3 ? [40, 40, 42] : [22, 24, 27], open: 200 });
     const cloth = (l: number, y0: number, q: number, y1: number, c: Vec3) => plate(l, y0, q, y1, sash - 0.035, { kind: 'cloth', tint: bytes(c), open: 150 }), pale: Vec3 = mix([0.36, 0.33, 0.28], [0.3, 0.22, 0.15], u(2)), l = a - r.half, q = a + r.half, spring = curved ? hole.ring[2][1] : top, high = spring - hole.low, inside = u(3);
@@ -226,7 +234,7 @@ export function buildFront(m: Mason, f: Front) {
       continue;
     }
     shops++;
-    const door = pick(30 + shops) < 0.45 || r - l < 1.7, split = door && r - l > 1.7 ? l + (r - l) * (pick(40 + shops) < 0.5 ? 0.36 : 0.64) : 0;
+    const trade = TRADES[(((f.trade ?? 0) + shops) * 3) % TRADES.length], door = pick(30 + shops) < 0.45 || r - l < 1.7, split = door && r - l > 1.7 ? l + (r - l) * (pick(40 + shops) < 0.5 ? 0.36 : 0.64) : 0;
     // Painted wooden front: riser, posts, rail, panes above.
     for (const [x0, x1, isDoor] of (split ? (split < c ? [[l, split, true], [split, r, false]] : [[l, split, false], [split, r, true]]) : [[l, r, door]]) as [number, number, boolean][]) {
       const riser = foot + (isDoor ? 0.45 : 0.32 + 0.2 * pick(33)), g = 0.06; plate(x0, base, x1, riser, d, wood); plate(x0 + 0.12, foot + 0.1, x1 - 0.12, riser - 0.06, d + 0.02, panel);
@@ -237,16 +245,16 @@ export function buildFront(m: Mason, f: Front) {
       m.face([q(a0, riser, back), q(a1, riser, back), q(a1, rail, back), q(a0, rail, back)], inner);
       m.face([q(a0, riser, d), q(a1, riser, d), q(a1, riser, back), q(a0, riser, back)], { kind: 'wood', tint: bytes([0.12, 0.08, 0.045]), open: 90 }); m.face([q(a0, rail, back), q(a1, rail, back), q(a1, rail, d), q(a0, rail, d)], inner);
       m.face([q(a0, riser, d), q(a0, riser, back), q(a0, rail, back), q(a0, rail, d)], inner); m.face([q(a1, riser, back), q(a1, riser, d), q(a1, rail, d), q(a1, rail, back)], inner);
-      const good = (l: number, y0: number, r: number, y1: number, near: number, far: number, look: Look) => { plate(l, y0, r, y1, near, look); m.face([q(l, y1, near), q(r, y1, near), q(r, y1, far), q(l, y1, far)], look); m.face([q(l, y0, far), q(l, y0, near), q(l, y1, near), q(l, y1, far)], look); m.face([q(r, y0, near), q(r, y0, far), q(r, y1, far), q(r, y1, near)], look); };
-      const shelf = riser + (rail - riser) * (0.42 + 0.14 * u(1)), rows: [number, number, number][] = [[riser, Math.min(0.62, shelf - riser - 0.12), -0.3]]; if (rail - riser > 1.5 && u(2) < 0.75) { good(a0, shelf - 0.03, a1, shelf, back + 0.36, back, { kind: 'wood', tint: bytes([0.12, 0.08, 0.045]) }); rows.push([shelf, Math.min(0.5, rail - shelf - 0.25), back + 0.32]); }
-      for (const [y, most, near] of rows) for (let k = 0, x = a0 + 0.1 + 0.2 * u(3 + y); k < 7 && x < a1 - 0.2; k++) { const v = (n: number) => chance(k * 9 + n, Math.round(y * 30 + x0 * 50), seed + 4), w = 0.1 + 0.28 * v(1), e = Math.min(a1 - 0.05, x + w), c0 = mix(PAINTS[Math.floor(v(2) * PAINTS.length)], [0.42, 0.33, 0.2], v(3) * 0.8); if (v(4) < 0.85) good(x, y, e, y + 0.1 + most * v(5), near - 0.12 * v(6), near - 0.12 * v(6) - 0.12, { kind: 'cloth', tint: bytes(c0), open: 150 }); x = e + 0.04 + 0.2 * v(7); }
+      const shelf = riser + (rail - riser) * (0.42 + 0.14 * u(1)), wares = (y: number, near: number, room: number, n: number) => stock(m, p, trade, a0 + 0.08, a1 - 0.08, y, near, room, (k) => chance(k, n, seed + 4));
+      wares(riser, -0.36, Math.min(0.75, shelf - riser - 0.08), Math.round(x0 * 50));
+      if (rail - riser > 1.5 && u(2) < 0.8) { const front = back + 0.38, look: Look = { kind: 'wood', tint: bytes([0.12, 0.08, 0.045]) }; plate(a0, shelf - 0.03, a1, shelf, front, look); m.face([q(a0, shelf, front), q(a1, shelf, front), q(a1, shelf, back), q(a0, shelf, back)], look); m.face([q(a0, shelf - 0.03, back), q(a1, shelf - 0.03, back), q(a1, shelf - 0.03, front), q(a0, shelf - 0.03, front)], { ...look, open: 60 }); wares(shelf, back + 0.2, Math.min(0.5, rail - shelf - 0.15), Math.round(x0 * 50) + 1); }
       if (x1 - x0 > 1.9) plate((x0 + x1) / 2 - 0.02, riser, (x0 + x1) / 2 + 0.02, rail, d + 0.02, wood);
     }
     // Panes above the rail.
     if (top - rail > 0.12) { const upperPart: Hole = { low: rail, ring: hole.ring.map(([x, y]): P2 => [x, Math.max(rail, y)]) }; m.fill(p, upperPart, d - 0.02, { kind: 'glass', tint: [40, 36, 31], open: 170 }); }
     plate(l, rail - 0.07, r, rail + 0.07, d + 0.04, wood); if (curved) for (const t of [0.33, 0.67]) plate(l + (r - l) * t - 0.02, rail + 0.07, l + (r - l) * t + 0.02, rail + (top - rail) * 0.86, d + 0.02, wood);
     if (pick(50 + shops) < 0.75) {
-      const word = TRADES[(((f.trade ?? 0) + shops) * 3) % TRADES.length], wideness = Math.min(r - l + 0.3, 0.34 * word.length + 0.5), y = Math.min(top + 0.22, f.ground - 0.52), pict = lettering(word, PAINTS.indexOf(paintWood));
+      const word = trade, wideness = Math.min(r - l + 0.3, 0.34 * word.length + 0.5), y = Math.min(top + 0.22, f.ground - 0.52), pict = lettering(word, PAINTS.indexOf(paintWood));
       block(c - wideness / 2, y, c + wideness / 2, y + 0.38, 0.09, wood);
       m.face([on(p, c - wideness / 2, y, 0.093), on(p, c + wideness / 2, y, 0.093), on(p, c + wideness / 2, y + 0.38, 0.093), on(p, c - wideness / 2, y + 0.38, 0.093)], { kind: 'wood', open: 230, paint: { patch: pict, uv: (q) => [(((q[0] - p.o[0]) * p.r[0] + (q[2] - p.o[2]) * p.r[2]) - c) / wideness + 0.5, 1 - (q[1] - y) / 0.38] } });
     }
@@ -254,12 +262,85 @@ export function buildFront(m: Mason, f: Front) {
   const iron: Look = { kind: 'metal', tint: IRON }, arm = (a: number, y: number, far: number) => { m.rib([on(p, a, y, 0), on(p, a, y, far)], [[0, 1, 0], [0, 1, 0]], 0.03, 0.03, iron); m.rib([on(p, a, y - 0.38, 0.01), on(p, a, y, far * 0.6)], [p.r, p.r], 0.02, 0.02, iron); };
   // Now and then a small dark sign on an iron arm, square to the wall, without a name.
   if (shops && pick(13) < 0.3 && wide > 4) { const a = pick(14) < 0.5 ? 0.5 : wide - 0.6, y = f.ground - 0.3, s: Vec3[] = Array.from({ length: 10 }, (_, i) => on(p, a, y - 0.36 + 0.26 * Math.sin((i * Math.PI) / 5), 0.5 + 0.26 * Math.cos((i * Math.PI) / 5))), look: Look = { kind: 'wood', tint: bytes(PAINTS[Math.floor(pick(15) * PAINTS.length)]) }; arm(a, y, 0.8); m.face(s, look); m.face([...s].reverse(), look); }
-  // A lantern on an arm, one on every second house or so. It is off.
-  if (f.entrance && wide > 5 && pick(17) < 0.5) {
-    const a = wide * (0.3 + 0.4 * pick(18)), y = f.ground + 0.42, free = f.axes.every((q) => Math.abs(q - a) > (f.rows[0]?.half ?? 1.2) + 0.3) ? a : f.axes.length > 1 ? (f.axes[0] + f.axes[1]) / 2 : 0.35, c = on(p, free, 0, 0.75), box = (half: number, h: number) => ({ path: ngon(c[0], c[2], half, 6), y: h });
-    arm(free, y, 0.78); m.loft([box(0.09, y - 0.62), box(0.15, y - 0.24)], { kind: 'glass', tint: [120, 112, 96], open: 220 }, false); m.loft([box(0.03, y - 0.7), box(0.1, y - 0.61)], iron, false); m.loft([box(0.18, y - 0.25), box(0.16, y - 0.2), box(0.04, y - 0.06), box(0.02, y)], iron);
+  const lamps: Vec3[] = [];
+  if (lamp) {
+    const { a, y } = lamp, c = on(p, a, 0, 0.75), box = (half: number, h: number) => ({ path: ngon(c[0], c[2], half, 6), y: h }); arm(a, y, 0.78);
+    // A kind that is always lit: warm, brighter towards the top.
+    m.loft([box(0.09, y - 0.62), box(0.15, y - 0.24)], { kind: 'lamp', tint: [255, 214, 150], open: 255 }, false); m.loft([box(0.03, y - 0.7), box(0.1, y - 0.61)], iron, false); m.loft([box(0.18, y - 0.25), box(0.16, y - 0.2), box(0.04, y - 0.06), box(0.02, y)], iron);
+    lamps.push([c[0], y - 0.45, c[2]]);
   }
-  return { windows: upper.length, doors: doors.length, shops };
+  return { windows: upper.length, doors: doors.length, shops, lamps };
+}
+
+/** Colours of covers, toys and boxes, linear. */
+const COVERS: Vec3[] = [[0.2, 0.03, 0.025], [0.03, 0.07, 0.17], [0.04, 0.12, 0.06], [0.36, 0.25, 0.06], [0.3, 0.27, 0.2], [0.09, 0.04, 0.09], [0.12, 0.07, 0.04]];
+/**
+ * Goods on a shelf from `l` to `r`, standing on height `y` around `mid` metres behind the wall, at most `room` high. Every trade has two or
+ * three simple shapes one knows from afar, made of few triangles; `lot` gives its numbers.
+ */
+function stock(m: Mason, p: Plane, trade: string, l: number, r: number, y: number, mid: number, room: number, lot: (k: number) => number) {
+  let n = 0; const u = () => lot(++n), look = (c: Vec3, by = 1, kind: Kind = 'cloth'): Look => ({ kind, tint: bytes(c, by), open: 190 }), q = (a: number, h: number, e: number) => on(p, a, y + h, e), any = () => COVERS[Math.floor(u() * COVERS.length)];
+  /** Block without back and bottom, which nobody sees. `e` is the middle of its depth. */
+  const box = (a: number, b: number, h0: number, h1: number, e: number, deep: number, c: Look) => { const f = e + deep / 2, k = e - deep / 2; m.face([q(a, h0, f), q(b, h0, f), q(b, h1, f), q(a, h1, f)], c); m.face([q(a, h1, f), q(b, h1, f), q(b, h1, k), q(a, h1, k)], c); m.face([q(a, h0, k), q(a, h0, f), q(a, h1, f), q(a, h1, k)], c); m.face([q(b, h0, f), q(b, h0, k), q(b, h1, k), q(b, h1, f)], c); };
+  /** Round thing standing upright: radius and height from below to above. */
+  const turned = (a: number, e: number, shape: [r: number, h: number][], c: Look, sides = 6) => { const o = on(p, a, 0, e); m.loft(shape.map(([w, h]) => ({ path: ngon(o[0], o[2], w, sides), y: y + h })), c, shape[shape.length - 1][0] > 0.012); };
+  /** Round thing lying along the shelf. */
+  const lying = (a: number, b: number, h: number, e: number, w: number, c: Look, ends: Look = c, taper = 1) => { const ring = (x: number, s: number) => Array.from({ length: 6 }, (_, i) => { const t = (i * Math.PI) / 3 + 0.5; return q(x, h + w * s * Math.sin(t), e + w * s * Math.cos(t)); }), one = ring(a, taper), two = ring((a + b) / 2, 1), three = ring(b, taper); if (taper < 1) { m.rings(two, one, c); m.rings(three, two, c); } else m.rings(three, one, c); m.face([...one].reverse(), ends); m.face(three, ends); };
+  const bottle = (a: number, e: number, h: number, c: Look) => turned(a, e, [[0.036, 0], [0.038, h * 0.58], [0.014, h * 0.75], [0.015, h]], c), glass = look([0.32, 0.36, 0.36], 1, 'metal'), shapes: Record<string, () => number> = {
+    KNIHY: () => {
+      if (u() < 0.6) { let a = 0; for (let k = 0, all = 4 + Math.floor(u() * 4); k < all; k++) { const w = 0.025 + 0.035 * u(); box(at0 + a, at0 + a + w, 0, Math.min(room, 0.19 + 0.12 * u()), mid, 0.16, look(any(), 0.8 + 0.5 * u())); a += w + 0.004; } return a; }
+      for (let k = 0, h = 0; k < 3 + Math.floor(u() * 3) && h < room - 0.05; k++) { const w = 0.03 + 0.025 * u(), s = 0.03 * u(); box(at0 + s, at0 + 0.21 + s, h, h + w, mid, 0.17, look(any(), 0.8 + 0.5 * u())); h += w; } return 0.25;
+    },
+    PAPIR: () => {
+      if (u() < 0.5) { const w = 0.035; for (const [x, h] of [[0, w], [2 * w, w], [w, 2.73 * w]]) lying(at0, at0 + 0.34, h, mid + x - w, w, look(mix([0.42, 0.39, 0.33], any(), 0.35 * u())), look([0.5, 0.47, 0.4])); return 0.38; }
+      if (u() < 0.6) { for (let k = 0; k < 4; k++) turned(at0 + 0.04 + 0.065 * k, mid + 0.05 * (u() - 0.5), [[0.028, 0], [0.028, Math.min(room, 0.3 + 0.2 * u())]], look(mix(any(), [0.42, 0.38, 0.3], 0.5))); return 0.28; }
+      for (let k = 0; k < 3; k++) box(at0 + 0.01 * k, at0 + 0.22, k * 0.035, (k + 1) * 0.035, mid, 0.3, look(k % 2 ? any() : [0.45, 0.42, 0.35])); return 0.25;
+    },
+    SKLO: () => {
+      const t = u(); if (t < 0.4) { const h = Math.min(room, 0.26 + 0.2 * u()), c = look(mix([0.1, 0.2, 0.26], [0.3, 0.1, 0.08], u() < 0.5 ? 0 : 0.8), 1.3, 'metal'); turned(at0 + 0.09, mid, [[0.045, 0], [0.085, h * 0.35], [0.075, h * 0.6], [0.03, h * 0.82], [0.055, h]], c); return 0.2; }
+      if (t < 0.8) { for (let k = 0; k < 3; k++) turned(at0 + 0.05 + 0.1 * k, mid + 0.06 * (k % 2), [[0.034, 0], [0.007, 0.02], [0.007, 0.09], [0.038, 0.13], [0.032, 0.2]], glass, 5); return 0.32; }
+      turned(at0 + 0.13, mid, [[0.05, 0], [0.06, 0.03], [0.13, 0.12], [0.12, 0.13]], glass, 8); return 0.28;
+    },
+    KAVA: () => {
+      if (u() < 0.6) { for (let k = 0; k < 2; k++) { const c = at0 + 0.08 + 0.17 * k, pale = look([0.5, 0.47, 0.42]); turned(c, mid, [[0.035, 0], [0.075, 0.015]], pale, 7); turned(c, mid, [[0.025, 0.015], [0.045, 0.045], [0.048, 0.085]], pale); box(c + 0.045, c + 0.07, 0.035, 0.07, mid, 0.012, pale); } return 0.36; }
+      const c = look([0.12, 0.06, 0.03]); if (u() < 0.5) { turned(at0 + 0.08, mid, [[0.07, 0], [0.075, 0.06], [0.05, 0.16], [0.055, 0.2], [0.02, 0.23]], look([0.3, 0.3, 0.3], 1, 'metal')); box(at0 + 0.14, at0 + 0.21, 0.07, 0.1, mid, 0.02, look([0.03, 0.03, 0.03])); return 0.25; }
+      for (let k = 0; k < 2; k++) { box(at0 + 0.13 * k, at0 + 0.11 + 0.13 * k, 0, 0.2, mid, 0.08, k ? c : look(any())); } return 0.28;
+    },
+    PIVNICE: () => {
+      const t = u(); if (t < 0.55) { for (let k = 0; k < 3; k++) { const c = at0 + 0.06 + 0.17 * k; turned(c, mid, [[0.045, 0], [0.043, 0.13]], look([0.42, 0.24, 0.05], 1, 'metal')); turned(c, mid, [[0.044, 0.13], [0.047, 0.165]], look([0.55, 0.52, 0.45])); box(c + 0.044, c + 0.08, 0.03, 0.045, mid, 0.015, glass); box(c + 0.07, c + 0.082, 0.03, 0.12, mid, 0.015, glass); box(c + 0.04, c + 0.08, 0.105, 0.12, mid, 0.015, glass); } return 0.52; }
+      if (t < 0.8) { const w = Math.min(0.17, room * 0.4), wood = look([0.16, 0.09, 0.04]); lying(at0, at0 + w * 2.4, w, mid, w, wood, look([0.2, 0.12, 0.06]), 0.8); return w * 2.4 + 0.05; }
+      for (let k = 0; k < 4; k++) bottle(at0 + 0.05 + 0.09 * k, mid, Math.min(room, 0.25), look([0.07, 0.035, 0.012], 1, 'metal')); return 0.38;
+    },
+    VINO: () => {
+      if (u() < 0.65) { const c = u() < 0.6 ? look([0.02, 0.05, 0.025], 1, 'metal') : look([0.09, 0.012, 0.015], 1, 'metal'); for (let k = 0; k < 4; k++) bottle(at0 + 0.05 + 0.095 * k, mid + 0.05 * (k % 2), Math.min(room, 0.32), c); return 0.4; }
+      turned(at0 + 0.06, mid, [[0.036, 0], [0.007, 0.02], [0.007, 0.1], [0.043, 0.15], [0.03, 0.21]], look([0.12, 0.015, 0.02], 1.4, 'metal')); bottle(at0 + 0.17, mid, Math.min(room, 0.32), look([0.02, 0.05, 0.025], 1, 'metal')); return 0.25;
+    },
+    PEKARNA: () => {
+      const crust: Vec3 = mix([0.5, 0.29, 0.12], [0.34, 0.17, 0.06], u()), t = u();
+      if (t < 0.4) { turned(at0 + 0.14, mid, [[0.12, 0], [0.14, 0.035], [0.11, 0.085], [0.04, 0.11]], look(crust), 8); return 0.31; }
+      if (t < 0.7) { for (let k = 0; k < 3; k++) lying(at0 + 0.02, at0 + 0.4, 0.035 + (k === 2 ? 0.055 : 0), mid + (k === 2 ? 0 : k ? 0.045 : -0.045), 0.038, look(crust, 0.9 + 0.2 * u()), look(crust), 0.45); return 0.45; }
+      box(at0, at0 + 0.36, 0, 0.09, mid, 0.24, look([0.2, 0.12, 0.05])); for (let k = 0; k < 6; k++) turned(at0 + 0.07 + 0.11 * (k % 3), mid + (k < 3 ? 0.055 : -0.055), [[0.05, 0.08], [0.05, 0.11], [0.02, 0.145]], look(crust, 0.85 + 0.3 * u()), 5); return 0.4;
+    },
+    GALERIE: () => {
+      if (u() < 0.7) { const w = 0.24 + 0.3 * u(), h = Math.min(room, 0.26 + 0.3 * u()), e = mid - 0.05; box(at0, at0 + w, 0, h, e, 0.03, look(u() < 0.5 ? [0.26, 0.17, 0.05] : [0.06, 0.04, 0.025])); const f = e + 0.018, i = 0.035, sky = mix(any(), [0.4, 0.38, 0.32], 0.55), land = mix(any(), [0.16, 0.13, 0.07], 0.4), line = h * (0.35 + 0.25 * u()); m.face([q(at0 + i, i, f), q(at0 + w - i, i, f), q(at0 + w - i, line, f), q(at0 + i, line * (0.8 + 0.3 * u()), f)], look(land)); m.face([q(at0 + i, line, f - 0.001), q(at0 + w - i, line * 0.9, f - 0.001), q(at0 + w - i, h - i, f - 0.001), q(at0 + i, h - i, f - 0.001)], look(sky)); return w + 0.06; }
+      const h = Math.min(room, 0.4); turned(at0 + 0.1, mid, [[0.08, 0], [0.08, h * 0.3], [0.03, h * 0.36], [0.055, h * 0.55], [0.03, h * 0.74], [0.05, h * 0.88], [0.015, h]], look([0.4, 0.38, 0.34])); return 0.24;
+    },
+    KLENOTY: () => {
+      const velvet = look(u() < 0.5 ? [0.05, 0.012, 0.03] : [0.015, 0.02, 0.06]), gold = look([0.5, 0.33, 0.08], 1, 'metal');
+      if (u() < 0.5) { turned(at0 + 0.08, mid, [[0.07, 0], [0.05, 0.03], [0.085, 0.12], [0.03, 0.18], [0.03, 0.22]], velvet); const o: Vec3[] = Array.from({ length: 6 }, (_, i) => q(at0 + 0.08 + 0.05 * Math.cos(Math.PI * (1 + i / 5)), 0.15 + 0.07 * Math.sin(Math.PI * (1 + i / 5)), mid + 0.092)); m.rib(o, o.map(() => p.n), 0.012, 0.006, gold); return 0.19; }
+      box(at0, at0 + 0.2, 0, 0.05, mid, 0.15, velvet); for (let k = 0; k < 3; k++) turned(at0 + 0.04 + 0.06 * k, mid + 0.02, [[0.012, 0.05], [0.014, 0.066], [0.004, 0.08]], gold, 5); return 0.24;
+    },
+    HRACKY: () => {
+      const t = u(); if (t < 0.3) { const w = 0.07 + 0.05 * u(), a = look(any(), 1.8), b = look([0.5, 0.45, 0.36]); turned(at0 + w, mid, [[w * 0.45, w * 0.1], [w * 0.88, w * 0.55], [w, w]], a, 8); turned(at0 + w, mid, [[w, w], [w * 0.88, w * 1.45], [w * 0.45, w * 1.9]], b, 8); return w * 2 + 0.03; }
+      if (t < 0.65) { // a wooden horse on a board
+        const c = look(mix([0.3, 0.17, 0.07], any(), 0.3), 1.2), k = look([0.05, 0.03, 0.02]), s = Math.min(1, room / 0.34); box(at0, at0 + 0.3 * s, 0, 0.025 * s, mid, 0.1 * s, look(any(), 1.6)); for (const a of [0.05, 0.2]) for (const e of [-0.025, 0.025]) box(at0 + a * s, at0 + (a + 0.03) * s, 0.025 * s, 0.13 * s, mid + e * s, 0.022 * s, c);
+        box(at0 + 0.04 * s, at0 + 0.24 * s, 0.12 * s, 0.2 * s, mid, 0.075 * s, c); const neck = (e: number): Vec3[] => [q(at0 + 0.18 * s, 0.18 * s, e), q(at0 + 0.245 * s, 0.18 * s, e), q(at0 + 0.285 * s, 0.32 * s, e), q(at0 + 0.225 * s, 0.32 * s, e)]; m.face(neck(mid + 0.022 * s), c); m.rings(neck(mid - 0.022 * s), neck(mid + 0.022 * s), c); box(at0 + 0.23 * s, at0 + 0.345 * s, 0.26 * s, 0.32 * s, mid, 0.05 * s, c); box(at0 + 0.17 * s, at0 + 0.225 * s, 0.22 * s, 0.33 * s, mid, 0.015 * s, k); box(at0 + 0.015 * s, at0 + 0.04 * s, 0.07 * s, 0.19 * s, mid, 0.02 * s, k); return 0.37 * s;
+      }
+      const w = 0.075; for (const [a, h] of [[0, 0], [1.1, 0], [2.2, 0], [0.5, 1], [1.6, 1], [1.05, 2]]) if ((h + 1) * w < room) box(at0 + a * w, at0 + (a + 1) * w, h * w, (h + 1) * w, mid + 0.02 * (u() - 0.5), w, look(any(), 1.9)); return 0.28;
+    },
+  };
+  let at0 = l + 0.12 * u();
+  for (let k = 0; k < 9 && at0 < r - 0.45; k++) at0 += (shapes[trade] ?? shapes.KNIHY)() + 0.05 + 0.22 * u();
 }
 
 /** Strokes of the letters in use, on a field 4 wide and 6 high. */

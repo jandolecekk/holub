@@ -40,7 +40,8 @@ export async function buildRoof(site: Site, out: Out, f: Face, roofs: Roofs, gab
       if (l > limit * 2.2 || l < limit * 0.3) weight[k] = 0;
     }
     fillHoles(paint, weight, shot.w, shot.h);
-    const mesh = new Mesh(kindOf(e.wall, f.n[1])), white: Vec3 = [1, 1, 1];
+    const kind = kindOf(e.wall, f.n[1]); if (kind === 'rooftile' || kind === 'slate') withoutRows(paint, shot.w, shot.h);
+    const mesh = new Mesh(kind), white: Vec3 = [1, 1, 1];
     for (const s of shapes) for (let k = 1; k + 1 < s.length; k++) { const q = [s[0], s[k], s[k + 1]].map(([u, v]) => mesh.point(at(f, u, v), f.n, white, 255, [(u - u0) / (u1 - u0), 1 - (v - v0) / (v1 - v0)])); mesh.triangle(q[0], q[1], q[2]); }
     mesh.hand(out, { w: shot.w, h: shot.h, rgb: Uint8Array.from(paint, encode) });
   }
@@ -99,6 +100,19 @@ function chimneys(out: Out, f: Face, roofs: Roofs, cells: Map<number, { y: numbe
     const pots = new Mesh('metal'), long = ra > rb; for (let n = 0; n < flues; n++) { const c = ((n + 0.5) / flues - 0.5) * 2 * Math.max(ra, rb) * 0.85, [a, b] = long ? [m + c, k] : [m, k + c], r = 0.11; for (let i = 0; i < 6; i++) { const t = (i * Math.PI) / 3, u = t + Math.PI / 3, g = (v: number, y: number) => at_(a + r * Math.cos(v), b + r * Math.sin(v), y), h = t + Math.PI / 6, face = [0, 1, 2].map((q) => f.right[q] * Math.cos(h) + across[q] * Math.sin(h)) as Vec3; pots.quad([g(t, y1 - 0.18), g(u, y1 - 0.18), g(u, y1 + 0.12), g(t, y1 + 0.12)], face, [0.09, 0.055, 0.042]); } } pots.hand(out);
     const [cx, , cz] = at_(m, k, 0); out.stand(cx, cz, y1);
   }
+}
+
+/** The game draws rows of tiles of its own. Those of the photo, coarser and blurred, would beat against them: a mean over five dots (45 cm, one row of the photo), twice each way, takes them out and leaves patches and stains. */
+function withoutRows(paint: Float32Array, w: number, h: number, reach = 2) {
+  const line = new Float32Array(Math.max(w, h)), pass = (count: number, length: number, next: number, step: number) => {
+    for (let l = 0; l < count; l++) for (let k = 0; k < 3; k++) {
+      const at_ = (i: number) => (l * next + Math.max(0, Math.min(length - 1, i)) * step) * 3 + k; let sum = 0;
+      for (let i = -reach; i <= reach; i++) sum += paint[at_(i)];
+      for (let i = 0; i < length; i++) { line[i] = sum / (reach * 2 + 1); sum += paint[at_(i + reach + 1)] - paint[at_(i - reach)]; }
+      for (let i = 0; i < length; i++) paint[at_(i)] = line[i];
+    }
+  };
+  for (let n = 0; n < 2; n++) { pass(h, w, w, 1); pass(w, h, 1, w); }
 }
 
 const CHIMNEY = { wide: 3.4, high: 5 }, drawn = new Map<boolean, Patch>();

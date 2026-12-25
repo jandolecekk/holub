@@ -28,6 +28,25 @@ test('the most urgent cell overtakes everything that has not begun', async () =>
   await pass(1000); assert.equal(await near, 'near');
 });
 
+test('a late cell close by is prepared the quick way, one behind the loading screen is not', async () => {
+  const how: Record<string, boolean> = {}, start = clock;
+  const queue = new Queue<string, string>(1, async (url) => url, async (_w, url, _c, _r, hurry) => { how[url] = hurry; await wait(600); return url; });
+  const late = () => clock - start > 500, all = [queue.cell('first', 0, 0, () => 0, late), queue.cell('close', 0, 0, () => 1, late), queue.cell('opening', 0, 0, () => 2)];
+  await pass(0); // the first one begins at once
+  for (let i = 0; i < 4; i++) await pass(600);
+  await Promise.all(all);
+  assert.deepEqual(how, { first: false, close: true, opening: false });
+});
+
+test('a worker takes the next cell while the pictures of the last one are on their way', async () => {
+  const begun: string[] = [];
+  const queue = new Queue<string, string>(1, async (url) => url, async (_w, url, _c, _r, _hurry, rest) => { begun.push(url); if (url === 'slow') { rest(); await wait(5000); } return url; });
+  const slow = queue.cell('slow', 0, 0, () => 0), next = queue.cell('next', 0, 0, () => 1);
+  assert.equal(await next, 'next'); assert.deepEqual(begun, ['slow', 'next']);
+  await pass(5000); assert.equal(await slow, 'slow');
+  assert.equal(await queue.cell('last', 0, 0, () => 0), 'last');
+});
+
 test('an urgent download takes the place of the least urgent one', async () => {
   const loads: string[] = [], ranks: Record<string, number> = {};
   const queue = new Queue<string, string>(1, async (url, signal) => { loads.push(url); await wait(100, signal); return url; }, async (_w, url) => url);
@@ -37,6 +56,14 @@ test('an urgent download takes the place of the least urgent one', async () => {
   assert.equal(loads[6], 'near');
   for (let i = 0; i < 6; i++) await pass(100);
   assert.deepEqual([await near, ...(await Promise.all(all))], ['near', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'], 'the interrupted one is fetched again');
+});
+
+test('cells that wait for their pictures are spread over all workers', async () => {
+  const hands = [0, 0, 0, 0];
+  const queue = new Queue<string, string>(4, async (url) => url, async (worker, url, _c, _r, _hurry, rest) => { hands[worker]++; rest(); await wait(500); return url; });
+  const all = Array.from({ length: 8 }, (_, i) => queue.cell(`c${i}`, 0, 0, () => i));
+  await pass(0); assert.deepEqual(hands, [2, 2, 2, 2]);
+  await pass(500); await Promise.all(all);
 });
 
 test('a worker that fails is free for the next cell', async () => {
