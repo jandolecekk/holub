@@ -20,7 +20,7 @@ interface Lesson {
  * without being told never sees its hint. Diving and landing wait for the second flight.
  */
 const LESSONS: Lesson[] = [
-  { id: 'drop', actions: ['drop'], managed: (_f, round) => round.drops > 0, due: (_f, _round, seconds) => seconds > 1.6 },
+  { id: 'drop', actions: ['drop'], managed: (_f, round) => (round.waiting ? round.hits.length : round.drops) > 0, due: (_f, _round, seconds) => seconds > 1.6 },
   { id: 'turn', actions: ['turnLeft', 'turnRight'], managed: (f) => Math.abs(f.roll) > 0.62, due: (_f, round, seconds) => !round.waiting && seconds > 9 },
   { id: 'flap', actions: ['flap'], managed: (f) => f.flapping > 0.8 && !f.perched, due: (f, round, seconds) => !round.waiting && (seconds > 16 || f.y < 24) },
   { id: 'climb', actions: ['climb', 'descend'], managed: (f) => f.pitch > 0.4 || f.pitch < -0.45, due: (_f, round, seconds) => !round.waiting && seconds > 24 },

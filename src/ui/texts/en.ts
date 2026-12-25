@@ -108,8 +108,8 @@ export const en: Texts = {
     language: { name: 'Language', auto: 'Same as the browser' },
     relearn: 'Repeat the flying lessons', relearnDone: 'The lessons start when you fly.',
     reset: ['Reset settings', 'Your best score and finished lessons stay.'], resetDone: 'Settings are as good as new.',
-    wipe: ['Delete everything', 'Best score, lessons and settings in this browser.'],
-    wipeAsk: 'Really delete your best score, lessons and settings? There is no way back.', wipeYes: 'Yes, delete everything', wipeNo: 'Leave it', wipeDone: 'Deleted. The pigeon remembers nothing.',
+    wipe: ['Delete everything', 'Best score, ads, pigeons, archive, lessons and settings in this browser.'],
+    wipeAsk: 'Really delete your best score, ads, pigeons, archive and settings? There is no way back.', wipeYes: 'Yes, delete everything', wipeNo: 'Leave it', wipeDone: 'Deleted. The pigeon remembers nothing.',
     credits: 'Where the city comes from',
   },
   menu: {

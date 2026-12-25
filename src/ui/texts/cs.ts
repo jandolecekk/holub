@@ -107,8 +107,8 @@ export const cs = {
     language: { name: 'Jazyk', auto: 'Podle prohlížeče' },
     relearn: 'Zopakovat výuku letu', relearnDone: 'Výuka začne při letu.',
     reset: ['Vrátit nastavení', 'Rekord a naučené lekce zůstanou.'], resetDone: 'Nastavení je jako nové.',
-    wipe: ['Smazat všechno', 'Rekord, výuka i nastavení v tomto prohlížeči.'],
-    wipeAsk: 'Opravdu smazat rekord, výuku i nastavení? Zpátky to nepůjde.', wipeYes: 'Ano, smazat všechno', wipeNo: 'Nechat být', wipeDone: 'Smazáno. Holub si nic nepamatuje.',
+    wipe: ['Smazat všechno', 'Rekord, úkoly, holuby, archiv, výuku i nastavení v tomto prohlížeči.'],
+    wipeAsk: 'Opravdu smazat rekord, úkoly, holuby, archiv i nastavení? Zpátky to nepůjde.', wipeYes: 'Ano, smazat všechno', wipeNo: 'Nechat být', wipeDone: 'Smazáno. Holub si nic nepamatuje.',
     credits: 'Odkud je město',
   },
   menu: {
