@@ -11,11 +11,11 @@ npm install
 npm run dev
 ```
 
-`W`/`S` climb and descend, `A`/`D` turn, `Space` flaps, `Shift` dives, `E` or a click drops one, `R` restarts. On a surface, `W` walks and `A`/`D` turn on the spot.
+`W`/`S` climb and descend, `A`/`D` turn, `Space` flaps, `Shift` dives, `E` or a click drops one, `R` restarts, `Esc` pauses, `M` mutes. On a surface, `W` walks and `A`/`D` turn on the spot.
 
 A gamepad works as soon as you touch it: left stick or cross steers, A flaps, B or the right trigger dives, X drops, Back restarts. On a touch screen, a stick and buttons appear by themselves.
 
-- `npm test` runs the flight, city, dropping and placement tests
+- `npm test` runs the flight, city, dropping, placement and scoring tests
 - `npm run build` type-checks and builds
 - `npm run data` rebuilds `public/data` from the open data services; `npm run data -- --routes` only walks, parking and trams
 
@@ -29,11 +29,13 @@ The daylight photos are relit for sunset in the shader: old shadows are evened o
 
 ## Status
 
-Works: the photographed city, sunset, flight, landing, droppings, people and other targets. Next: scoring, sound. Later: Brno as a second level. See [docs/plan.md](docs/plan.md).
+Works: the photographed city, sunset, flight, landing, droppings, people and other targets, three-minute rounds with scoring, the newspaper, sound. Later: Brno as a second level. See [docs/plan.md](docs/plan.md).
 
 ## Data
 
-- Photographed 3D mesh `praha2023_merged_WM`, terrain, simple bridge and building shapes: [© IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), CC BY 4.0, converted, simplified and relit
+All sound, music and interface graphics are made in code. Fonts are the ones already on the device.
+
+- Photographed 3D mesh `praha2023_merged_WM`, terrain, simple bridge and building shapes: [© IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted, simplified and relit
 - Water, weirs, trees, statues, footpaths, parking areas, tram lines and other points: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
 - Sky, water, haze and the fine grain up close are made in code. Shapes are unpacked with [Draco](https://github.com/google/draco) (Apache 2.0), which comes with three.js.
 - The pigeon, its feather textures and all flight effects are made in code, after published measurements of the rock dove; no outside assets

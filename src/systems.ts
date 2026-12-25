@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { City } from './city/load.ts';
-import { createLife } from './life/index.ts';
+import { canDrop, game } from './game/index.ts';
+import { createLife, setDropGuard } from './life/index.ts';
 import type { Flight } from './pigeon/flight.ts';
 
 /** What every part of the game may use. */
@@ -11,7 +12,9 @@ export interface GameSystem { update(dt: number): void }
 
 /** Register new parts here; main.ts stays as it is. */
 export function createSystems(context: GameContext): GameSystem[] {
+  setDropGuard(canDrop);
   return [
     createLife(context),
+    game.attach(context), // last, so a hit is on screen in the same frame
   ];
 }

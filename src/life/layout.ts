@@ -1,4 +1,5 @@
 /** Decides where everything stands, from city data only, so another city works the same way. Pure logic. */
+import { isMemorial } from '../game/memorials.ts';
 import type { CityMap, Point } from '../city/load.ts';
 import { along, insideRing, type Footing } from './footing.ts';
 import { between, pick, seeded, type Random } from './random.ts';
@@ -22,9 +23,6 @@ export const QUIET_REACH = 14;
 
 export const isQuiet = (quiet: Point[], x: number, z: number, reach = QUIET_REACH) => quiet.some(([qx, qz]) => Math.hypot(x - qx, z - qz) < reach);
 
-/** Same list as src/game/memorials.ts: these never score, so they are no targets either. */
-const SOLEMN = /oběť|obět|poprav|vražd|střelb|památce|památník|pomník|padlý|neznám|holocaust|horákov|havla|válk/i;
-
 export function planLayout(map: CityMap, routes: Routes, footing: Footing): Layout {
   const random = seeded(1357);
   for (const { path } of routes.trams) footing.track(path, 1.9);
@@ -39,7 +37,7 @@ function placeStatues(map: CityMap, routes: Routes, footing: Footing) {
   const statues: StatueSpot[] = [];
   let skipped = 0;
   map.points.statues.forEach(({ at, name }) => {
-    if (isQuiet(routes.quiet, at[0], at[1], 3) || SOLEMN.test(name ?? '')) { footing.take(at[0], at[1], 2); return; }
+    if (isQuiet(routes.quiet, at[0], at[1], 3) || isMemorial(name)) { footing.take(at[0], at[1], 2); return; }
     const spot = statueSpot(at, footing);
     if (!spot || statues.some((s) => Math.hypot(s.x - spot.x, s.z - spot.z) < 0.7)) { skipped++; return; }
     footing.take(spot.x, spot.z, 1.2);
