@@ -35,7 +35,8 @@ All sound, music and interface graphics are made in code. Fonts are the ones alr
 
 - Photographed 3D mesh `praha2023_merged_WM`, terrain, simple bridge and building shapes: [datový podklad © IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted, simplified and relit
 - Water, weirs, trees, statues, footpaths, parking areas, tram lines and other points: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
-- Sky, water, haze and the fine grain up close are made in code. Shapes are unpacked with [Draco](https://github.com/google/draco) (Apache 2.0), which comes with three.js.
+- Evening clouds: [kloppenheim_06_puresky](https://polyhaven.com/a/kloppenheim_06_puresky) by Greg Zaal, sky edits Jarod Guest, Poly Haven, CC0, converted to `src/world/sky.jpg`
+- Water, haze and the fine grain up close are made in code. The film curve follows AgX in three.js (MIT). Shapes are unpacked with [Draco](https://github.com/google/draco) (Apache 2.0), which comes with three.js.
 - The pigeon, its feather textures and all flight effects are made in code, after published measurements of the rock dove; no outside assets
 - People: bodies, skins, clothes, hair and skeleton from [MakeHuman](https://static.makehumancommunity.org/about/license.html), CC0; printed signs removed, thinned out and put together by `scripts/build-people.mjs`. Their motions are made in code. All people are fictional
 - Table with chairs, covered car, croissant: [Poly Haven](https://polyhaven.com/license) (`outdoor_table_chair_set_01`, `covered_car`, `croissant`), CC0

@@ -20,14 +20,12 @@ const element = (id: string) => document.getElementById(id)!;
 
 async function start() {
   watchLoading();
-  const renderer = new THREE.WebGLRenderer({ canvas: element('view') as HTMLCanvasElement, antialias: true, powerPreference: 'high-performance' });
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.9;
+  const renderer = new THREE.WebGLRenderer({ canvas: element('view') as HTMLCanvasElement, antialias: true, powerPreference: 'high-performance', outputBufferType: THREE.HalfFloatType });
   renderer.shadowMap.enabled = true;
 
   const city = await loadCity(`${import.meta.env.BASE_URL}data/`, (share) => emit('load', { share }));
   const scene = new THREE.Scene();
-  const sunset = new Sunset(scene, renderer);
+  const sunset = await Sunset.create(scene, renderer, city.heights);
   scene.add(buildCityMeshes(city));
 
   // Over the Old Town, facing Charles Bridge and the Castle.

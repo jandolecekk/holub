@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Light: warm golden hour under real clouds, shadows across the whole town, contact shadows, a glow around the sun
+- River: glitter, ripples and foam that follow the current, stone banks instead of a bare slope
 - Pigeon: soft layered feathers, light through the wings, uneven wing beat, folded wings in a dive, eight plumages ready for later
 - Camera: smooth without jumps, looks back on request
 - Controls: any action on any key, mouse or gamepad button, three presets, flight help
