@@ -3,6 +3,7 @@
  * Windows, arcades, shop fronts, awnings, cornices and gables are real shapes. Runs once for all sides; nothing depends on a camera.
  */
 import type { Kind } from '../../src/city/near/format.ts';
+import { buildChurchWall, churchWall } from './church-wall.ts';
 import { SHOPGLASS, SHOPLIGHT, buildFront } from './kit.ts';
 import { Mason, chance, plane } from './masonry.ts';
 import { encode, evenOut, fillHoles, gainAt, linear, luma, plain, type Evened } from './colour.ts';
@@ -28,6 +29,9 @@ const THICK = 0.35;
 const LANDMARKS: [number, number, number, number][] = [[23, -15, 56, 25] /* St Francis */, [58, -28, 127, 47] /* St Salvator */, [416, -187, 462, -138] /* St Nicholas, Old Town */];
 export const landmark = (x: number, z: number) => LANDMARKS.some((b) => x > b[0] && z > b[1] && x < b[2] && z < b[3]);
 
+/** Churches and the Clementinum keep no shops: what hides their foot is cleared away and nothing put in its place. */
+const quiet = (x: number, z: number) => landmark(x, z) || (x > 40 && x < 236 && z > -60 && z < 43) || (x > 40 && x < 150 && z >= 43 && z < 53.5);
+
 export const build: Build = async (site, out) => {
   // The narrow street has a builder of its own, which calls this one for single walls and says so by claiming the rest.
   const boxes = Object.entries(PLACES).filter(([name, { box }]) => name !== 'karlova' || site.claimed((box[0] + box[2]) / 2, (box[1] + box[3]) / 2) === 'street').map(([, p]) => p), count = { walls: 0, wallsLeft: 0, roofs: 0, roofsLeft: 0, windows: 0, arcades: 0, shops: 0, kits: 0, awnings: 0, churches: 0 };
@@ -42,9 +46,10 @@ export const build: Build = async (site, out) => {
       // Pinnacles and ledges that hang over the edge of a claimed building belong to it.
       if (f.area < 25) { const [px, , pz] = at(f, (f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2); if ([[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]].some(([i, j]) => site.claimed(px + i, pz + j))) continue; }
       const middle = at(f, (f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2, f.kind === 'wall' ? -0.5 : 0), church = landmark(middle[0], middle[2]);
+      const known = churchWall(f); if (known) { count.walls++; count.windows += buildChurchWall(site, out, f, known); continue; }
       if (church && (f.kind === 'roof' || f.u1 - f.u0 < 6 || f.v1 - site.heights.ground(middle[0], middle[2]) > 18)) { count.churches++; continue; }
       if (f.kind === 'roof') { if (await buildRoof(site, out, f, plan.roofs, gables)) count.roofs++; else count.roofsLeft++; continue; }
-      const made = await buildWall(site, out, f, plan, church ? 0.6 : 0.24, gables);
+      const made = await buildWall(site, out, f, plan, church ? 0.6 : 0.24, gables, quiet(middle[0], middle[2]));
       if (!made) { count.wallsLeft++; continue; }
       count.walls++; count.windows += made.windows; count.arcades += made.arcades; count.shops += made.shops; count.kits += made.kits; count.awnings += made.awnings;
     }
@@ -68,7 +73,7 @@ const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return
 interface Door { u0: number; u1: number; spring: number; top: number; arcade: boolean; /** Only its upper part is seen. */ partly?: boolean }
 interface Awning { u0: number; u1: number; high: number; low: number; out: number; colour: Vec3 }
 
-async function buildWall(site: Site, out: Out, f: Face, plan: Plan, least: number, gables: Set<string>) {
+async function buildWall(site: Site, out: Out, f: Face, plan: Plan, least: number, gables: Set<string>, sacred: boolean) {
   const { heights } = site, model = f.v1, wide = f.u1 - f.u0, v0 = f.v0, tall = f.v1 - v0 + (f.v1 - v0 > 3 && wide > 1.2 ? ABOVE : 0.3), origin = at(f, f.u0, v0), base = { origin, right: f.right, up: f.up, n: f.n, width: wide, height: tall };
   const texel = Math.max(MEASURE, wide / 1400), all = upright(await site.photo.look({ ...base, texel, behind: 6, before: 4 }), texel), { w, h } = all, su = wide / w, sv = tall / h, n = w * h;
   const near: number[] = []; for (let i = 0; i < n; i++) if (all.known[i] && Math.abs(all.depth[i]) < 0.95) near.push(all.depth[i]);
@@ -82,7 +87,7 @@ async function buildWall(site: Site, out: Out, f: Face, plan: Plan, least: numbe
   const onGround = median(Array.from(ground)) > -0.6 && f.v1 - v0 > 2.6;
 
   // 2. Awnings first: what they hide is not wall.
-  const awnings = onGround ? alike(findAwnings(all, ground, su, sv, off, f.n)) : [], hidden = new Uint8Array(n);
+  const awnings = onGround && !sacred ? alike(findAwnings(all, ground, su, sv, off, f.n)) : [], hidden = new Uint8Array(n);
   for (const a of awnings) for (let x = Math.max(0, Math.floor(a.u0 / su)); x < Math.min(w, a.u1 / su); x++) for (let y = 0; y < Math.min(h, (a.high + 0.15) / sv); y++) hidden[y * w + x] = 1;
   const whole = Uint8Array.from(view.known);
   for (let i = 0; i < n; i++) if (hidden[i]) view.known[i] = 0;
@@ -106,7 +111,7 @@ async function buildWall(site: Site, out: Out, f: Face, plan: Plan, least: numbe
     for (let i = Math.ceil(level / sv) * w; i < n; i++) if (hidden[i]) { hidden[i] = 0; view.known[i] = whole[i]; }
     windows = look();
     windows = windows.filter((o) => o.v0 > level + 0.05);
-    doors.splice(0, doors.length, ...rebuildDoors(doors, windows, ground, level, su, wide));
+    doors.splice(0, doors.length, ...(sacred ? [] : rebuildDoors(doors, windows, ground, level, su, wide)));
     for (const a of awnings) { const under = doors.filter((d) => d.u0 < a.u1 && d.u1 > a.u0), lift = Math.max(0, ...under.map((d) => d.top + 0.12 - a.high)); if (lift < 0.7) { a.high += lift; a.low += lift; } } // parasols before tall arches stay lower
   }
   const size = (d: Door) => (d.u1 - d.u0) * d.top, fits: Door[] = [];
@@ -116,7 +121,7 @@ async function buildWall(site: Site, out: Out, f: Face, plan: Plan, least: numbe
 
   // 4. Shapes, piece by piece.
   // A new ground floor without arches of its own comes from the kit of the narrow streets: shop rooms, portals, signs. Arches seen in the photo stay.
-  const kit = level > 0 && wide > 2.4 && f.v1 - v0 > level + 1.5 && !fits.some((d) => d.arcade || d.spring < d.top - 0.15);
+  const kit = !sacred && level > 0 && wide > 2.4 && f.v1 - v0 > level + 1.5 && !fits.some((d) => d.arcade || d.spring < d.top - 0.15);
   if (kit) shopFloor(out, f, fits.map((d) => (d.u0 + d.u1) / 2), ground, v0, level, light.wall, wide);
   const L = luma(light.wall), kind: Kind = L < 0.075 ? 'darkstone' : L < 0.15 && light.wall[0] > light.wall[2] * 1.45 && windows.length < 3 ? 'sandstone' : 'plaster';
   const glass = new Mesh('glass', false), wood = new Mesh('wood', false), trim = new Mesh(kind, false), dark = new Mesh('plaster', false), shop = new Mesh(SHOPGLASS, false), cloth = new Mesh('cloth'), holes: Hole[] = [];

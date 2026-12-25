@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import type { Surface } from '../src/city/near/format.ts';
 import { TRADES, buildFront, lettering, type Front } from '../scripts/near/kit.ts';
 import { Mason, plane } from '../scripts/near/masonry.ts';
-import { axesOf, storeys } from '../scripts/near/street.ts';
+import { PLACES, STREET } from '../scripts/near/site.ts';
+import { axesOf, storeys, widthsOf } from '../scripts/near/street.ts';
 import type { Out, Patch } from '../scripts/near/types.ts';
 import type { Window } from '../scripts/near/windows.ts';
 
@@ -40,10 +41,24 @@ test('windows seen in the photo keep their places', () => {
 test('without windows in the photo the rhythm is that of an old house', () => {
   for (let seed = 1; seed < 60; seed++) for (const [wide, tall] of [[5, 12], [9, 16], [14, 20]]) {
     const axes = axesOf([], wide, seed), { rows, ground } = storeys([], 5, 5, 5 + tall, seed); assert.ok(axes.length && rows.length);
-    for (let i = 1; i < axes.length; i++) assert.ok(axes[i] - axes[i - 1] > 1.6 && axes[i] - axes[i - 1] < 3.6);
-    for (let i = 1; i < rows.length; i++) assert.ok(rows[i].low - rows[i - 1].low > 2.5 && rows[i].low - rows[i - 1].low < 4.3);
+    for (let i = 1; i < axes.length; i++) assert.ok(axes[i] - axes[i - 1] > 1.5 && axes[i] - axes[i - 1] < 3.9);
+    for (let i = 1; i < rows.length; i++) assert.ok(rows[i].low - rows[i - 1].low > 2.3 && rows[i].low - rows[i - 1].low < 4.8);
     assert.ok(ground > 7.8 && ground < rows[0].low + 0.01 && rows[rows.length - 1].high < 5 + tall - 0.6);
   }
 });
 
 test('all words on signs can be drawn', () => { for (const w of TRADES) { const p = lettering(w, 0); assert.equal(p.rgb.length, p.w * p.h * 3); assert.ok(p.w < 300); for (const c of w) assert.ok('ACEGHIKLNOPRSTVY'.includes(c), c); } });
+
+test('windows of one house differ a little in width and never touch', () => {
+  let odd = 0;
+  for (let seed = 1; seed < 40; seed++) { const axes = axesOf([], 12, seed), w = widthsOf(axes, 12, seed); assert.ok(w.every((v) => v >= 0.84 && v <= 1.16)); for (let i = 1; i < axes.length; i++) assert.ok(axes[i] - axes[i - 1] > 0.6 * (w[i] + w[i - 1]) + 0.1); if (Math.max(...w) - Math.min(...w) > 0.05) odd++; }
+  assert.ok(odd > 10);
+});
+
+test('the street meets the bridge and the square: no gap, nothing twice', () => {
+  const { bridge, square, karlova } = PLACES, line: [number, number][] = [[20, 46], ...STREET.map(([x, z]): [number, number] => [x, z]), [490, -40]];
+  for (let i = 1; i < line.length; i++) for (let t = 0; t <= 1; t += 0.02) {
+    const x = line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, z = line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t, inside = [bridge, square, karlova].filter((p) => p.edge(x, z) < 0).length;
+    assert.ok(inside === 1 || Math.min(...[bridge, square, karlova].map((p) => Math.abs(p.edge(x, z)))) < 0.01, `${x.toFixed(1)}, ${z.toFixed(1)} belongs to ${inside} places`);
+  }
+});

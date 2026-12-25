@@ -4,15 +4,14 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Collector } from './near/out.ts';
-import { openSite } from './near/site.ts';
+import { PLACES, openSite } from './near/site.ts';
 import { sweep } from './near/sweep.ts';
 
 const BUILDERS = ['facades', 'ground', 'bridge', 'trees', 'column', 'statues', 'tower', 'tyn', 'street'], args = process.argv.slice(2), option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const places = args.filter((a) => !a.startsWith('--')), only = option('only')?.split(','), folder = option('out') ? pathToFileURL(`${resolve(option('out'))}/`) : new URL('../public/data/near/', import.meta.url);
 const started = performance.now(), took = () => `${((performance.now() - started) / 1000).toFixed(1)} s`, MB = (n) => (n / 1e6).toFixed(2);
 
-// The narrow street is a trial and has to be asked for by name.
-const site = await openSite(places.length ? places : ['square', 'bridge']), out = new Collector(site);
+const site = await openSite(places.length ? places : Object.keys(PLACES)), out = new Collector(site);
 console.log(`Places: ${site.places.join(', ')} (${took()})`);
 for (const name of only ?? BUILDERS) {
   if (name === 'street' && !site.places.includes('karlova')) continue;
