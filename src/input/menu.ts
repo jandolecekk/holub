@@ -39,7 +39,12 @@ export class MenuPad {
 
   frame(pad: Pad, pressed: readonly Code[], now: number) {
     const dialog = MenuPad.dialog();
-    if (pressed.includes('Pad0')) { (document.activeElement as HTMLElement | null)?.click?.(); return; }
+    if (pressed.includes('Pad0')) {
+      const active = document.activeElement as HTMLElement | null, first = inside(active);
+      // On a whole page, such as the newspaper, only show where the button is: who is still flapping would skip the page.
+      if (first) focus(first); else active?.click?.();
+      return;
+    }
     if (pressed.includes('Pad1')) { this.back(dialog); return; }
     if (pressed.includes('Pad4')) step(dialog, -1);
     if (pressed.includes('Pad5')) step(dialog, 1);
@@ -63,12 +68,21 @@ export class MenuPad {
     const scope: ParentNode = dialog ?? document, all = reachable(scope), active = document.activeElement as HTMLElement | null;
     if (!all.length) return;
     if (!active || active === document.body || !scope.contains(active)) { focus(all[0]); return; }
+    const within = inside(active);
+    if (within) { focus(within); return; }
     const sideways = way === 'left' || way === 'right';
+    if (active.getAttribute('role') === 'tab' && getComputedStyle(active.parentElement!).flexDirection === 'column') {
+      // Tabs one under another: up and down change them, right goes to what they show.
+      if (!sideways) step(dialog, way === 'down' ? 1 : -1);
+      else if (way === 'right') { const first = all.find((one) => document.getElementById(active.getAttribute('aria-controls')!)?.contains(one)); if (first) focus(first); }
+      return;
+    }
     if (sideways && change(active, way === 'right' ? 1 : -1, scope, dialog)) return;
 
     const others = all.filter((one) => one !== active && !sameGroup(one, active));
     const found = nearest(active.getBoundingClientRect(), others.map((one) => one.getBoundingClientRect()), way);
     if (found >= 0) { focus(others[found]); return; }
+    if (way === 'left') { const tab = all.find((one) => one.getAttribute('role') === 'tab'); if (tab) focus(tab); }
     if (sideways) return;
     // Nothing further that way on screen: go on in reading order, round the end.
     const at = all.findIndex((one) => one === active || sameGroup(one, active));
@@ -88,6 +102,9 @@ function reachable(scope: ParentNode): HTMLElement[] {
     .filter((one) => one.tabIndex >= 0 && !one.matches(':disabled') && !one.closest('[inert], #touch') && visible(one));
   return all.filter((one) => !isRadio(one) || one.checked || !all.some((other) => sameGroup(one, other) && (other as HTMLInputElement).checked) && all.find((other) => sameGroup(one, other)) === one);
 }
+
+/** The first button of a focused page that is no button itself. */
+function inside(one: HTMLElement | null): HTMLElement | null { return one && one !== document.body && one.tabIndex < 0 && !one.matches('a, button, input, select') ? reachable(one)[0] ?? null : null; }
 
 /** Left and right on something with a value change the value. */
 function change(one: HTMLElement, by: 1 | -1, scope: ParentNode, dialog: HTMLDialogElement | null): boolean {
