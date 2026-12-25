@@ -86,7 +86,7 @@ export async function loadCity(base: string, renderer: THREE.WebGLRenderer, prog
     size, farSize, terrain: terrainPicture(heights), openWater: waterMasks.open, water: waterMasks.near, arches, wet: wetPlaces(width, depth, waterMasks.near, waterMasks.open, arches),
     farWater: waterMask(water, [], farSize.x, farSize.y, 2048),
   }, bundle.grid, packed, renderer), new TileLoader(source, packed));
-  const tune = () => { photo.tune(getOptions().download, getQuality()); if (near) near.eager = getOptions().download !== 'saver'; };
+  const tune = () => { photo.tune(getOptions().download, getQuality()); if (near) { const saver = getOptions().download === 'saver'; near.eager = !saver; near.memoryLimit = saver ? 130e6 : 260e6; } };
   tune(); on('quality', tune); on('options', tune);
   photo.cut(near?.cuts ?? null);
   const view = firstView();
