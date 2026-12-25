@@ -9,51 +9,57 @@ export interface PhotoSurroundings {
   wet(x0: number, z0: number, x1: number, z1: number): boolean;
 }
 
-/** A piece of the city built anew: the photo is not drawn inside it. Metres; angle 0 has the length along x, positive turns towards z. */
-export interface Box { x: number; z: number; y: [from: number, to: number]; half: [length: number, width: number]; angle: number }
-export const MOST_BOXES = 8;
+/** Where the photo makes room for something built anew, per square of ground and between two heights. Metres. */
+export interface CutMap {
+  /** Corner with the lowest x and z, size of a square, number of squares. */
+  x: number; z: number; step: number; columns: number; rows: number;
+  /** Two floats per square: from and to, as heights in the world. Nothing is hidden where the first is not lower. */
+  range: THREE.DataTexture;
+  /** One byte per cell of 48 m: 0 the photo stays, 255 all of the new piece is shown, between the two share the dots. May change in flight. */
+  show: THREE.DataTexture; showColumn: number; showRow: number;
+  /** Is anything inside this box ever cut? */
+  touches(low: THREE.Vector3, high: THREE.Vector3): boolean;
+}
+const CELL = 48;
 
-type Kind = 'whole' | 'cut' | 'boxed';
+type Kind = 'whole' | 'cut' | 'carved';
 
 /** The looks of one tile. */
 export interface TileLook {
   /** For a tile that is shown whole. Without `discard` graphics cards skip whatever is hidden behind something else. */
   whole: THREE.Material;
-  /** For a tile with pieces missing: finer tiles on it, a fade, the river, cut-out boxes. Changes when boxes are set. */
+  /** For a tile with pieces missing: finer tiles on it, a fade, the river. */
   cut: THREE.Material;
+  /** The same with room for things built anew, once there is a cut map that touches the tile. */
+  carved: THREE.Material | null;
   /** 16 x 16 squares of ground, one byte each: 0 hidden, 1 to 100 coming in, 101 to 200 going out, 255 shown. */
   cells: Uint32Array;
-  /** The river or a box needs the cut material even when every square is shown. */
-  always: boolean;
-  setBoxes(boxes: Box[]): void; dispose(): void;
+  /** The river needs the cut material even when every square is shown. */
+  wet: boolean;
+  carve(map: CutMap | null): void;
+  /** Is something built anew showing on this tile right now? */
+  open(): boolean;
+  dispose(): void;
 }
 
-const boxGlsl = `
-  uniform vec4 uBoxPlace[${MOST_BOXES}]; uniform vec4 uBoxShape[${MOST_BOXES}]; uniform int uBoxes;
-  bool inBox(vec3 at) {
-    for (int i = 0; i < uBoxes; i++) {
-      vec2 d = at.xz - uBoxPlace[i].xy, t = uBoxShape[i].zw;
-      if (at.y > uBoxPlace[i].z && at.y < uBoxPlace[i].w && abs(d.x * t.x + d.y * t.y) < uBoxShape[i].x && abs(d.y * t.x - d.x * t.y) < uBoxShape[i].y) return true;
-    }
-    return false;
+const carveGlsl = `
+  uniform highp sampler2D uCutRange; uniform sampler2D uCutShow; uniform vec3 uCutGrid; uniform vec2 uCutCell;
+  /** How much of what is built anew shows in place of the photo here, 0 to 1. */
+  float carved(vec3 at) {
+    ivec2 square = ivec2(floor((at.xz - uCutGrid.xy) / uCutGrid.z)), cell = ivec2(floor(at.xz / ${CELL}.0) - uCutCell);
+    if (min(square.x, square.y) < 0 || any(greaterThanEqual(square, textureSize(uCutRange, 0))) || min(cell.x, cell.y) < 0 || any(greaterThanEqual(cell, textureSize(uCutShow, 0)))) return 0.0;
+    vec2 range = texelFetch(uCutRange, square, 0).rg;
+    return range.x < at.y && at.y < range.y ? texelFetch(uCutShow, cell, 0).r : 0.0;
   }`;
-function boxUniforms() {
-  const place = Array.from({ length: MOST_BOXES }, () => new THREE.Vector4()), shape = Array.from({ length: MOST_BOXES }, () => new THREE.Vector4()), count = { value: 0 };
-  const set = (boxes: Box[]) => {
-    count.value = Math.min(boxes.length, MOST_BOXES);
-    for (let i = 0; i < count.value; i++) { const { x, z, y, half, angle } = boxes[i]; place[i].set(x, z, y[0], y[1]); shape[i].set(half[0], half[1], Math.cos(angle), Math.sin(angle)); }
-  };
-  return { uniforms: { uBoxPlace: { value: place }, uBoxShape: { value: shape }, uBoxes: count }, set };
-}
+const carveUniforms = (map: CutMap) => ({ uCutRange: { value: map.range }, uCutShow: { value: map.show }, uCutGrid: { value: new THREE.Vector3(map.x, map.z, map.step) }, uCutCell: { value: new THREE.Vector2(map.showColumn, map.showRow) } });
 
-/** Casts the shadow of a tile without the parts inside boxes. */
-export function shadowMaterial(boxes: Box[]): THREE.Material {
-  const material = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }), { uniforms, set } = boxUniforms();
-  set(boxes);
+/** Casts the shadow of the photo without what is built anew. */
+export function shadowMaterial(map: CutMap): THREE.Material {
+  const material = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }), uniforms = carveUniforms(map);
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorld;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorld = (modelMatrix * vec4(position, 1.0)).xyz;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWorld;${boxGlsl}`).replace('#include <map_fragment>', 'if (inBox(vWorld)) discard;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWorld;${carveGlsl}`).replace('#include <map_fragment>', 'if (carved(vWorld) > 0.5) discard;');
   };
   material.customProgramCacheKey = () => 'photo-shadow';
   return material;
@@ -92,15 +98,22 @@ export function photoMaterial(world: PhotoSurroundings, grid: Grid, packed: bool
       material.customProgramCacheKey = () => `photo-${kind}`;
       return material;
     };
-    const plain = make('cut');
+    let near: CutMap | null = null;
+    const low = new THREE.Vector3(x0, tile.center.y - tile.radius, z0), high = new THREE.Vector3(x1, tile.center.y + tile.radius, z1);
     const look: TileLook = {
-      whole: make('whole'), cut: plain, cells, always: wet,
-      setBoxes(list) {
-        if (look.cut !== plain) look.cut.dispose();
-        look.always = wet || list.length > 0; look.cut = plain;
-        if (list.length) { const { uniforms, set } = boxUniforms(); set(list); look.cut = make('boxed', uniforms); }
+      whole: make('whole'), cut: make('cut'), carved: null, cells, wet,
+      carve(cuts) {
+        look.carved?.dispose();
+        near = cuts?.touches(low, high) ? cuts : null;
+        look.carved = near && make('carved', carveUniforms(near));
       },
-      dispose() { look.whole.dispose(); plain.dispose(); if (look.cut !== plain) look.cut.dispose(); },
+      open() {
+        if (!near) return false;
+        const { data, width, height } = near.show.image as { data: Uint8Array; width: number; height: number };
+        for (let r = Math.max(0, Math.floor(z0 / CELL) - near.showRow); r <= Math.min(height - 1, Math.floor(z1 / CELL) - near.showRow); r++) for (let c = Math.max(0, Math.floor(x0 / CELL) - near.showColumn); c <= Math.min(width - 1, Math.floor(x1 / CELL) - near.showColumn); c++) if (data[r * width + c]) return true;
+        return false;
+      },
+      dispose() { look.whole.dispose(); look.cut.dispose(); look.carved?.dispose(); },
     };
     return look;
   };
@@ -143,7 +156,7 @@ const fragmentText = (text: string, kind: Kind, packed: boolean) => text
   .replace('#include <common>', `#include <common>
     uniform sampler2D uTerrain, uOpen, uArches, uWater, uFarWater, uNoise; uniform vec2 uSize, uFarSize; varying vec3 vWorld; varying vec3 vUp;
     uniform highp uvec4 uCells[16]; uniform vec4 uGrid; uniform vec3 uSquare; uniform bool uWet, uBeyond;
-    ${kind === 'boxed' ? boxGlsl : ''}
+    ${kind === 'carved' ? carveGlsl : ''}
     float river = 0.0, ground = 1000.0; vec3 bump = vec3(0.0);`)
   .replace('void main() {', `${skyGlsl}
     vec3 light(vec3 c) { return ${packed ? 'c' : 'c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878)'}; }
@@ -184,7 +197,7 @@ const fragmentText = (text: string, kind: Kind, packed: boolean) => text
     float pixel = max(length(dFdx(vWorld)), length(dFdy(vWorld)));
     vec3 photo = photoAt(vMapUv);
     float bright = max(dot(photo, vec3(0.25, 0.60, 0.15)), 0.003);
-    ${kind !== 'whole' ? `${kind === 'boxed' ? 'if (inBox(vWorld)) discard;' : ''}${cutGlsl}
+    ${kind !== 'whole' ? `${kind === 'carved' ? 'if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < carved(vWorld)) discard;' : ''}${cutGlsl}
     // Black crust the photos left along the waterline.
     if (uWet && inCity && bright < 0.02 && ground < 2.6 && textureLod(uWater, vec2(cityUv.x, 1.0 - cityUv.y), 0.0).r > 0.5) discard;` : ''}
     if (uBeyond && !inCity) river = smoothstep(0.4, 0.6, textureLod(uFarWater, vec2(vWorld.x / uFarSize.x + 0.5, 0.5 - vWorld.z / uFarSize.y), 0.0).r);

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { eachSquare } from '../src/city/photo/photo-mesh.ts';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { eachSquare, roughTown } from '../src/city/photo/photo-mesh.ts';
 import { makeLevels, packBc1 } from '../src/city/photo/picture.ts';
-import type { Tile } from '../src/city/photo/tree.ts';
+import { TileTree, type Bundle, type Tile } from '../src/city/photo/tree.ts';
 
 /** A smooth photo with a black strip of the given width in it. */
 function photo(width: number, height: number, strip: number) {
@@ -56,3 +58,27 @@ test('four children cover their parent once', () => {
   assert.equal(new Set(all).size, 256); assert.equal(all.length, 256);
 });
 test('a finer tile is replaced as a whole by a coarser one', () => assert.equal(squares(tile(13, 7, 10), tile(12, 3, 5)).length, 256));
+
+/** The real index of tiles, without the network. */
+function prague() {
+  const read = (file: string) => readFileSync(new URL(`../public/data/${file}`, import.meta.url)), info = JSON.parse(read('city.json').toString()), bundle: Bundle = JSON.parse(gunzipSync(read('photo/tree.json.gz')).toString());
+  const tree = new TileTree({ url: 'http://nowhere.invalid', bundle, bundleUrl: '', center: info.center, scale: info.scale, datum: 184 });
+  return { tree, width: info.width as number, depth: info.depth as number };
+}
+test('the rough town leaves no spot without a tile, also across the edge of the map', () => {
+  const { tree, width, depth } = prague(), town = new Set(roughTown(tree, width, depth)), bare: string[] = [];
+  const visit = (tile: Tile, held: boolean) => {
+    held ||= town.has(tile);
+    const outside = Math.max(Math.abs(tile.center.x) - width / 2, Math.abs(tile.center.z) - depth / 2) - tile.radius * 0.7;
+    if (outside > 1800) return;
+    const known = tile.childIndices.length > 0 && tile.childIndices.every((i) => i in (tree as unknown as { source: { bundle: Bundle } }).source.bundle.nodes);
+    if (tile.depth < 12 && known) { for (const child of tree.expand(tile)!) visit(child, held); return; }
+    if (!held && tile.geometry !== null) bare.push(`${tile.depth}: ${tile.center.x.toFixed(0)}, ${tile.center.z.toFixed(0)}`);
+  };
+  visit(tree.start()!, false);
+  assert.ok(town.size > 90); assert.deepEqual(bare, []);
+});
+test('the lookout tower on Petrin is part of it, although it stands outside the map', () => {
+  const { tree, width, depth } = prague(), tower = roughTown(tree, width, depth).filter((t) => t.landmark).map((t) => t.depth);
+  assert.ok(tower.includes(12), String(tower));
+});

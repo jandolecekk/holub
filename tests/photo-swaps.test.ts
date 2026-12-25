@@ -28,7 +28,7 @@ function fly(wait: (index: number) => number) {
   const arrive = <T>(index: number, thing: T) => new Promise<T>((resolve) => { arrivals.push({ at: now + wait(index), go: () => resolve(thing) }); });
   const looks = new Map<number, Uint32Array>(), photo = new PhotoMesh(
     { url: '', bundleUrl: '', bundle: town(), center: { x: 0, y: 0 }, scale: 1, datum: 0 },
-    (tile) => { const cells = new Uint32Array(64); looks.set(tile.index, cells); return { whole: new THREE.Material(), cut: new THREE.Material(), cells, always: false, setBoxes() {}, dispose() {} }; },
+    (tile) => { const cells = new Uint32Array(64); looks.set(tile.index, cells); return { whole: new THREE.Material(), cut: new THREE.Material(), cells, wet: false, carved: null, carve() {}, open: () => false, dispose() {} }; },
     { bytes: 0, requests: 0, geometry: (tile) => arrive(tile.index, new THREE.PlaneGeometry()), texture: (tile) => arrive(tile.index, { texture: new THREE.Texture(), bytes: 1000 }) },
   );
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 5000);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { TileLoader } from './loader.ts';
-import { MOST_BOXES, shadowMaterial, type Box, type TileLook } from './photo-material.ts';
+import { shadowMaterial, type CutMap, type TileLook } from './photo-material.ts';
 import { TileTree, type MeshSource, type Tile } from './tree.ts';
 
 /** Seen only by the sun: rough shapes that throw shadows even when they are out of view. */
@@ -19,6 +19,8 @@ const COARSEST = 10;
 const DEEPEST_GAP = 4, CELLS = 2 ** DEEPEST_GAP;
 /** Levels of the rough town that is always in memory, inside the playable area and around it. */
 const BASE = { inside: 12, around: 10 };
+/** Coarser tiles than the rough town has lost towers and spires, so inside this many metres they are never shown. */
+const KEEP_SHAPE = 2200;
 /** Milliseconds a finer or coarser tile takes to replace another, dot by dot, and how many may do so at once. */
 const FADE = 250, MOST_FADES = 160;
 
@@ -71,9 +73,9 @@ export class PhotoMesh extends THREE.Object3D {
   private readonly createLook: (tile: Tile, texture: THREE.Texture) => TileLook;
   private readonly casterMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   private readonly views = new WeakMap<THREE.Camera, View>(); private view: View = newView();
-  private wishes: Entry[] = []; private queue: Entry[] = []; private fresh: Entry[] = []; private boxes: Box[] = [];
+  private wishes: Entry[] = []; private queue: Entry[] = []; private fresh: Entry[] = []; private cuts: CutMap | null = null;
   private frame = 0; private active = 0; private pixels = 1000; private casters = 0; private opening = true;
-  private detail: Detail = { ...DOWNLOAD.normal }; private wanted: Detail = DOWNLOAD.normal;
+  private area = { width: 0, depth: 0 }; private detail: Detail = { ...DOWNLOAD.normal }; private wanted: Detail = DOWNLOAD.normal;
 
   constructor(source: MeshSource, look: (tile: Tile, texture: THREE.Texture) => TileLook, loader: PhotoMesh['loader']) {
     super();
@@ -89,10 +91,10 @@ export class PhotoMesh extends THREE.Object3D {
     this.detail = this.opening ? { ...this.wanted } : { ...this.wanted, coarseness, near };
   }
 
-  /** Leaves the photo out inside these boxes, where something built anew stands. Replaces the boxes given before. */
-  cut(boxes: Box[]) {
-    this.boxes = boxes;
-    for (const entry of this.entries.values()) this.cutEntry(entry);
+  /** Makes room for what is built anew. The map stays the same object; its `show` may change in flight. */
+  cut(map: CutMap | null) {
+    this.cuts = map;
+    for (const entry of this.entries.values()) this.carve(entry);
   }
 
   update(camera: THREE.PerspectiveCamera) {
@@ -142,7 +144,7 @@ export class PhotoMesh extends THREE.Object3D {
   private pick(tile: Tile, stand: Entry | null): void {
     const entry = tile.depth >= COARSEST && tile.geometry !== null ? this.entries.get(tile.index) ?? null : null;
     if (entry) { entry.used = this.frame; if (entry.mesh) stand = entry; }
-    if (tile.childIndices.length && (tile.depth < COARSEST || tile.geometry === null || this.tooCoarse(tile, entry))) {
+    if (tile.childIndices.length && (tile.depth < COARSEST || tile.geometry === null || tile.depth < this.least(tile) || this.tooCoarse(tile, entry))) {
       const children = this.tree.expand(tile);
       if (children) {
         for (const child of children) if (this.inSight(child)) this.pick(child, stand);
@@ -161,6 +163,12 @@ export class PhotoMesh extends THREE.Object3D {
     // Flying away from something: its finer pieces may still be here.
     if (tile.children?.length && tile.children.every((c) => this.entries.get(c.index)?.mesh || c.geometry === null)) { for (const child of tile.children) { const e = this.entries.get(child.index); if (e?.mesh) { e.used = this.frame; this.cover(e, child); } } return; }
     if (stand) this.cover(stand, tile);
+  }
+
+  /** The coarsest level that still has the shape of what stands here. */
+  private least(tile: Tile) {
+    const { width, depth } = this.area, { x, z } = tile.center;
+    return tile.landmark || (Math.abs(x) < width / 2 && Math.abs(z) < depth / 2) ? (tile.center.distanceTo(this.view.eye) < KEEP_SHAPE ? BASE.inside : 0) : 0;
   }
 
   private tooCoarse(tile: Tile, entry: Entry | null) {
@@ -220,9 +228,10 @@ export class PhotoMesh extends THREE.Object3D {
 
   private show(entry: Entry, mask: Uint32Array) {
     const mesh = entry.mesh!, look = entry.look!;
-    let whole = !look.always && !this.fading.has(entry.tile.index);
+    const open = look.open();
+    let whole = !look.wet && !open && !this.fading.has(entry.tile.index);
     for (let i = 0; whole && i < 8; i++) whole = mask[i] === 0xffffffff;
-    mesh.material = whole ? look.whole : look.cut;
+    mesh.material = whole ? look.whole : open ? look.carved! : look.cut;
     // three.js would jump between the two shaders. Before everything else (0 and up), one shader after the other, near ones first.
     mesh.renderOrder = (whole ? -2 : -1) + Math.min(0.99, entry.tile.center.distanceTo(this.view.eye) / 5000);
     mesh.visible = true;
@@ -246,7 +255,7 @@ export class PhotoMesh extends THREE.Object3D {
       if (!this.opening && this.casters++ >= PER_FRAME) return;
       entry.caster = this.place(new THREE.Mesh(entry.geometry!, this.casterMaterial), tile);
       entry.caster.castShadow = true; entry.caster.layers.set(SHADOW_LAYER);
-      this.cutEntry(entry);
+      if (this.cuts) this.carve(entry);
     }
     entry.caster.visible = true;
   }
@@ -299,19 +308,17 @@ export class PhotoMesh extends THREE.Object3D {
       const mesh = entry.fresh = this.place(new THREE.Mesh(entry.geometry!, entry.look.cut), entry.tile);
       mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.onBeforeRender = () => { entry.sent = true; };
       entry.sent = false;
-      this.cutEntry(entry); this.fresh.push(entry);
+      if (this.cuts) this.carve(entry); this.fresh.push(entry);
     }
     this.queue.splice(0, sent);
   }
 
-  private cutEntry(entry: Entry) {
-    if (!this.boxes.length && !entry.look?.always && !entry.caster?.customDepthMaterial) return;
-    const { center, radius } = entry.tile, near = this.boxes.filter((b) => Math.hypot(b.x - center.x, b.z - center.z) < radius + Math.hypot(...b.half) && b.y[0] < center.y + radius && b.y[1] > center.y - radius).slice(0, MOST_BOXES);
-    entry.look?.setBoxes(near);
-    if (entry.fresh) entry.fresh.material = entry.look!.cut;
-    if (!entry.caster) return;
-    entry.caster.customDepthMaterial?.dispose();
-    entry.caster.customDepthMaterial = near.length ? shadowMaterial(near) : undefined;
+  private carve({ tile: { center, radius }, look, caster }: Entry) {
+    look?.carve(this.cuts);
+    if (!caster) return;
+    caster.customDepthMaterial?.dispose();
+    const low = this.spot.copy(center).subScalar(radius), high = this.way.copy(center).addScalar(radius);
+    caster.customDepthMaterial = this.cuts?.touches(low, high) ? shadowMaterial(this.cuts) : undefined;
   }
 
   private inSight(tile: Tile) {
@@ -373,17 +380,8 @@ export class PhotoMesh extends THREE.Object3D {
    * Resolves once the rough town is here, even when some of it fails.
    */
   async warmUp(width: number, depth: number, start: THREE.Vector3, target: THREE.Vector3, progress: (share: number) => void) {
-    const list: Entry[] = [], visit = (tile: Tile) => {
-      const outside = Math.max(Math.abs(tile.center.x) - width / 2, Math.abs(tile.center.z) - depth / 2) - tile.radius * 0.7;
-      if (outside > 1800) return;
-      if (tile.depth === (outside > 0 ? BASE.around : BASE.inside) || !tile.childIndices.length) {
-        if (tile.geometry !== null && tile.local) { const entry = this.entry(tile); entry.base = true; entry.weight = 1e6 - tile.center.distanceTo(start); entry.wantsPhoto = true; list.push(entry); }
-        return;
-      }
-      for (const child of this.tree.expand(tile) ?? []) visit(child);
-    };
-    const root = this.tree.start();
-    if (root) visit(root);
+    this.area = { width, depth };
+    const list = roughTown(this.tree, width, depth).map((tile) => { const entry = this.entry(tile); entry.base = entry.wantsPhoto = true; entry.weight = 1e6 - tile.center.distanceTo(start); return entry; });
     this.wishes = [...list];
     this.launch();
     const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 12000), waiting = () => list.filter((e) => e.shape === 'none' || e.shape === 'loading' || e.photo === 'none' || e.photo === 'loading').length;
@@ -439,6 +437,22 @@ export class PhotoMesh extends THREE.Object3D {
     this.stats.memory -= entry.bytes; entry.bytes = 0; entry.geometry = entry.texture = entry.mesh = entry.fresh = entry.caster = entry.look = null;
     entry.shape = entry.photo = 'none'; // it may still wait in the queue
   }
+}
+
+/** Tiles that come with the game and always stay in memory. Together they leave no spot without one. */
+export function roughTown(tree: TileTree, width: number, depth: number): Tile[] {
+  const list: Tile[] = [], visit = (tile: Tile) => {
+    const outside = Math.max(Math.abs(tile.center.x) - width / 2, Math.abs(tile.center.z) - depth / 2);
+    if (outside - tile.radius * 0.7 > 1800) return;
+    const beyond = outside + tile.radius > 0, within = outside - tile.radius * 0.7 <= 0, last = tile.depth >= BASE.inside || !tile.childIndices.length;
+    // A tile across the edge is needed itself, because the finer ones on its outer part do not come with the game.
+    if (tile.local && tile.geometry !== null && (last || (tile.depth >= BASE.around && beyond))) list.push(tile);
+    if (last || (tile.depth >= BASE.around && !within && !tile.landmark)) return;
+    for (const child of tree.expand(tile) ?? []) visit(child);
+  };
+  const root = tree.start();
+  if (root) visit(root);
+  return list;
 }
 
 const newView = (): View => ({ eye: new THREE.Vector3(), next: new THREE.Vector3(), velocity: new THREE.Vector3(), look: new THREE.Vector3(), last: 0, owners: new Map(), before: new Map(), fades: [] });
