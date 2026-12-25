@@ -1,0 +1,116 @@
+/**
+ * Finds windows in the straightened picture of a wall: dark, upright, box-shaped spots in rows and columns.
+ * Plain numbers only. Rows of the picture go from the bottom up, brightness is 0 to 1 as stored in a jpeg.
+ */
+export interface Picture { w: number; h: number; /** Metres per pixel. */ texel: number; light: Float32Array; known: Uint8Array }
+/** In metres from the lower left corner of the picture. */
+export interface Opening { u0: number; v0: number; u1: number; v1: number }
+
+const CELL = 1.2;
+
+/** Brightness of the plain wall around each spot: the upper part of what is seen within a few metres, so windows do not count. */
+export function wallLight(p: Picture): { cols: number; rows: number; data: Float32Array; usual: number } {
+  const cols = Math.max(1, Math.round((p.w * p.texel) / CELL)), rows = Math.max(1, Math.round((p.h * p.texel) / CELL)), data = new Float32Array(cols * rows).fill(-1);
+  const reach = 1.7 / p.texel, step = Math.max(1, Math.floor(0.12 / p.texel)), all: number[] = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const x = ((c + 0.5) / cols) * p.w, y = ((r + 0.5) / rows) * p.h, seen: number[] = [];
+    for (let j = Math.max(0, Math.floor(y - reach)); j < Math.min(p.h, y + reach); j += step) for (let i = Math.max(0, Math.floor(x - reach)); i < Math.min(p.w, x + reach); i += step) if (p.known[j * p.w + i]) seen.push(p.light[j * p.w + i]);
+    if (seen.length < 12) continue;
+    seen.sort((a, b) => a - b);
+    data[r * cols + c] = seen[Math.floor(seen.length * 0.72)]; all.push(data[r * cols + c]);
+  }
+  all.sort((a, b) => a - b);
+  const usual = all.length ? all[Math.floor(all.length * 0.55)] : 0.4;
+  for (let i = 0; i < data.length; i++) if (data[i] < 0) data[i] = usual;
+  return { cols, rows, data, usual };
+}
+
+/** Smooth reading of the coarse grid at a place given as 0..1. */
+export function readGrid(g: { cols: number; rows: number; data: Float32Array }, x: number, y: number): number {
+  const u = Math.min(g.cols - 1, Math.max(0, x * g.cols - 0.5)), v = Math.min(g.rows - 1, Math.max(0, y * g.rows - 0.5)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+  const i1 = Math.min(g.cols - 1, i + 1), j1 = Math.min(g.rows - 1, j + 1), d = g.data;
+  return (d[j * g.cols + i] * (1 - a) + d[j * g.cols + i1] * a) * (1 - b) + (d[j1 * g.cols + i] * (1 - a) + d[j1 * g.cols + i1] * a) * b;
+}
+
+export function findWindows(p: Picture, wall = wallLight(p)): Opening[] {
+  const { w, h, texel } = p, n = w * h;
+  let dark: Uint8Array = new Uint8Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (p.known[i] && p.light[i] < 0.66 * readGrid(wall, (x + 0.5) / w, (y + 0.5) / h)) dark[i] = 1; }
+  // Glazing bars cut a window into panes: join them, then drop thin lines.
+  const bar = Math.max(1, Math.round(0.11 / texel)), thin = Math.max(1, Math.round(0.13 / texel));
+  dark = grow(grow(dark, w, h, bar, 1), w, h, bar, 0);
+  dark = grow(grow(dark, w, h, thin, 0), w, h, thin, 1);
+  const seen = new Uint8Array(n), found: Opening[] = [], stack: number[] = [];
+  for (let s = 0; s < n; s++) {
+    if (!dark[s] || seen[s]) continue;
+    const xs = new Uint32Array(w), ys = new Uint32Array(h);
+    let count = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
+    stack.push(s); seen[s] = 1;
+    while (stack.length) {
+      const i = stack.pop()!, x = i % w, y = (i - x) / w;
+      count++; xs[x]++; ys[y]++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      for (const k of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) if (k >= 0 && dark[k] && !seen[k]) { seen[k] = 1; stack.push(k); }
+    }
+    // Trim shadows that hang on a window: keep the columns and rows that are dark most of the way.
+    const tall = Math.max(...xs), wide = Math.max(...ys);
+    while (x0 < x1 && xs[x0] < tall * 0.45) x0++; while (x1 > x0 && xs[x1] < tall * 0.45) x1--;
+    while (y0 < y1 && ys[y0] < wide * 0.45) y0++; while (y1 > y0 && ys[y1] < wide * 0.45) y1--;
+    const W = (x1 - x0 + 1) * texel, H = (y1 - y0 + 1) * texel;
+    if (W < 0.45 || W > 2.3 || H < 0.6 || H > 3.4 || H / W < 0.75 || H / W > 3.6) continue;
+    let inside = 0;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) inside += dark[y * w + x];
+    if (inside < (x1 - x0 + 1) * (y1 - y0 + 1) * 0.72 || count > inside * 1.6) continue;
+    if (x0 < 2 || x1 > w - 3) continue;
+    found.push({ u0: x0 * texel, v0: y0 * texel, u1: (x1 + 1) * texel, v1: (y1 + 1) * texel });
+  }
+  // Windows of one floor share their sill, top and width; windows above each other share their middle.
+  const middle = (o: Opening) => (o.u0 + o.u1) / 2, rows = groups(found, (o) => (o.v0 + o.v1) / 2, 0.45);
+  for (const row of rows) for (const size of groups(row, (o) => o.v1 - o.v0, 0.45)) {
+    if (size.length < 2) continue;
+    const v0 = median(size.map((o) => o.v0)), v1 = median(size.map((o) => o.v1));
+    for (const o of size) { o.v0 = v0; o.v1 = v1; }
+    for (const same of groups(size, (o) => o.u1 - o.u0, 0.3)) if (same.length > 1) { const half = median(same.map((o) => o.u1 - o.u0)) / 2; for (const o of same) { const m = middle(o); o.u0 = m - half; o.u1 = m + half; } }
+  }
+  for (const column of groups(found, middle, 0.22)) if (column.length > 1) { const m = median(column.map(middle)); for (const o of column) { const half = (o.u1 - o.u0) / 2; o.u0 = m - half; o.u1 = m + half; } }
+  // A window missing from a regular row, where the picture is at least somewhat dark, was lost to a curtain or a reflection.
+  const columns = groups(found, middle, 0.22).filter((c) => c.length > 1).map((c) => median(c.map(middle))), overlaps = (a: Opening, b: Opening) => a.u0 < b.u1 && b.u0 < a.u1 && a.v0 < b.v1 && b.v0 < a.v1;
+  for (const row of groups(found, (o) => (o.v0 + o.v1) / 2, 0.45)) {
+    if (row.length < 2 || columns.length > row.length * 2.5) continue;
+    const half = median(row.map((o) => o.u1 - o.u0)) / 2, v0 = median(row.map((o) => o.v0)), v1 = median(row.map((o) => o.v1));
+    for (const m of columns) {
+      const o = { u0: m - half, v0, u1: m + half, v1 };
+      if (found.some((f) => overlaps(f, o))) continue;
+      let sum = 0, count = 0;
+      for (let y = Math.max(0, Math.floor(v0 / texel)); y < Math.min(h, v1 / texel); y++) for (let x = Math.max(0, Math.floor(o.u0 / texel)); x < Math.min(w, o.u1 / texel); x++) if (p.known[y * w + x]) { sum += p.light[y * w + x] / readGrid(wall, x / w, y / h); count++; }
+      if (count > ((v1 - v0) * half * 2) / texel ** 2 * 0.8 && sum / count < 0.8) found.push(o);
+    }
+  }
+  // A dark box all on its own is more often a shadow, a sign or a door.
+  return found.filter((o) => found.some((f) => f !== o && (Math.abs(middle(f) - middle(o)) < 0.3 || Math.abs(f.v0 - o.v0) < 0.2)));
+}
+
+const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+
+function groups<T>(list: T[], value: (t: T) => number, gap: number): T[][] {
+  const out: T[][] = [];
+  let last = -Infinity;
+  for (const item of [...list].sort((a, b) => value(a) - value(b))) { if (value(item) - last > gap) out.push([]); out[out.length - 1].push(item); last = value(item); }
+  return out;
+}
+
+/** Spreads `value` by `reach` pixels in both directions. */
+export function grow(from: Uint8Array, w: number, h: number, reach: number, value: 0 | 1): Uint8Array {
+  const pass = (src: Uint8Array, count: number, length: number, step: number, line: number) => {
+    const out = new Uint8Array(src.length);
+    for (let l = 0; l < count; l++) {
+      let near = -1e9;
+      for (let i = 0; i < length + reach; i++) {
+        if (i < length && src[l * line + i * step] === value) near = i;
+        const at = i - reach;
+        if (at >= 0) out[l * line + at * step] = i - near <= reach * 2 ? value : (1 - value);
+      }
+    }
+    return out;
+  };
+  return pass(pass(from, h, w, 1, w), w, h, w, 1);
+}
