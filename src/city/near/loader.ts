@@ -1,30 +1,45 @@
 import type { Prepared } from './prepare.ts';
+import { Queue } from './queue.ts';
 import type { Answer, Order } from './worker.ts';
 
 type Plain<T> = T extends unknown ? Omit<T, 'id'> : never;
 
-/** What the near city needs from outside. Tests bring their own. */
-export interface CellSource { cell(url: string, column: number, row: number): Promise<Prepared> }
+/** What the near city needs from outside. Tests bring their own. `rank`: the smaller the sooner, see queue.ts. */
+export interface CellSource { cell(url: string, column: number, row: number, rank: () => number): Promise<Prepared> }
 
-/** Two workers, so one large cell does not hold up the next. */
+/** Processors to spare: the pictures of a large cell take longest. */
+const WORKERS = Math.min(4, Math.max(2, (globalThis.navigator?.hardwareConcurrency ?? 4) - 4));
+
+/** Downloads cells and has them prepared beside the game. */
 export class NearLoader implements CellSource {
-  private readonly waiting = new Map<number, { done: (answer: Answer) => void; fail: (error: Error) => void }>(); private nextId = 0;
-  private readonly workers = [0, 1].map(() => {
+  private readonly waiting = new Map<number, { worker: number; done: (answer: Answer) => void; fail: (error: Error) => void }>(); private nextId = 0;
+  private readonly packed: boolean; private readonly queue: Queue<ArrayBuffer, Prepared>;
+  private readonly workers = Array.from({ length: WORKERS }, (_, n) => {
     const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }: MessageEvent<Answer>) => {
       const asked = this.waiting.get(data.id); this.waiting.delete(data.id);
       if ('error' in data) asked?.fail(new Error(data.error)); else asked?.done(data);
     };
-    worker.onerror = () => { for (const { fail } of this.waiting.values()) fail(new Error('The worker of the near city stopped')); this.waiting.clear(); };
+    worker.onerror = () => { for (const [id, asked] of this.waiting) if (asked.worker === n) { this.waiting.delete(id); asked.fail(new Error('A worker of the near city stopped')); } };
     return worker;
   });
 
-  async cell(url: string, column: number, row: number): Promise<Prepared> { return ((await this.ask({ cell: url, column, row })) as Extract<Answer, { cell: Prepared }>).cell; }
-  async layers(urls: string[], side: number) { return ((await this.ask({ layers: urls, side })) as Extract<Answer, { layers: unknown }>).layers; }
+  /** `packed`: the graphics card reads BC1 blocks, as on desktops. */
+  constructor(packed: boolean) {
+    this.packed = packed;
+    this.queue = new Queue(WORKERS, async (url, signal) => {
+      const response = await fetch(url, { signal, priority: 'high' });
+      if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+      return response.arrayBuffer();
+    }, async (worker, data, column, row) => ((await this.ask(worker, { data, column, row, packed: this.packed }, [data])) as Extract<Answer, { cell: Prepared }>).cell);
+  }
+
+  cell(url: string, column: number, row: number, rank: () => number) { return this.queue.cell(url, column, row, rank); }
+  async layers(urls: string[], side: number) { return ((await this.ask(0, { layers: urls, side })) as Extract<Answer, { layers: unknown }>).layers; }
   stop() { for (const worker of this.workers) worker.terminate(); }
 
-  private ask(order: Plain<Order>): Promise<Answer> {
+  private ask(worker: number, order: Plain<Order>, give: Transferable[] = []): Promise<Answer> {
     const id = this.nextId++;
-    return new Promise((done, fail) => { this.waiting.set(id, { done, fail }); this.workers[id % this.workers.length].postMessage({ id, ...order }); });
+    return new Promise((done, fail) => { this.waiting.set(id, { worker, done, fail }); this.workers[worker].postMessage({ id, ...order }, give); });
   }
 }

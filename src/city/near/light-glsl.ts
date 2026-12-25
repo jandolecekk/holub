@@ -61,12 +61,14 @@ export const nearLightEnd = `
   // In narrow places less sky, but walls and pavement give some of it back.
   reflectedLight.indirectDiffuse *= ${CORNERS};
   #ifndef NEAR_LEAVES
-    totalEmissiveRadiance += reflectedLight.directSpecular;
+    // The sun in a window pane is far brighter than any picture can show. It is held at a warm gold, so the frames stay visible.
+    vec3 glint = reflectedLight.directSpecular, gold = vec3(0.95, 0.55, 0.22);
+    totalEmissiveRadiance += mix(glint, glint * gold / (glint + gold), nearMirror);
     if (nearMirror > 0.0) {
       vec3 toEye = normalize(cameraPosition - vWorld), n = transformDirectionByInverseViewMatrix(normal, viewMatrix);
       float flat5 = pow(1.0 - saturate(dot(toEye, n)), 5.0);
       totalEmissiveRadiance += eveningMirror(reflect(-toEye, n), nearOpen) * nearMirror * (0.10 + 0.90 * flat5);
       // A lamp inside: seen best straight on, gone where the glass mirrors the sky.
-      totalEmissiveRadiance += vec3(1.0, 0.56, 0.22) * nearLit * (1.0 - flat5);
+      totalEmissiveRadiance += vec3(1.0, 0.60, 0.24) * nearLit * (1.0 - flat5);
     }
   #endif`;
