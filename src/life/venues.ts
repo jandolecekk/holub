@@ -110,9 +110,9 @@ export class Wedding {
     this.move();
   }
 
-  private move() {
+  private move(to: Spot | null = null) {
     if (!this.spots.length) { this.group.visible = false; return; }
-    const spot = this.spot = pick(this.spots.length > 1 ? this.spots.filter((s) => s !== this.spot) : this.spots), sin = Math.sin(spot.yaw), cos = Math.cos(spot.yaw);
+    const spot = this.spot = to ?? pick(this.spots.length > 1 ? this.spots.filter((s) => s !== this.spot) : this.spots), sin = Math.sin(spot.yaw), cos = Math.cos(spot.yaw);
     this.group.position.set(spot.x, spot.y, spot.z);
     this.group.rotation.y = -spot.yaw;
     this.hitAgo = -1;
@@ -122,6 +122,17 @@ export class Wedding {
       p.y = this.footing.floor(p.x, p.z); p.yaw = p.home = spot.yaw + turn;
       p.hidden = false; p.splatLeft = 0; p.colors = null;
     });
+  }
+
+  /** Moves to the best place ahead of the pigeon, near but not popping up right in front of it. */
+  bring(f: Flight): Spot | null {
+    let best: Spot | null = null, score = 300;
+    for (const s of this.spots) {
+      const dx = s.x - f.x, dz = s.z - f.z, d = Math.hypot(dx, dz), front = (dx * Math.sin(f.yaw) - dz * Math.cos(f.yaw)) / (d || 1), value = d * (1.6 - 0.6 * front);
+      if (d > 50 && value < score) { score = value; best = s; }
+    }
+    if (best) this.move(best);
+    return best;
   }
 
   /** Call on every hit; the whole party answers. */

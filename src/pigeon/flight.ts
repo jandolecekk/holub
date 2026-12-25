@@ -33,6 +33,14 @@ export interface Flight {
 
 export interface Surroundings { width: number; depth: number; surface(x: number, z: number, y?: number): number }
 
+/** Height of a moving roof under a point, or -Infinity. */
+let movingRoof: ((x: number, z: number) => number) | null = null;
+/**
+ * Lets the pigeon land on things that drive, such as trams. They count only from above, so nobody bumps into their
+ * sides. Whoever moves the roof also moves the pigeon sitting on it.
+ */
+export function setMovingRoofs(top: ((x: number, z: number) => number) | null): void { movingRoof = top; }
+
 export const FEET = 0.35;
 export const DAZE = 1;
 const MIN_SPEED = 7, CRUISE = 15, MAX_SPEED = 42, CEILING = 260;
@@ -244,6 +252,10 @@ function wayOut(world: Surroundings, f: Flight): [number, number] {
  * so blend the four nearest squares unless they belong to different levels.
  */
 export function footing(world: Surroundings, x: number, z: number, y: number): number {
+  const still = standing(world, x, z, y), roof = movingRoof ? movingRoof(x, z) : -Infinity;
+  return roof > still && y > roof - 1.2 ? roof : still;
+}
+function standing(world: Surroundings, x: number, z: number, y: number): number {
   const here = world.surface(x, z, y);
   const gx = x + world.width / 2 - 0.5, gz = z + world.depth / 2 - 0.5, i = Math.floor(gx), j = Math.floor(gz), u = gx - i, v = gz - j;
   const left = i + 0.5 - world.width / 2, top = j + 0.5 - world.depth / 2;

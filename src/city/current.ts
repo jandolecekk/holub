@@ -4,14 +4,45 @@ import type { Water } from './load.ts';
 /** Metres per cell of the flow grid. */
 const CELL = 10;
 
-/** Even-odd test against all rings at once: water minus islands. */
-export function isWater({ outer, inner }: Water, x: number, z: number): boolean {
-  const inside = (ring: [number, number][]) => {
-    let result = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [ax, az] = ring[i], [bx, bz] = ring[j]; if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) result = !result; }
-    return result;
-  };
-  return outer.some(inside) && !inner.some(inside);
+/** Edges of all rings, sorted into bands of BAND metres from north to south, so a point is only held against its own band. */
+interface Banks { first: number; bands: { ring: number; edges: number[] }[][]; outer: number }
+const BAND = 8, known = new WeakMap<Water, Banks>();
+
+function banksOf(water: Water): Banks {
+  const rings = [...water.outer, ...water.inner]; let min = Infinity, max = -Infinity;
+  for (const ring of rings) for (const [, z] of ring) { min = Math.min(min, z); max = Math.max(max, z); }
+  const first = Math.floor(min / BAND), bands: Banks['bands'] = Array.from({ length: rings.length ? Math.floor(max / BAND) - first + 1 : 0 }, () => []);
+  rings.forEach((points, ring) => {
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const [ax, az] = points[i], [bx, bz] = points[j];
+      if (az === bz) continue; // runs west to east: no point lies beside it
+      for (let b = Math.floor(Math.min(az, bz) / BAND) - first, last = Math.floor(Math.max(az, bz) / BAND) - first; b <= last; b++) {
+        const band = bands[b];
+        if (band.at(-1)?.ring !== ring) band.push({ ring, edges: [] });
+        band.at(-1)!.edges.push(ax, az, bx, bz);
+      }
+    }
+  });
+  return { first, bands, outer: water.outer.length };
+}
+
+/** Whether a point lies in water: inside an outer ring and on no island. Exact. The rings must not change afterwards. */
+export function isWater(water: Water, x: number, z: number): boolean {
+  let banks = known.get(water);
+  if (!banks) known.set(water, (banks = banksOf(water)));
+  let wet = false;
+  for (const { ring, edges } of banks.bands[Math.floor(z / BAND) - banks.first] ?? []) {
+    const island = ring >= banks.outer;
+    if (island && !wet) return false; // outer rings come first
+    if (!island && wet) continue;
+    let inside = false;
+    for (let i = 0; i < edges.length; i += 4) {
+      const ax = edges[i], az = edges[i + 1], bx = edges[i + 2], bz = edges[i + 3];
+      if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+    }
+    if (inside) { if (island) return false; wet = true; }
+  }
+  return wet;
 }
 
 export interface Current {
@@ -55,11 +86,18 @@ export function findCurrent(water: Water, heights: HeightField): Current {
   if (ends.length > 1) {
     const heightsOfEnds = ends.map((e) => e.height), middle = (Math.max(...heightsOfEnds) + Math.min(...heightsOfEnds)) / 2;
     for (const { cells, height } of ends) for (const k of cells) { fixed[k] = 1; pressure[k] = height > middle ? 1 : 0; }
-    for (let step = 0; step < 900; step++) for (let i = 0; i < wet.length; i++) {
+    // The free cells and their neighbours as flat lists: the 900 rounds run behind the loading screen.
+    const free: number[] = [], from: number[] = [0], beside: number[] = [];
+    for (let i = 0; i < wet.length; i++) {
       if (body[i] !== best || fixed[i]) continue;
-      let sum = 0, n = 0;
-      for (const k of around(i, cols, rows)) if (body[k] === best) { sum += pressure[k]; n++; }
-      if (n) pressure[i] += (sum / n - pressure[i]) * 1.85;
+      for (const k of around(i, cols, rows)) if (body[k] === best) beside.push(k);
+      if (beside.length > from[free.length]) { free.push(i); from.push(beside.length); }
+    }
+    const cells = Int32Array.from(free), start = Int32Array.from(from), next = Int32Array.from(beside);
+    for (let step = 0; step < 900; step++) for (let c = 0; c < cells.length; c++) {
+      let sum = 0; const i = cells[c], end = start[c + 1];
+      for (let k = start[c]; k < end; k++) sum += pressure[next[k]];
+      pressure[i] += (sum / (end - start[c]) - pressure[i]) * 1.85;
     }
     const speeds: number[] = [];
     for (let i = 0; i < wet.length; i++) {
