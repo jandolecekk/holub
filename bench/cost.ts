@@ -29,7 +29,7 @@ async function start() {
   const paper = new OffscreenCanvas(1024, 512).getContext('2d')!;
   for (let i = 0; i < 4000; i++) { paper.fillStyle = `hsl(${(i * 47) % 360} 30% ${30 + (i % 50)}%)`; paper.fillRect((i * 131) % 1024, (i * 71) % 512, 40, 30); }
   const bitmap = await createImageBitmap(await paper.canvas.convertToBlob({ type: 'image/jpeg' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-  const plain = new Uint8Array(paper.getImageData(0, 0, 1024, 512).data.buffer), blocks = packBc1(plain, 1024, 512), s3 = renderer.extensions.get('WEBGL_compressed_texture_s3tc_srgb');
+  const plain = new Uint8Array(paper.getImageData(0, 0, 1024, 512).data.buffer), blocks = packBc1(plain, 1024, 512), s3 = renderer.extensions.get('WEBGL_compressed_texture_s3tc_srgb') as { COMPRESSED_SRGB_S3TC_DXT1_EXT: number };
   const make = (upload: () => void, format: number) => { const t = gl.createTexture()!; renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.texStorage2D(gl.TEXTURE_2D, 1, format, 1024, 512); upload(); renderer.state.unbindTexture(); made.push(t); };
   const made: WebGLTexture[] = [], pool = gl.createTexture()!;
   renderer.state.bindTexture(gl.TEXTURE_2D, pool); gl.texStorage2D(gl.TEXTURE_2D, 1, s3.COMPRESSED_SRGB_S3TC_DXT1_EXT, 1024, 512); renderer.state.unbindTexture();

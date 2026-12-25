@@ -68,7 +68,7 @@ export async function serve({ mbit = 50, delay = 40, also = [], data = 'public/d
   // Once a second: how late this process itself is, and what the open requests are doing.
   const log = [];
   let due = performance.now() + 1000;
-  const clock = setInterval(() => { const stages = {}; for (const o of open) { const k = o.stage.split(' ')[0]; stages[k] = (stages[k] ?? 0) + 1; } log.push({ late: Math.round(performance.now() - due), sent: count.bytes, line: Math.round(free - performance.now()), ...stages, oldest: Math.round(Math.max(0, ...[...open].map((o) => performance.now() - o.since))) }); due = performance.now() + 1000; }, 1000);
+  const clock = setInterval(() => { const stages = {}; for (const o of open) { const k = o.stage.split(' ')[0]; stages[k] = (stages[k] ?? 0) + 1; } log.push({ late: Math.round(performance.now() - due), sent: count.bytes, line: Math.round(free - performance.now()), stages, oldest: Math.round(Math.max(0, ...[...open].map((o) => performance.now() - o.since))) }); due = performance.now() + 1000; }, 1000);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { url: `https://127.0.0.1:${server.address().port}/`, count, open, log, close: () => { clearInterval(clock); server.close(); save(); } };
 }

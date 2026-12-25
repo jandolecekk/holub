@@ -18,10 +18,13 @@ By default By default `W`/`S` climb and descend, `A`/`D` turn, `Space` flaps, `S
 - `npm run data` rebuilds `public/data` from the open data services; `npm run data -- --routes` only walks, parking and trams
 
 - `npm run data:photo` rebuilds the bundled part of the photographed city (run it after `npm run data`)
+- `npm run bench` flies the same line over the city in a separate Chrome and prints frame times, visible swaps, memory and downloads; `bench/suite.mjs` explains how to compare two versions
 
 ## The city
 
 What you see is IPR Praha's textured 3D mesh of Prague, made from aerial photos in summer 2023. About 110 MB of it comes with the game: a rough version of the whole town and finer pieces along the usual route from Old Town Square over Charles Bridge. The game loads only what it needs. The rest streams from the city's public service while you fly, 100 to 250 MB per minute over new places at cruise speed. Each spot sharpens on its own, nearest and ahead first. Without the service the bundled version stays.
+
+To keep the flight smooth, photos are unpacked and packed again for the graphics card in background threads, a new tile is sent before anyone sees it, and levels of detail change places in a quarter of a second, dot by dot. How we found out what made it stutter: [docs/research/streaming.md](docs/research/streaming.md).
 
 The daylight photos are relit for sunset in the shader: old shadows are evened out, then a low sun, sky light, real shadows and haze go on top. The river is drawn separately.
 
