@@ -54,8 +54,8 @@ async function start() {
   // As behind the loading screen: a few frames that do not count.
   const warm = performance.now();
   for (let i = 0; i < 6; i++) { draw(0, 0.016); settle(); }
-  // ?full: the loading screen also waits for everything the first view needs, and what lies around it.
-  if (query.has('full')) for (const until = performance.now() + 20000; performance.now() < until && (photo.stats.missing > 0 || photo.stats.waiting > 0 || photo.stats.loading > 0); ) { draw(0, 0.016); settle(); await new Promise((r) => setTimeout(r, 0)); }
+  // ?full=1: the loading screen also waits for everything the first view needs and what lies around it. ?full=view: only for the view.
+  if (query.has('full')) for (const until = performance.now() + 20000; performance.now() < until && (photo.stats.missing > 0 || (query.get('full') !== 'view' && (photo.stats.waiting > 0 || photo.stats.loading > 0))); ) { draw(0, 0.016); settle(); await new Promise((r) => setTimeout(r, 0)); }
   const ready = performance.now() - from, bytesReady = photo.loader.bytes;
   // The first frames the browser puts on screen take long whatever is in them; a loading screen would cover them.
   if (clock === 'raf') for (let i = 0; i < 10; i++) { draw(0, 0.016); await new Promise(requestAnimationFrame); }

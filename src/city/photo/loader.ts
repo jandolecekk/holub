@@ -58,6 +58,8 @@ export class TileLoader {
     if (error) throw new Error(error);
     const texture = new THREE.CompressedTexture([{ data: blocks, width, height }], width, height, THREE.RGBA_S3TC_DXT1_Format);
     texture.colorSpace = THREE.SRGBColorSpace; texture.generateMipmaps = false; texture.minFilter = texture.magFilter = THREE.LinearFilter; texture.needsUpdate = true;
+    // Once the card has the blocks, the copy here is only a burden.
+    texture.onUpdate = () => { texture.mipmaps = []; };
     return texture;
   }
 

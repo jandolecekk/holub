@@ -26,7 +26,8 @@ const server = await serve({ mbit: Number(flag('mbit', 50)), delay: Number(flag(
 const profile = mkdtempSync(join(tmpdir(), 'bench-')), load = await quiet();
 step('server is up, machine calm');
 const chrome = spawn(CHROME, [`--user-data-dir=${profile}`, '--headless=new', '--remote-debugging-port=0', '--ignore-certificate-errors', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-sync', '--use-angle=metal', '--enable-gpu', '--enable-precise-memory-info', '--window-size=1254,1170', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-const stop = () => { chrome.kill(); server.close(); };
+let stopped = false;
+const stop = () => { if (stopped) return; stopped = true; chrome.kill(); server.close(); };
 process.on('SIGINT', () => { stop(); process.exit(1); });
 try {
   const address = await new Promise((resolve, reject) => { let text = ''; chrome.stderr.on('data', (d) => { text += d; const m = text.match(/DevTools listening on (ws:\S+)/); if (m) resolve(m[1]); }); chrome.on('exit', () => reject(new Error(`Chrome ended: ${text}`))); setTimeout(() => reject(new Error(`Chrome did not start: ${text}`)), 45000); });
@@ -54,8 +55,10 @@ try {
   if (flag('trace')) { const done = new Promise((r) => { traced = r; }); await call('Tracing.end'); await done; writeFileSync(join(out, `${name}.trace.json`), JSON.stringify({ traceEvents: events })); }
   if (flag('debug')) console.log([...server.open].slice(0, 12).map((o) => `${o.path} ${(performance.now() - o.since).toFixed(0)} ms ${o.stage} ${o.done}`).join('\n'), server.open.size);
   if (!result || result.error) throw new Error(result?.error ?? 'No result in time');
-  Object.assign(result, { name, page, mbit: flag('mbit', 50), delay: flag('delay', 40), loadBefore: load, loadAfter: await idle(), rss: most, server: server.count });
+  Object.assign(result, { name, page, mbit: flag('mbit', 50), delay: flag('delay', 40), loadBefore: load, loadAfter: await idle(), rss: most, server: server.count, line: server.log });
   writeFileSync(join(out, `${name}.json`), JSON.stringify(result));
+  const late = server.log.filter((l) => l.late > 150).length;
+  if (late > 2) console.log(`UNRELIABLE for swaps and loading: the test server itself was late in ${late} seconds`);
   if (result.cost) { console.log(`plain frame ${result.base.toFixed(1)} ms, ${result.draws} tiles, idle before ${(load * 100).toFixed(0)} %, ${result.rounds} rounds. Extra ms: js median | all median (quartiles) p90`); for (const x of result.rows) console.log(`  ${x.name.padEnd(38)} ${x.js.toFixed(2).padStart(6)} | ${x.median.toFixed(2).padStart(6)} (${x.low.toFixed(1)} to ${x.high.toFixed(1)}) ${x.p90.toFixed(1)}`); }
   else console.log(summary(result));
   step('done');

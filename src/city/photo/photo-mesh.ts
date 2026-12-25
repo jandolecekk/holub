@@ -40,7 +40,7 @@ export class PhotoMesh extends THREE.Object3D {
   // The renderer calls update(camera) by itself on objects that say they are a level-of-detail switch.
   readonly isLOD = true; autoUpdate = true;
   /** Below 1 asks for sharper tiles, above 1 for coarser ones. Rises far away when the machine cannot keep up. */
-  coarseness = 1.4; finest = 1.4; adapt = true; memoryLimit = 750e6;
+  coarseness = 1.4; finest = 1.4; adapt = true; memoryLimit = streaming.memory * 1e6;
   readonly stats = { shown: 0, triangles: 0, memory: 0, waiting: 0, loading: 0, missing: 0, blur: 0, nearBlur: 0 };
   readonly tree: TileTree; readonly loader: TileLoader;
   private readonly entries = new Map<number, Entry>();

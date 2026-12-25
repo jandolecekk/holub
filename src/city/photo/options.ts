@@ -14,6 +14,8 @@ export const streaming = {
   around: 0,
   /** Seconds a swap takes, dot by dot. 0 swaps at once. */
   fade: 0,
+  /** Megabytes of tiles kept. */
+  memory: 750,
   /** Known early, tiles of the loading screen can be sent before the first frame. */
   renderer: null as THREE.WebGLRenderer | null,
 };
