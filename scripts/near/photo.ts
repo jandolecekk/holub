@@ -4,7 +4,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import { gunzipSync } from 'node:zlib';
-import sharp from 'sharp';
 import { prepareShape } from '../../src/city/photo/shape.ts';
 import type { Photo, Shot, Vec3 } from './types.ts';
 
@@ -89,6 +88,8 @@ export async function openPhoto(info: Info): Promise<Photo & { stats: { tiles: n
     else [shape, photo] = await Promise.all([get(`nodes/${ref.shape}/geometries/1`), get(`nodes/${ref.picture}/textures/0`)]);
     const raw = decode(shape), { position, index } = prepareShape({ position: raw.position, index: raw.index, scale: info.scale }), low: Vec3 = [Infinity, Infinity, Infinity], high: Vec3 = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < position.length; i++) { const k = i % 3; position[i] += ref.at[k]; low[k] = Math.min(low[k], position[i]); high[k] = Math.max(high[k], position[i]); }
+    // Only the builder needs it, so tests run without it.
+    const { default: sharp } = await import('sharp');
     const { data, info: size } = await sharp(photo).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true }), levels: Level[] = [{ w: size.width, h: size.height, rgb: new Uint8Array(data) }];
     while (levels.length < 5) levels.push(halve(levels[levels.length - 1]));
     let world = 0, flat = 0;
