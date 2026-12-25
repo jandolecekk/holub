@@ -75,7 +75,8 @@ const hazeGlsl = `
     vec3 hazeDir = vHaze / max(hazeLength, 1e-3);
     float hazeRise = vHaze.y / 70.0;
     float hazeLow = exp(-max(cameraPosition.y, 0.0) / 70.0) * (abs(hazeRise) < 0.01 ? 1.0 : (1.0 - exp(-clamp(hazeRise, -8.0, 40.0))) / hazeRise);
-    float haze = 1.0 - exp(-hazeLength * (0.00011 + 0.00024 * hazeLow));
+    // Nothing in the first metres: there it only made dark places glow, like the vaults of the bridge.
+    float haze = 1.0 - exp(-max(hazeLength - 60.0, 0.0) * (0.00011 + 0.00024 * hazeLow));
     haze = max(haze, smoothstep(1700.0, 2900.0, hazeLength));
     vec3 hazeColor = horizonColor(towardsSun(hazeDir)) * mix(vec3(0.66, 0.68, 0.74), vec3(1.0), smoothstep(700.0, 2600.0, hazeLength));
     hazeColor += vec3(1.0, 0.50, 0.18) * pow(max(dot(hazeDir, SUN), 0.0), 14.0) * 0.45;
