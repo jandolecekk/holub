@@ -6,7 +6,7 @@ export interface Edition { page: FrontPage; photo: HTMLCanvasElement; score: num
 
 export const WIDE = 760;
 const PAPER_COLOR = '#d9d6cc', INK = '#1c1a1d', DROPPING = '#f1f3ea';
-const CREDIT = 'Snímek ze hry Holub nad Prahou. Model města a letecké snímky © IPR Praha, CC BY 4.0, upraveno. Mapa © přispěvatelé OpenStreetMap.';
+const CREDIT = 'Snímek ze hry Holub nad Prahou. Datový podklad © IPR Praha, CC BY 4.0, upraveno. Mapa © přispěvatelé OpenStreetMap.';
 const TITLE = '"Bodoni 72", Didot, "Bodoni MT", "Noto Serif Display", Georgia, serif';
 const TEXT = '"Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif';
 

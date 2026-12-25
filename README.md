@@ -35,7 +35,7 @@ Works: the photographed city, sunset, flight, landing, droppings, people and oth
 
 All sound, music and interface graphics are made in code. Fonts are the ones already on the device.
 
-- Photographed 3D mesh `praha2023_merged_WM`, terrain, simple bridge and building shapes: [© IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted, simplified and relit
+- Photographed 3D mesh `praha2023_merged_WM`, terrain, simple bridge and building shapes: [datový podklad © IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted, simplified and relit
 - Water, weirs, trees, statues, footpaths, parking areas, tram lines and other points: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
 - Sky, water, haze and the fine grain up close are made in code. Shapes are unpacked with [Draco](https://github.com/google/draco) (Apache 2.0), which comes with three.js.
 - The pigeon, its feather textures and all flight effects are made in code, after published measurements of the rock dove; no outside assets
