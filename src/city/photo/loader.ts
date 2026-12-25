@@ -1,39 +1,49 @@
 import * as THREE from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { streaming } from './options.ts';
+import type { PictureAnswer, PictureJob } from './picture-worker.ts';
 import type { Shape } from './shape.ts';
 import type { MeshSource, Tile } from './tree.ts';
 
-interface Packed { id: number; width: number; height: number; blocks: Uint8Array<ArrayBuffer>; error?: string }
+/** Sends jobs to a few workers in turn and gives each answer to whoever asked. */
+class Crew<Job extends { id: number }, Answer extends { id: number }> {
+  private readonly waiting = new Map<number, (answer: Answer) => void>(); private next = 0;
+  private readonly workers: Worker[];
+
+  constructor(count: number, make: () => Worker) {
+    this.workers = Array.from({ length: count }, () => {
+      const worker = make();
+      worker.onmessage = ({ data }: MessageEvent<Answer>) => { this.waiting.get(data.id)?.(data); this.waiting.delete(data.id); };
+      return worker;
+    });
+  }
+
+  ask(job: Omit<Job, 'id'>, give: Transferable[]): Promise<Answer> {
+    const id = this.next++;
+    return new Promise((resolve) => { this.waiting.set(id, resolve); this.workers[id % this.workers.length].postMessage({ id, ...job }, give); });
+  }
+}
+type ShapeJob = { id: number; position: Float32Array; index: Uint32Array | null; scale: number };
+
+/** Processors to spare for photos: they are the slow part of getting a tile ready. */
+const PACKERS = Math.min(6, Math.max(2, (globalThis.navigator?.hardwareConcurrency ?? 4) - 3));
 
 /** Downloads and unpacks the shape and the photo of single tiles. */
 export class TileLoader {
   bytes = 0; requests = 0;
   private readonly draco = new DRACOLoader().setWorkerLimit(4);
-  private readonly source: MeshSource;
+  private readonly source: MeshSource; private readonly packed: boolean;
   private readonly files = new Map<number, Promise<{ shape: ArrayBuffer; photo: ArrayBuffer }>>();
-  private readonly waiting = new Map<number, (shape: Shape) => void>(); private nextId = 0;
-  private readonly workers = [0, 1].map(() => {
-    const worker = new Worker(new URL('./shape-worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = ({ data }: MessageEvent<{ id: number; shape: Shape }>) => { this.waiting.get(data.id)?.(data.shape); this.waiting.delete(data.id); };
-    return worker;
-  });
+  private readonly shapes = new Crew<ShapeJob, { id: number; shape: Shape }>(2, () => new Worker(new URL('./shape-worker.ts', import.meta.url), { type: 'module' }));
+  private readonly pictures = new Crew<PictureJob, PictureAnswer>(PACKERS, () => new Worker(new URL('./picture-worker.ts', import.meta.url), { type: 'module' }));
 
-  private readonly pictures = new Map<number, (answer: Packed) => void>();
-  private readonly packers = streaming.photos !== 'bc1' ? [] : [0, 1, 2].map(() => {
-    const worker = new Worker(new URL('./picture-worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = ({ data }: MessageEvent<Packed>) => { this.pictures.get(data.id)?.(data); this.pictures.delete(data.id); };
-    return worker;
-  });
-
-  constructor(source: MeshSource) { this.source = source; this.draco.preload(); }
+  /** `packed`: the graphics card reads BC1 blocks, as on desktops. Otherwise photos go up as plain colours. */
+  constructor(source: MeshSource, packed: boolean) { this.source = source; this.packed = packed; this.draco.preload(); }
 
   async geometry(tile: Tile, signal: AbortSignal): Promise<THREE.BufferGeometry> {
     const data = tile.local ? (await this.bundled(tile, signal)).shape : await this.get(`${this.source.url}/nodes/${tile.geometry}/geometries/1`, signal);
-    const raw = await new Promise<THREE.BufferGeometry>((resolve, reject) => {
-      this.draco.parse(data, resolve, reject);
-    });
-    const shape = await this.prepare(raw), geometry = new THREE.BufferGeometry();
+    const raw = await new Promise<THREE.BufferGeometry>((resolve, reject) => { this.draco.parse(data, resolve, reject); });
+    const position = raw.attributes.position.array as Float32Array<ArrayBuffer>, index = (raw.index?.array ?? null) as Uint32Array<ArrayBuffer> | null;
+    const { shape } = await this.shapes.ask({ position, index, scale: this.source.scale }, index ? [position.buffer, index.buffer] : [position.buffer]), geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(shape.position, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(shape.normal, 4, true));
     geometry.setAttribute('uv', raw.attributes.uv);
@@ -42,25 +52,22 @@ export class TileLoader {
     return geometry;
   }
 
-  async texture(tile: Tile, signal: AbortSignal): Promise<THREE.Texture> {
-    const data = tile.local ? (await this.bundled(tile, signal)).photo : await this.get(`${this.source.url}/nodes/${tile.texture}/textures/0`, signal);
-    if (streaming.photos === 'bc1') return this.packed(data);
-    const texture = new THREE.Texture(await createImageBitmap(new Blob([data], { type: 'image/jpeg' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) as never);
-    texture.colorSpace = streaming.photos === 'linear' ? THREE.NoColorSpace : THREE.SRGBColorSpace; texture.flipY = false;
-    // The photo is cut into small pieces with black between them; mipmaps would drag that black in.
-    texture.generateMipmaps = false; texture.minFilter = THREE.LinearFilter;
-    texture.needsUpdate = true;
-    return texture;
-  }
-
-  private async packed(jpeg: ArrayBuffer) {
-    const id = this.nextId++, { width, height, blocks, error } = await new Promise<Packed>((resolve) => { this.pictures.set(id, resolve); this.packers[id % this.packers.length].postMessage({ id, jpeg }, [jpeg]); });
+  /** The photo and its smaller copies, and the bytes they take on the graphics card. */
+  async texture(tile: Tile, signal: AbortSignal): Promise<{ texture: THREE.Texture; bytes: number }> {
+    const jpeg = tile.local ? (await this.bundled(tile, signal)).photo : await this.get(`${this.source.url}/nodes/${tile.texture}/textures/0`, signal);
+    const { levels, error } = await this.pictures.ask({ jpeg, packed: this.packed }, [jpeg]);
     if (error) throw new Error(error);
-    const texture = new THREE.CompressedTexture([{ data: blocks, width, height }], width, height, THREE.RGBA_S3TC_DXT1_Format);
-    texture.colorSpace = THREE.SRGBColorSpace; texture.generateMipmaps = false; texture.minFilter = texture.magFilter = THREE.LinearFilter; texture.needsUpdate = true;
-    // Once the card has the blocks, the copy here is only a burden.
-    texture.onUpdate = () => { texture.mipmaps = []; };
-    return texture;
+    const { width, height, data } = levels[0], bytes = levels.reduce((sum, l) => sum + l.data.byteLength, 0);
+    const texture = this.packed ? new THREE.CompressedTexture(levels, width, height, THREE.RGBA_S3TC_DXT1_Format) : new THREE.DataTexture(data, width, height);
+    if (!this.packed) texture.mipmaps = levels;
+    // Plain colours must not be marked sRGB: Chrome on a Mac takes 6 ms instead of half a one to send such a photo.
+    // The shader of the tiles decodes them instead, see photo-material.ts.
+    texture.colorSpace = this.packed ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    texture.generateMipmaps = false; texture.minFilter = THREE.LinearMipmapLinearFilter; texture.magFilter = THREE.LinearFilter; texture.anisotropy = 4;
+    // Once the graphics card has them, the copies here are only a burden.
+    texture.onUpdate = () => { texture.mipmaps = []; if (!this.packed) texture.image = { width, height, data: null }; };
+    texture.needsUpdate = true;
+    return { texture, bytes };
   }
 
   /** Bundled tiles keep shape and photo in one file: length of the shape, shape, photo. */
@@ -77,14 +84,6 @@ export class TileLoader {
       file.then(drop, () => this.files.delete(tile.index));
     }
     return file;
-  }
-
-  private prepare(raw: THREE.BufferGeometry): Promise<Shape> {
-    const id = this.nextId++, position = raw.attributes.position.array as Float32Array<ArrayBuffer>, index = (raw.index?.array ?? null) as Uint32Array<ArrayBuffer> | null;
-    return new Promise((resolve) => {
-      this.waiting.set(id, resolve);
-      this.workers[id % this.workers.length].postMessage({ id, position, index, scale: this.source.scale }, index ? [position.buffer, index.buffer] : [position.buffer]);
-    });
   }
 
   private async get(url: string, signal: AbortSignal) {

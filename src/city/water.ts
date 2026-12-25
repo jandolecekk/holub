@@ -135,3 +135,20 @@ function terrainGeometry(city: City): THREE.BufferGeometry {
   return geometry;
 }
 
+/** Answers whether anything of the river or of a bridge over it can lie in a rectangle, from squares of 8 m. */
+export function wetPlaces(width: number, depth: number, water: THREE.Texture, open: THREE.Texture, arches: THREE.Texture) {
+  const STEP = 8, cols = Math.ceil(width / STEP), rows = Math.ceil(depth / STEP), wet = new Uint8Array(cols * rows);
+  const mark = (across: number, down: number, is: (at: number) => boolean) => {
+    for (let y = 0, at = 0; y < down; y++) for (let x = 0; x < across; x++, at++) if (is(at)) wet[Math.floor((y / down) * rows) * cols + Math.floor((x / across) * cols)] = 1;
+  };
+  const canvas = water.image as HTMLCanvasElement, picture = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+  mark(canvas.width, canvas.height, (at) => picture[at * 4] > 0);
+  const free = open.image as { data: Uint8Array; width: number; height: number }, vaults = arches.image as { data: Uint16Array; width: number; height: number }, none = THREE.DataUtils.toHalfFloat(-4);
+  mark(free.width, free.height, (at) => free.data[at] > 0);
+  mark(vaults.width, vaults.height, (at) => vaults.data[at] !== none);
+  return (x0: number, z0: number, x1: number, z1: number) => {
+    const cell = (v: number, size: number, count: number) => Math.min(count - 1, Math.max(0, Math.floor((v + size / 2) / STEP)));
+    for (let r = cell(z0, depth, rows); r <= cell(z1, depth, rows); r++) for (let c = cell(x0, width, cols); c <= cell(x1, width, cols); c++) if (wet[r * cols + c]) return true;
+    return false;
+  };
+}
