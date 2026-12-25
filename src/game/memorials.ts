@@ -23,6 +23,8 @@ export const MEMORIALS: readonly Memorial[] = [
   { osm: 14085193916, at: [-815, -491.6], name: null, why: 'victims of the Second World War, at the Castle' },
   { osm: 4964836095, at: [-1026.7, -747.6], name: null, why: 'fallen soldiers of the Red Army' },
   { osm: 3828163305, at: [650.1, -168.7], name: 'Václav Budovec z Budova', why: 'executed on 21 June 1621' },
+  { osm: 3931680066, at: [-528.1, -604.3], name: 'Karel Hašler', why: 'song writer killed in the Mauthausen concentration camp in 1941', reach: 8 },
+  { osm: 13470922135, at: [9.6, 341.6], name: null, why: 'a memorial whose reason the map does not tell, wings on a pole', reach: 8 },
   // Below Charles Bridge: a wider circle would silence the bridge above.
   { osm: 3650765701, at: [-393, -38.6], name: null, why: 'firefighters killed on 11 September 2001', reach: 8 },
   // The same figures as those spared by name, without a name in the map. No quiet place around those either.
