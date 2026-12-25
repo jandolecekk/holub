@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const DROPS = 1500, BOX = 34, PUDDLES = 46;
+const DROPS = 3200, BOX = 30, PUDDLES = 46;
 
 /** A short shower: streaks around the camera and puddles that mirror the sky. Two draw calls, only while it rains or dries. */
 export class Shower {
@@ -21,11 +21,11 @@ export class Shower {
         void main() {
           vec3 p = position * ${BOX.toFixed(1)}; p.y -= uTime * (17.0 + position.x * 5.0); p.x += uTime * 1.6;
           p = mod(p - cameraPosition, ${BOX.toFixed(1)}) - ${(BOX / 2).toFixed(1)};
-          float d = length(p); p += cameraPosition + vec3(-0.05, 0.6, 0.0) * end;
+          float d = length(p); p += cameraPosition + vec3(-0.08, 0.95, 0.0) * end;
           vFade = uRain * smoothstep(0.8, 3.0, d) * (1.0 - smoothstep(11.0, 17.0, d)) * (0.35 + 0.65 * end) * step(position.z, uRain);
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
-      fragmentShader: 'varying float vFade; void main() { gl_FragColor = vec4(vec3(0.95, 0.9, 0.86), vFade * 0.42);\n#include <colorspace_fragment>\n}',
+      fragmentShader: 'varying float vFade; void main() { gl_FragColor = vec4(vec3(0.95, 0.9, 0.86), vFade * 0.6);\n#include <colorspace_fragment>\n}',
     }));
     rain.frustumCulled = false; rain.renderOrder = 8;
     this.puddles = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0c0d11, roughness: 0.04, metalness: 0.2, envMapIntensity: 1.6, alphaMap: puddleTexture(), transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 }), PUDDLES);

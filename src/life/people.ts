@@ -204,7 +204,8 @@ export class People {
 
     const moved = Math.hypot(p.x - p.lastX, p.z - p.lastZ), going = p.walk !== null && moved > dt * 0.1;
     p.lastX = p.x; p.lastZ = p.z;
-    const motion = this.motion(p, going);
+    // In the pause no time passes, and everybody keeps the pose they are in.
+    const motion = dt > 0 ? this.motion(p, going) : p.motion;
     if (motion !== p.motion) {
       p.before = this.frame(p); p.blend = 0;
       if (!(GOING.includes(motion) && GOING.includes(p.motion))) p.phase = Math.random();
@@ -351,8 +352,11 @@ export class People {
       opened(party);
     }
   }
-  /** Some spots on the paths around, for puddles. */
-  spots(count: number): { x: number; y: number; z: number }[] { return this.starts.length ? Array.from({ length: count }, () => { const s = pick(this.starts.filter((_, i) => i % 7 === Math.floor(Math.random() * 7))) ?? this.starts[0]; return { x: s.x, y: this.footing.floor(s.x, s.z), z: s.z }; }) : []; }
+  /** Spots on the paths close by, for puddles. */
+  spots(count: number, f: Flight): { x: number; y: number; z: number }[] {
+    const near = this.starts.filter((s) => (s.x - f.x) ** 2 + (s.z - f.z) ** 2 < 70 ** 2);
+    return near.length ? Array.from({ length: count }, () => { const s = pick(near), x = s.x + between(-2.5, 2.5), z = s.z + between(-2.5, 2.5), at = this.footing.open(x, z, 1) ? { x, z } : s; return { x: at.x, y: this.footing.floor(at.x, at.z), z: at.z }; }) : [];
+  }
 
   /** Rain: whoever walks here puts an umbrella up, one after another. */
   rain(seconds: number) { for (const p of this.walkers) if (p.mood === 'calm') setMood(p, Math.random() < 0.85 ? 'look' : 'run', between(0.3, 2.2), 'umbrella'); this.wetFor = seconds; }

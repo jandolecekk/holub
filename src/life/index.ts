@@ -202,7 +202,7 @@ class Life {
     let at: { x: number; y: number; z: number } | null = null;
     if (kind === 'wedding') at = this.wedding.bring(f);
     else if (kind === 'tour') at = this.people.bringTour(f);
-    else if (!this.shower.raining) { this.shower.start(24, this.people.spots(46)); this.people.rain(22); at = f; }
+    else if (!this.shower.raining) { this.shower.start(24, this.people.spots(46, f)); this.people.rain(22); at = f; }
     if (at) emit('surprise', { kind, x: at.x, y: at.y, z: at.z });
     return at !== null;
   }
