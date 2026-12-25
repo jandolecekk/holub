@@ -121,8 +121,8 @@ class Game implements GameSystem {
     if (this.phase === 'loading') return;
     const flight = this.context.flight();
     this.sound.update(flight, flight.y - this.context.city.heights.ground(flight.x, flight.z));
-    if (this.phase !== 'flying') return;
     this.hideAimMark();
+    if (this.phase !== 'flying') return;
     const { round } = this;
     round.update(dt, flight.pitch);
     this.reporter.update(flight, dt);
@@ -200,9 +200,9 @@ class Game implements GameSystem {
     this.context.scene.traverse((object) => { if (object instanceof THREE.DirectionalLight) object.castShadow = getQuality() !== 'low'; });
   }
 
-  /** The ring on the ground is drawn by part 3, which shows it again every frame. */
+  /** The ring on the ground is drawn by part 3, which shows it again every frame. Nobody aims on the title screen. */
   private hideAimMark() {
-    if (getOptions().landingMark) return;
+    if (getOptions().landingMark && this.phase !== 'title') return;
     if (!this.aimMark) this.context.scene.traverse((object) => { if (object.userData.playerOnly && object.renderOrder === 6) this.aimMark = object; });
     if (this.aimMark) this.aimMark.visible = false;
   }
