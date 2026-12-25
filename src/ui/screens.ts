@@ -44,6 +44,7 @@ export class Screens {
     this.phase = phase;
     document.body.dataset.phase = phase;
     this.title.hidden = phase !== 'title'; this.paper.hidden = phase !== 'over';
+    el('footer').inert = phase === 'over'; // it lies under the newspaper, which carries the credits itself
     if (phase === 'paused') { this.listKeys(); this.paused.showModal(); } else this.paused.close();
     if (phase === 'title') {
       this.showBest();
