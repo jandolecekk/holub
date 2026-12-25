@@ -56,8 +56,10 @@ export class Hud {
     if (hit.bonuses.includes('longDrop')) card.append(document.createElement('br'), words.fall(Math.round(hit.fall)));
     if (hit.bonuses.includes('sameDive')) card.append(document.createElement('br'), words.sameDive);
     const notes = words.notes[hit.kind];
-    if (getOptions().subtitles) card.append(make('em', `[${notes[this.told++ % notes.length]}]`));
+    if (hit.again) card.append(document.createElement('br'), words.again);
+    else if (getOptions().subtitles) card.append(make('em', `[${notes[this.told++ % notes.length]}]`));
     this.say(card);
+    if (hit.again) return;
     this.draining?.cancel();
     this.draining = this.bar.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: comboSeconds * 1000, fill: 'forwards' });
   }
@@ -67,12 +69,12 @@ export class Hud {
 
   note(text: string) { this.say(make('div', text)); }
 
-  /** One task at a time, with how far the player is. */
-  task(name: string, done: number, steps: number) {
-    const text = name && steps > 1 ? `${name} ${done}/${steps}` : name;
-    if (text === this.tasked) return;
-    this.tasked = text;
-    this.job.textContent = text; this.job.hidden = !text;
+  /** The tasks still open, with how far the player is. Small screens show only the first. */
+  tasks(open: { name: string; done: number; steps: number }[]) {
+    const lines = open.map(({ name, done, steps }) => (steps > 1 ? `${name} ${done}/${steps}` : name)), all = lines.join('\n');
+    if (all === this.tasked) return;
+    this.tasked = all;
+    this.job.replaceChildren(...lines.map((line) => make('div', line))); this.job.hidden = !lines.length;
   }
 
   /** Something worth stopping for: a finished task, a new pigeon, the clock. */

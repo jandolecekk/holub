@@ -56,15 +56,12 @@ export class Campaign {
   pass(event: GameEvents['pass'], round: Round) { this.watch.pass(event, round); }
   ride(event: GameEvents['ride'], round: Round): MissionId[] { return this.note(this.watch.ride(event, round)); }
   post(event: GameEvents['letter'], round: Round): MissionId[] { return this.note(this.watch.post(event, round)); }
-  hit(hit: ScoredHit, round: Round): MissionId[] { return this.note(this.watch.hit(hit, round)); }
+  hit(hit: ScoredHit, round: Round): MissionId[] { return hit.again ? [] : this.note(this.watch.hit(hit, round)); }
   eat(food: string, round: Round): MissionId[] { return this.note(this.watch.eat(food, round)); }
 
-  /** The ad to show now: the first one not done yet. */
-  current(): { id: MissionId; done: number; steps: number } | null {
-    const id = this.offered.find((one) => !this.completed.includes(one));
-    if (!id) return null;
-    const [done, steps] = this.watch.progress(id);
-    return { id, done, steps };
+  /** The ads of this round not done yet. */
+  open(): { id: MissionId; done: number; steps: number }[] {
+    return this.offered.filter((id) => !this.completed.includes(id)).map((id) => { const [done, steps] = this.watch.progress(id); return { id, done, steps }; });
   }
 
   finish(round: Round, page: Omit<ArchivedPage, 'date' | 'score'>): RoundGain {

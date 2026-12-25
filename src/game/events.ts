@@ -13,13 +13,13 @@ export interface GameEvents {
   /**
    * `name` is the real name of a statue, or null. The rest is there when it is known:
    * `line` the number of the tram, `site` the restaurant a table belongs to, `target` a number that stays with
-   * the same car, tram, statue, restaurant or person, `times` how often it was hit so far, this one included,
+   * the same car, tram, statue, restaurant or person, `person` one certain human, also at a table, `times` how often it was hit so far, this one included,
    * `washed` a freshly washed car, `rewashed` one whose owner has washed it again since the last hit,
    * `bridge` a statue on a bridge, `group` the guided group a tourist belongs to, `unseen` when nobody looked up in time.
    */
   hit: {
     kind: TargetKind; name: string | null; x: number; y: number; z: number;
-    line?: string; site?: number; target?: number; times?: number; washed?: boolean; rewashed?: boolean; bridge?: boolean; group?: number; /** How many of that group were hit so far. */ groupHits?: number; unseen?: boolean;
+    line?: string; site?: number; target?: number; person?: number; times?: number; washed?: boolean; rewashed?: boolean; bridge?: boolean; group?: number; /** How many of that group were hit so far. */ groupHits?: number; unseen?: boolean;
   };
   /** `food` is the Czech word; `kind` is for rules, so it does not depend on the language. */
   eat: { food: string; kind?: FoodKind; x?: number; y?: number; z?: number };
