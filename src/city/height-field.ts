@@ -53,6 +53,8 @@ export class HeightField {
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
       const at = r * cols + c, height = grid[at] ? grid[at] / 100 - 50 : -Infinity;
       const bridge = under[at] > this.ground(c + 0.5 - this.width / 2, r + 0.5 - this.depth / 2) + 1.5;
+      // Where the photographed deck dips below the modelled one, the lower one is the floor. Otherwise a landing pigeon falls through.
+      if (bridge && height > -Infinity && height < under[at]) under[at] = height;
       this.decks[at] = bridge ? height : -Infinity; this.roofs[at] = bridge ? -Infinity : height;
     }
   }
