@@ -52,7 +52,8 @@ async function start() {
 
   let last = performance.now(), owed = 0;
   const frame = (now: number) => {
-    const dt = game.paused ? 0 : Math.min((now - last) / 1000, 0.1);
+    // The first frame can carry a time from before the loop started, so never step backwards.
+    const dt = game.paused ? 0 : Math.min(Math.max(0, now - last) / 1000, 0.1);
     last = now; owed += dt;
     // On fast screens some frames simulate nothing; reading then would lose a tap.
     const controls = owed >= STEP ? game.steer(input.read()) : null;
