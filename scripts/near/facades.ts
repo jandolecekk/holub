@@ -24,7 +24,7 @@ const THICK = 0.35;
  * only a broad low wall is rebuilt, and only where photo and model agree well.
  */
 const LANDMARKS: [number, number, number, number][] = [[23, -15, 56, 25] /* St Francis */, [58, -28, 127, 47] /* St Salvator */, [416, -187, 462, -138] /* St Nicholas, Old Town */];
-const landmark = (x: number, z: number) => LANDMARKS.some((b) => x > b[0] && z > b[1] && x < b[2] && z < b[3]);
+export const landmark = (x: number, z: number) => LANDMARKS.some((b) => x > b[0] && z > b[1] && x < b[2] && z < b[3]);
 
 export const build: Build = async (site, out) => {
   const boxes = Object.values(PLACES), count = { walls: 0, wallsLeft: 0, roofs: 0, roofsLeft: 0, windows: 0, arcades: 0, shops: 0, awnings: 0, churches: 0 };

@@ -10,11 +10,11 @@ export type P2 = [a: number, b: number];
 export type RGB = [number, number, number];
 export interface Frame { at: P2; angle: number }
 /** Where a face gets its colour: a picture with a place for every point, or one flat colour. */
-export type Paint = { patch: Patch; uv(p: Vec3): P2 } | { tint: RGB };
+export type Paint = { patch: Patch; uv(p: Vec3): P2; tint?: RGB } | { tint: RGB };
 export type Painter = (kind: Kind, middle: Vec3, normal: Vec3) => Paint;
 /** How much sky reaches a point, 0 to 255. */
 export type Open = number | ((p: Vec3) => number);
-export interface Look { kind: Kind; tint?: RGB; open?: Open }
+export interface Look { kind: Kind; tint?: RGB; open?: Open; /** Instead of asking the painter. */ paint?: Paint }
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -88,14 +88,14 @@ export class Mason {
       this.tri(p, h, r, look); this.tri(h, q, r, look); return;
     }
     const n: Vec3 = [w[0] / l, w[1] / l, w[2] / l], m: Vec3 = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], { angle } = this.frame;
-    const paint: Paint = look.tint ? { tint: look.tint } : this.paint(look.kind, m, n), patch = 'patch' in paint ? paint.patch : undefined;
+    const paint: Paint = look.paint ?? (look.tint ? { tint: look.tint } : this.paint(look.kind, m, n)), patch = 'patch' in paint ? paint.patch : undefined;
     if (patch && !this.names.has(patch)) this.names.set(patch, this.names.size);
     // In pieces of 16 m, so that each lands in the cell it stands in.
     const [x, z] = toWorld(this.frame, m[0], m[2]), key = `${look.kind},${patch ? this.names.get(patch) : -1},${Math.floor(x / 16)},${Math.floor(z / 16)}`;
     let pile = this.piles.get(key);
     if (!pile) this.piles.set(key, pile = { kind: look.kind, patch, seen: new Map(), position: [], normal: [], uv: [], tint: [], open: [], index: [] });
     for (const p of [a, b, c]) {
-      const open = Math.round(Math.max(0, Math.min(255, typeof look.open === 'function' ? look.open(p) : look.open ?? 255))), colour = 'tint' in paint ? paint.tint : [255, 255, 255];
+      const open = Math.round(Math.max(0, Math.min(255, typeof look.open === 'function' ? look.open(p) : look.open ?? 255))), colour = paint.tint ?? [255, 255, 255];
       const id = `${p.map((v) => Math.round(v * 1000))},${n.map((v) => Math.round(v * 100))},${colour},${open}`;
       let at = pile.seen.get(id);
       if (at === undefined) {
@@ -300,8 +300,8 @@ export const toLinear = (v: number) => { v /= 255; return v <= 0.04045 ? v / 12.
 export const toBytes = (v: number) => Math.round(255 * Math.max(0, Math.min(1, v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)));
 
 /** Fixed noise: the same place always gives the same number, 0 to 1. */
-const chance = (a: number, b: number, seed: number) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(seed, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); h = Math.imul(h ^ (h >>> 16), 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
-function noise(x: number, y: number, seed: number) { const i = Math.floor(x), j = Math.floor(y), s = (t: number) => t * t * (3 - 2 * t), a = s(x - i), b = s(y - j); return (chance(i, j, seed) * (1 - a) + chance(i + 1, j, seed) * a) * (1 - b) + (chance(i, j + 1, seed) * (1 - a) + chance(i + 1, j + 1, seed) * a) * b; }
+export const chance = (a: number, b: number, seed: number) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(seed, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); h = Math.imul(h ^ (h >>> 16), 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+export function noise(x: number, y: number, seed: number) { const i = Math.floor(x), j = Math.floor(y), s = (t: number) => t * t * (3 - 2 * t), a = s(x - i), b = s(y - j); return (chance(i, j, seed) * (1 - a) + chance(i + 1, j, seed) * a) * (1 - b) + (chance(i, j + 1, seed) * (1 - a) + chance(i + 1, j + 1, seed) * a) * b; }
 
 /** What time does to a wall. Shares are 0 to 1; `ledges` are heights that water runs down from and soot gathers under. */
 export interface Age { ledges: number[]; /** Difference between blocks. */ blocks: number; /** Dirt under ledges. */ dirt: number; /** Fine upright streaks and slow clouds. */ rain: number; /** Height of a course of stones. */ course?: number; seed?: number }

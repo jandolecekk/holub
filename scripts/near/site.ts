@@ -11,10 +11,14 @@ const DATA = new URL('../../public/data/', import.meta.url), DATUM = 184;
 
 /** Charles Bridge from tower to tower: middle of the roadway, x and z. */
 export const BRIDGE: [number, number][] = [[-494, -81], [-371, -44], [-251, -13.5], [-130, 9], [-40, 29], [4, 39]];
+/** Middle of the narrow street, found as the way with most room between the houses of the city model. */
+export const STREET: [number, number][] = [[304, 49], [318, 45.5], [332, 43.5], [350, 43], [374, 43.5]];
 /** Everything a run can rebuild, as the distance in metres to its edge: negative inside. */
 export const PLACES: Record<string, { /** x0, z0, x1, z1 */ box: [number, number, number, number]; edge(x: number, z: number): number }> = {
   square: { box: [435, -210, 672, 10], edge: (x, z) => Math.hypot(x - 545, z + 100) - 110 },
   bridge: { box: [-554, -146, 62, 99], edge: (x, z) => toLine(x, z, BRIDGE) - 60 },
+  /** Test piece of the narrow street between the bridge and the square: from crossing to crossing, 16 m to each side. */
+  karlova: { box: [286, 20, 396, 72], edge: (x, z) => toLine(x, z, STREET) - 16 },
 };
 
 function toLine(x: number, z: number, line: [number, number][]) {

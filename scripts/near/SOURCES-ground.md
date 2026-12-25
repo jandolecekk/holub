@@ -4,7 +4,7 @@ Height, shape and colour come from the photographed mesh and the city model of I
 
 ## Statues on Charles Bridge
 
-**None of them is a scan of the original.** Three places carry scans of other statues of the same saint, from Austria. All other groups are plain draped figures that only keep the place, height and width of the real group.
+**None of them is a scan of the original.** Three places carry scans of other statues of the same saint, from Austria. Bruncvík on his pillar is a plain knight, and all other groups are plain draped figures that only keep the place, height and width of the real group.
 
 | Place on the bridge | Stand-in | Licence, read at both addresses on 25 December 2026 | Author |
 |---|---|---|---|

@@ -65,7 +65,7 @@ export async function loadCity(base: string, renderer: THREE.WebGLRenderer, prog
     load(info.meshes.buildings.file), load(info.meshes.bridges.file), load(info.terrain.file),
     request(info.map).then((r) => r.json() as Promise<CityMap>),
     request('photo/heights.bin.gz').then(unzip), request('photo/tree.json.gz').then(unzip).then((data) => JSON.parse(new TextDecoder().decode(data)) as Bundle),
-    import.meta.env.DEV && new URLSearchParams(location.search).get('near') === '0' ? null : openNear(base, unzip),
+    import.meta.env.DEV && new URLSearchParams(location.search).get('near') === '0' ? null : openNear(base, unzip, renderer.extensions.has('WEBGL_compressed_texture_s3tc')),
   ]);
 
   const { width, depth } = info;
@@ -86,7 +86,7 @@ export async function loadCity(base: string, renderer: THREE.WebGLRenderer, prog
     size, farSize, terrain: terrainPicture(heights), openWater: waterMasks.open, water: waterMasks.near, arches, wet: wetPlaces(width, depth, waterMasks.near, waterMasks.open, arches),
     farWater: waterMask(water, [], farSize.x, farSize.y, 2048),
   }, bundle.grid, packed, renderer), new TileLoader(source, packed));
-  const tune = () => photo.tune(getOptions().download, getQuality());
+  const tune = () => { photo.tune(getOptions().download, getQuality()); if (near) near.eager = getOptions().download !== 'saver'; };
   tune(); on('quality', tune); on('options', tune);
   photo.cut(near?.cuts ?? null);
   const view = firstView();

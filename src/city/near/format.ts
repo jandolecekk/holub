@@ -7,8 +7,8 @@
 export const CELL = 48;
 export const VERSION = 1;
 
-/** What a surface is made of. Chooses the detail texture and how light meets it. The number is stored in the file. */
-export const KINDS = ['plaster', 'sandstone', 'darkstone', 'cobble', 'slab', 'rooftile', 'slate', 'copper', 'wood', 'metal', 'cloth', 'glass', 'leaves'] as const;
+/** What a surface is made of. Chooses the detail texture and how light meets it. The number is stored in the file, so new ones go to the end. */
+export const KINDS = ['plaster', 'sandstone', 'darkstone', 'cobble', 'slab', 'rooftile', 'slate', 'copper', 'wood', 'metal', 'cloth', 'glass', 'leaves', 'shopglass'] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** Triangles in world metres, as the builders make them. Every list has one entry per corner point; `index` joins them. */

@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Collector } from './near/out.ts';
 import { PLACES, openSite } from './near/site.ts';
+import { sweep } from './near/sweep.ts';
 
 const BUILDERS = ['facades', 'ground', 'bridge', 'trees', 'column', 'statues', 'tower', 'tyn'], args = process.argv.slice(2), option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const places = args.filter((a) => !a.startsWith('--')), only = option('only')?.split(','), folder = option('out') ? pathToFileURL(`${resolve(option('out'))}/`) : new URL('../public/data/near/', import.meta.url);
@@ -19,6 +20,8 @@ for (const name of only ?? BUILDERS) {
   await (await import(file.href)).build(site, out);
   console.log(`${name}: done (${took()})`);
 }
+// Only makes sense once everybody has cut away their share.
+if (!only) { await sweep(site, out); console.log(`sweep: done (${took()})`); }
 const { sizes, cut, heights } = await out.write(folder), sum = (f) => sizes.reduce((s, c) => s + f(c), 0);
 for (const c of sizes) console.log(`${c.cell.padEnd(8)} ${MB(c.bytes).padStart(6)} MB, pictures ${MB(c.pictures)} on ${c.pages}, ${c.triangles} triangles: ${Object.entries(c.by).map(([k, v]) => `${k} ${v}`).join(', ')}`);
 console.log(`Total ${MB(sum((c) => c.bytes) + cut + heights)} MB in ${sizes.length} cells (pictures ${MB(sum((c) => c.pictures))}, cut ${MB(cut)}, heights ${MB(heights)}), ${sum((c) => c.triangles)} triangles`);

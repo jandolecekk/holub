@@ -6,6 +6,7 @@
 import { blocks, clamp, groundAt, roadway, smooth, type Ground } from './shadows.ts';
 import type { Kind } from '../../src/city/near/format.ts';
 import { agedPatch, type RGB } from './masonry.ts';
+import { KNIGHT } from './statues.ts';
 import type { Build, Out, Patch, Site, Vec3 } from './types.ts';
 
 const LONG = 24, SHARP = 8, TALL = 18, FLOOR = -2;
@@ -167,7 +168,7 @@ function crown(pile: Pile, mine: Vec3[][], all: Vec3[][], x0: number) {
 
 function clear(site: Site, out: Out, ground: Look) {
   // Statues that stand beside the bridge on their own stay in the photo.
-  const alone = site.map.points.statues.filter(({ at: [x, z] }) => { const g = ground(x, z); if (!site.wanted(x, z)) return false; for (let d = 0; d < 4.5; d += 0.5) for (let a = 0; a < 16; a++) if (g.bridge(x + Math.cos(a * 0.3927) * d, z + Math.sin(a * 0.3927) * d)) return false; return true; }).map((s) => s.at);
+  const alone = site.map.points.statues.filter(({ at: [x, z], name }) => { const g = ground(x, z); if (!site.wanted(x, z) || name === KNIGHT) return false; for (let d = 0; d < 4.5; d += 0.5) for (let a = 0; a < 16; a++) if (g.bridge(x + Math.cos(a * 0.3927) * d, z + Math.sin(a * 0.3927) * d)) return false; return true; }).map((s) => s.at);
   for (const [bx, bz] of blocks(site, 24)) {
     const { top } = roadway(site.bridges, bx, bz, 1, 24), wide = roadway(site.bridges, bx - 4, bz - 4, 1, 32).top;
     for (let r = 0; r < 48; r++) for (let c = 0; c < 48; c++) {

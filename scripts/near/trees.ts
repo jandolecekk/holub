@@ -39,6 +39,20 @@ export const build: Build = async (site, out) => {
 async function square(site: Site, out: Out, ground: Ground, x0: number, z0: number, leaf: Patch) {
   const n = CORE / STEP, mark = new Uint8Array(n * n), X = (i: number) => x0 + ((i % n) + 0.5) * STEP, Z = (i: number) => z0 + (Math.floor(i / n) + 0.5) * STEP;
   for (let i = 0; i < mark.length; i++) if (site.wanted(X(i), Z(i)) && ground.tree(X(i), Z(i))) mark[i] = 1;
+  // Gaps inside a crown and low branches at its rim are part of the tree too, otherwise shreds of the photo hang between the leaves.
+  for (let turn = 0; turn < 4; turn++) {
+    const more: number[] = [];
+    for (let i = 0; i < mark.length; i++) {
+      if (mark[i]) continue;
+      const c = i % n; let beside = 0; for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) if (c + u >= 0 && c + u < n && mark[i + v * n + u]) beside++;
+      if (!beside) continue;
+      const x = X(i), z = Z(i); if (ground.house(x, z) || ground.bridge(x, z) || ground.keep(x, z) || !site.wanted(x, z)) continue;
+      if (ground.above(x, z) > (beside > 4 ? 0.5 : 1.3) && ground.toHouse(x, z) > 0.6) more.push(i);
+    }
+    for (const i of more) mark[i] = 1;
+  }
+  // Statues and their pedestals beside a tree stay clear of leaves.
+  for (const { at: [sx, sz] } of site.map.points.statues) for (let v = -3; v <= 3; v += STEP) for (let u = -3; u <= 3; u += STEP) { const c = Math.floor((sx + u - x0) / STEP), r = Math.floor((sz + v - z0) / STEP); if (Math.hypot(u, v) < 3 && c >= 0 && r >= 0 && c < n && r < n) mark[r * n + c] = 0; }
   for (const cells of groups(mark, n, 1)) {
     if (cells.length * STEP * STEP < 3) continue;
     let ax = Infinity, az = Infinity, bx = -Infinity, bz = -Infinity, top = -Infinity, foot = 0; const own = new Set(cells);
@@ -56,9 +70,10 @@ async function square(site: Site, out: Out, ground: Ground, x0: number, z0: numb
       const m = cross(tri, t), s = Math.hypot(...m) / 2; if (s > 1e-4) { mine.push(t); area += s; }
     }
     cards(out, ground, tri, mine, Math.min(DENSE, MOST / Math.max(1, area)), random, { middle: [(ax + bx) / 2, foot + (tall + under) / 2, (az + bz) / 2], half: [(bx - ax) / 2, (tall - under) / 2, (bz - az) / 2] }, leaf);
-    for (const i of cells) out.cut(X(i), Z(i), ground.height(X(i), Z(i)) + 0.1, crown(i) + 1.5);
-    // Lumps bulge out over their feet.
-    for (const i of cells) for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = X(i) + u * STEP, z = Z(i) + v * STEP; if (!ground.tree(x, z) && ground.open(x, z)) out.cut(x, z, ground.height(x, z) + 0.1, crown(i)); }
+    // The photo reaches a little higher and wider than the survey says: the highest crown within a metre counts, and lumps bulge out over their feet.
+    const near = new Map<number, number>(), reach = Math.round(1 / STEP);
+    for (const i of cells) { const h = crown(i), c = i % n, r = Math.floor(i / n); for (let v = -reach; v <= reach; v++) for (let u = -reach; u <= reach; u++) if (c + u >= 0 && c + u < n && r + v >= 0 && r + v < n) { const j = i + v * n + u; near.set(j, Math.max(near.get(j) ?? -99, h)); } }
+    for (const [i, h] of near) { const x = X(i), z = Z(i); if (own.has(i) || (!ground.tree(x, z) && ground.open(x, z) && !ground.bridge(x, z) && !ground.keep(x, z))) out.cut(x, z, ground.height(x, z) + 0.1, h + 1.5); }
   }
 }
 const cross = (p: Float32Array, t: number): Vec3 => { const u = [p[t + 3] - p[t], p[t + 4] - p[t + 1], p[t + 5] - p[t + 2]], v = [p[t + 6] - p[t], p[t + 7] - p[t + 1], p[t + 8] - p[t + 2]]; return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; };
