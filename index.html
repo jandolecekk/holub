@@ -7,6 +7,7 @@
     <title>Holub nad Prahou</title>
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="stylesheet" href="/src/ui/settings.css" />
+    <link rel="stylesheet" href="/src/ui/menu.css" />
   </head>
   <body data-phase="loading">
     <canvas id="view" data-label="hud.view"></canvas>
@@ -16,16 +17,6 @@
       <p></p>
     </div>
 
-    <main id="title" hidden>
-      <h1>Holub <span>nad Prahou</span></h1>
-      <div class="menu">
-        <p data-text="title.lead"></p>
-        <button class="button main" id="start" data-text="title.start"></button>
-        <button class="button" data-open="settings" data-text="title.settings"></button>
-        <p id="best" hidden></p>
-      </div>
-    </main>
-
     <section id="hud" data-label="hud.label" hidden>
       <div class="score"><output id="score">0</output><span class="unseen" data-text="hud.points"></span></div>
       <div class="time"><time id="time">3:00</time><small data-text="hud.until"></small></div>
@@ -34,6 +25,7 @@
       <div id="combo" hidden>
         <b></b><i><s></s></i>
       </div>
+      <div id="task" hidden></div>
       <div id="toast" role="status"></div>
       <div id="hint" role="status" hidden></div>
       <div id="hold" hidden><span data-text="actions.restart"></span><i></i></div>
@@ -43,8 +35,12 @@
       <div class="sheet"><canvas aria-hidden="true"></canvas><article class="unseen"></article></div>
       <div class="actions">
         <button class="button main" id="again" data-text="paper.again"></button>
+        <div class="outcome"><p id="rank"></p><p id="next"></p><ul id="gains"></ul></div>
+        <button class="button" id="share" data-text="paper.share"></button>
+        <button class="button" id="dare" data-text="paper.dare"></button>
         <button class="button" id="save" data-text="paper.save"></button>
         <button class="button" id="home" data-back data-text="paper.home"></button>
+        <p id="said" role="status"></p>
       </div>
     </section>
 
