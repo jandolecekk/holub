@@ -109,4 +109,7 @@ const STYLE = `
 #touch.left .buttons { right: auto; left: calc(env(safe-area-inset-left) + 18px); }
 #touch.left [data-press=flap] { right: auto; left: 0; }
 #touch.left [data-press=dive] { right: auto; left: calc(108px * var(--size)); }
-#touch.left [data-press=drop] { right: auto; left: calc(62px * var(--size)); }`;
+#touch.left [data-press=drop] { right: auto; left: calc(62px * var(--size)); }
+/* Without the flap button the dive moves under the thumb. */
+#touch .buttons:has([data-press=flap][hidden]) [data-press=dive] { right: 0; left: auto; }
+#touch.left .buttons:has([data-press=flap][hidden]) [data-press=dive] { left: 0; right: auto; }`;
