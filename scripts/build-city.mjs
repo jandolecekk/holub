@@ -270,8 +270,81 @@ async function buildFarWater() {
   return water;
 }
 
+/** Memorials to victims. The game leaves them, and everyone near them, alone. */
+const QUIET = /obět|popraven|vražd|střelba|neznám|památce|padlý|odboj|Horákov|Palach|Havla/i;
+
+/** Where people walk, cars park and trams run. Rebuild only this file with `npm run data -- --routes`. */
+async function buildRoutes() {
+  const b = `(${AREA.south},${AREA.west},${AREA.north},${AREA.east})`;
+  const round = (v) => Math.round(v * 10) / 10;
+  const toLocal = (p) => [round(localX(mercX(p.lon))), round(localZ(mercY(p.lat)))];
+  const inside = ([x, z]) => Math.abs(x) < width / 2 - 30 && Math.abs(z) < depth / 2 - 30;
+  /** Splits a line into the pieces that lie inside the area. */
+  const pieces = (line) => {
+    const out = [[]];
+    for (const p of line) { if (p && inside(p)) out.at(-1).push(p); else if (out.at(-1).length) out.push([]); }
+    return out.filter((piece) => piece.length > 1);
+  };
+  const ringsOf = (e) => (e.type === 'way' ? [e.geometry] : joinRings(e.members.filter((m) => m.type === 'way' && m.role === 'outer').map((m) => m.geometry)))
+    .map((ring) => ring.slice(0, -1).map(toLocal)).filter((ring) => ring.length > 2 && ring.every(inside));
+
+  const [ways, areas, trams, places] = await Promise.all([
+    overpass(`way[highway~"^(pedestrian|footway|living_street|path)$"][!tunnel][!indoor][access!~"^(private|no)$"]${b};out geom tags;`),
+    overpass(`(way[place=square]${b};relation[place=square]${b};way[highway=pedestrian][area=yes][!tunnel]${b};relation[highway=pedestrian]${b};wr[amenity=parking][parking~"^(street_side|surface|lane)$"][access!~"^(private|no)$"]${b};);out geom;`),
+    overpass(`relation[type=route][route=tram]${b};out geom(${b.slice(1, -1)});`),
+    overpass(`(nwr[~"^(historic|memorial|artwork_type)$"~"."]${b};nwr[amenity~"^(townhall|place_of_worship)$"]${b};);out center tags;`),
+  ]);
+
+  const walks = [], squares = [], parking = [];
+  for (const { tags, geometry } of ways.elements) {
+    if (tags.area === 'yes') continue;
+    const kind = tags.bridge && tags.highway === 'pedestrian' ? 'bridge' : tags.highway === 'pedestrian' ? 'street' : tags.highway === 'living_street' ? 'lane' : 'path';
+    for (const line of pieces(geometry.map(toLocal))) walks.push({ kind, line });
+  }
+  for (const e of areas.elements) {
+    if (e.tags.amenity === 'parking') for (const ring of ringsOf(e)) parking.push({ orientation: e.tags.orientation ?? null, ring });
+    else for (const ring of ringsOf(e)) squares.push({ name: e.tags.name ?? null, ring });
+  }
+
+  const lines = [], seen = new Set();
+  for (const { tags, members } of trams.elements) {
+    if (!/^\d{1,2}$/.test(tags.ref ?? '') || Number(tags.ref) > 40) continue; // day lines only
+    const track = members.filter((m) => m.type === 'way' && !/platform|stop/.test(m.role) && m.geometry).map((m) => m.geometry.map((p) => p && toLocal(p)));
+    let path = [];
+    const close = () => { for (const line of pieces(path)) add(line); path = []; };
+    const add = (line) => {
+      let length = 0;
+      for (let i = 1; i < line.length; i++) length += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+      const key = JSON.stringify(line);
+      if (length > 250 && !seen.has(key)) { seen.add(key); lines.push({ line: tags.ref, to: tags.to ?? null, path: line }); }
+    };
+    const equal = (p, q) => p && q && p[0] === q[0] && p[1] === q[1];
+    track.forEach((way, i) => {
+      if (!path.length) {
+        const next = track[i + 1];
+        path = next && (equal(way[0], next[0]) || equal(way[0], next.at(-1))) ? way.toReversed() : [...way];
+      } else if (equal(path.at(-1), way[0])) path.push(...way.slice(1));
+      else if (equal(path.at(-1), way.at(-1))) path.push(...way.toReversed().slice(1));
+      else { close(); path = [...way]; }
+    });
+    close();
+  }
+
+  const quiet = [], ceremonies = [];
+  for (const e of places.elements) {
+    const t = e.tags ?? {}, p = toLocal(e.center ?? e);
+    if (!inside(p)) continue;
+    if (t.amenity) ceremonies.push(p);
+    else if (t.memorial !== 'stolperstein' && (t.memorial === 'war_memorial' || QUIET.test(t.name ?? ''))) quiet.push(p);
+  }
+  await writeFile(new URL('routes.json', OUT), JSON.stringify({ walks, squares, parking, trams: lines, quiet, ceremonies }));
+  console.log(`routes.json: ${walks.length} walks, ${squares.length} squares, ${parking.length} parking areas, ${lines.length} tram runs, ${quiet.length} quiet places, ${ceremonies.length} ceremony places`);
+}
+
 await mkdir(OUT, { recursive: true });
 await mkdir(CACHE, { recursive: true });
+await buildRoutes();
+if (process.argv.includes('--routes')) process.exit();
 const [buildings, bridges, terrain, map, farWater] = await Promise.all([
   readLayer('Budovy_3D_WSL1'), readLayer('Budovy_3D_WSL2'), buildTerrain(), buildMap(), buildFarWater(),
 ]);

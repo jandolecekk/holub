@@ -329,7 +329,7 @@ export class PhotoMesh extends THREE.Object3D {
   private charge(entry: Entry, bytes: number) { entry.bytes += bytes; this.stats.memory += bytes; }
 
   /** Loads the rough town that always stays, so nothing is ever empty. Resolves even when some of it fails. */
-  async warmUp(width: number, depth: number, start: THREE.Vector3) {
+  async warmUp(width: number, depth: number, start: THREE.Vector3, progress: (share: number) => void) {
     const list: { entry: Entry; away: number }[] = [], visit = (tile: Tile) => {
       const outside = Math.max(Math.abs(tile.center.x) - width / 2, Math.abs(tile.center.z) - depth / 2) - tile.radius * 0.7;
       if (outside > 1800) return;
@@ -351,7 +351,9 @@ export class PhotoMesh extends THREE.Object3D {
     if (root) detail(root);
     for (const { entry, away } of list) this.wishes.set(entry, { entry, photo: true, weight: 1e6 - away });
     this.launch();
-    while (list.some(({ entry: e }) => e.shape === 'none' || e.shape === 'loading' || e.photo === 'none' || e.photo === 'loading')) await new Promise((r) => setTimeout(r, 30));
+    const waiting = () => list.filter(({ entry: e }) => e.shape === 'none' || e.shape === 'loading' || e.photo === 'none' || e.photo === 'loading').length;
+    for (let left = waiting(); left; left = waiting()) { progress(1 - left / list.length); await new Promise((r) => setTimeout(r, 30)); }
+    progress(1);
     this.wishes.clear();
     this.allowance = 400e6; // behind the loading screen a long first frame does not hurt
     this.eye.copy(start);

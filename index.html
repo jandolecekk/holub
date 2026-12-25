@@ -2,20 +2,65 @@
 <html lang="cs">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#2b2130" />
     <title>Holub nad Prahou</title>
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/ui/settings.css" />
   </head>
-  <body>
-    <canvas id="view"></canvas>
-    <div id="loading" role="status">Holub se protahuje…</div>
-    <div id="speed" hidden></div>
-    <div id="help" hidden>
-      <b>W S</b> nahoru, dolů <b>A D</b> zatáčení <b>Mezerník</b> mávání <b>Shift</b> střemhlav <b>R</b> znovu
+  <body data-phase="loading">
+    <canvas id="view" data-label="hud.view"></canvas>
+    <div id="loading">
+      <strong>Holub nad Prahou</strong>
+      <div role="progressbar" data-label="loading.label" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+      <p></p>
     </div>
+
+    <main id="title" hidden>
+      <h1>Holub <span>nad Prahou</span></h1>
+      <div class="menu">
+        <p data-text="title.lead"></p>
+        <button class="button main" id="start" data-text="title.start"></button>
+        <button class="button" data-open="settings" data-text="title.settings"></button>
+        <p id="best" hidden></p>
+      </div>
+    </main>
+
+    <section id="hud" data-label="hud.label" hidden>
+      <div class="score"><output id="score">0</output><span class="unseen" data-text="hud.points"></span></div>
+      <div class="time"><time id="time">3:00</time><small data-text="hud.until"></small></div>
+      <button class="button" id="pause" data-label="hud.pause"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2h4v16H4zM12 2h4v16h-4z" /></svg></button>
+      <div id="ammo" role="img"></div>
+      <div id="combo" hidden>
+        <b></b><i><s></s></i>
+      </div>
+      <div id="toast" role="status"></div>
+      <div id="hint" role="status" hidden></div>
+      <div id="hold" hidden><span data-text="actions.restart"></span><i></i></div>
+    </section>
+
+    <section id="paper" tabindex="-1" data-label="paper.label" hidden>
+      <div class="sheet"><canvas aria-hidden="true"></canvas><article class="unseen"></article></div>
+      <div class="actions">
+        <button class="button main" id="again" data-text="paper.again"></button>
+        <button class="button" id="save" data-text="paper.save"></button>
+        <button class="button" id="home" data-back data-text="paper.home"></button>
+      </div>
+    </section>
+
+    <dialog id="paused" aria-labelledby="paused-name">
+      <h2 id="paused-name" data-text="pause.title"></h2>
+      <button class="button main" data-do="resume" data-text="pause.resume"></button>
+      <button class="button" data-do="restart" data-text="pause.restart"></button>
+      <button class="button" data-open="settings" data-text="title.settings"></button>
+      <button class="button" data-do="home" data-text="pause.home"></button>
+      <section id="keys"><h3 data-text="pause.keys"></h3><dl></dl></section>
+    </dialog>
+
     <footer>
-      Data: <a href="https://geoportalpraha.cz/data-a-sluzby/otevrena-data">© IPR Praha</a> (CC BY, upraveno),
-      <a href="https://www.openstreetmap.org/copyright">© přispěvatelé OpenStreetMap</a>
+      <span data-text="credits.data"></span> <a href="https://geoportalpraha.cz/data-a-sluzby/otevrena-data" target="_blank" rel="noopener">© IPR Praha</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/deed.cs" target="_blank" rel="noopener">CC BY 4.0</a>, <span data-text="credits.changed"></span>.
+      <span data-text="credits.map"></span> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" data-text="credits.osm"></a>
     </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -1,0 +1,21 @@
+# Changelog
+
+## Unreleased
+
+- Pigeon: soft layered feathers, light through the wings, uneven wing beat, folded wings in a dive, eight plumages ready for later
+- Camera: smooth without jumps, looks back on request
+- Controls: any action on any key, mouse or gamepad button, three presets, flight help
+- Settings in five tabs, Czech and English, larger text, reduced motion, automatic picture quality
+- No freeze at the start of the first round
+
+## 0.1.0 (2026-12-25)
+
+First version with all parts together.
+
+- The real centre of Prague as a photographed 3D mesh, streamed while you fly, at sunset
+- A pigeon with rock dove proportions: flapping, gliding, diving, landing, walking
+- Droppings that land on tourists, statues, washed cars, trams, tables and one wedding, with a close-up of the reaction
+- Three-minute rounds with scoring and combos, food as ammunition, a newspaper front page at the end
+- Menu, tutorial, settings, sound; keyboard, mouse, gamepad and touch
+
+Known limits: the city looks melted from close up, new pieces can stutter while they load, and a gap shows in the hill west of the Old Town from some places. Not tested yet on phones, in Safari or in Firefox.
