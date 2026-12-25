@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { on } from '../game/events.ts';
 import { getOptions, getQuality } from '../game/settings.ts';
 import { HeightField } from './height-field.ts';
+import { TileLoader } from './photo/loader.ts';
 import { photoMaterial } from './photo/photo-material.ts';
 import { PhotoMesh } from './photo/photo-mesh.ts';
 import { terrainPicture, waterMask, wetPlaces } from './water.ts';
@@ -73,7 +74,7 @@ export async function loadCity(base: string, renderer: THREE.WebGLRenderer, prog
   const photo = new PhotoMesh(source, photoMaterial({
     size, farSize, terrain: terrainPicture(heights), openWater: waterMasks.open, water: waterMasks.near, arches, wet: wetPlaces(width, depth, waterMasks.near, waterMasks.open, arches),
     farWater: waterMask(water, [], farSize.x, farSize.y, 2048),
-  }, bundle.grid, packed), packed);
+  }, bundle.grid, packed), new TileLoader(source, packed));
   const tune = () => photo.tune(getOptions().download, getQuality());
   tune(); on('quality', tune); on('options', tune);
   await photo.warmUp(width, depth, new THREE.Vector3(...START), new THREE.Vector3(...TARGET), progress);

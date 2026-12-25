@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TileLoader } from './loader.ts';
+import type { TileLoader } from './loader.ts';
 import { MOST_BOXES, shadowMaterial, type Box, type TileLook } from './photo-material.ts';
 import { TileTree, type MeshSource, type Tile } from './tree.ts';
 
@@ -63,7 +63,7 @@ export class PhotoMesh extends THREE.Object3D {
   // The renderer calls update(camera) by itself on objects that say they are a level-of-detail switch.
   readonly isLOD = true; autoUpdate = true;
   readonly stats = { shown: 0, triangles: 0, memory: 0, waiting: 0, loading: 0, missing: 0, blur: 0, nearBlur: 0 };
-  readonly tree: TileTree; readonly loader: TileLoader;
+  readonly tree: TileTree; readonly loader: Pick<TileLoader, 'geometry' | 'texture' | 'bytes' | 'requests'>;
   /** Tiles that change places in this frame. */
   readonly fading = new Set<number>();
   private readonly entries = new Map<number, Entry>(); private readonly masks = new Map<Entry, Uint32Array>();
@@ -75,9 +75,9 @@ export class PhotoMesh extends THREE.Object3D {
   private frame = 0; private active = 0; private pixels = 1000; private casters = 0; private opening = true;
   private detail: Detail = { ...DOWNLOAD.normal }; private wanted: Detail = DOWNLOAD.normal;
 
-  constructor(source: MeshSource, look: (tile: Tile, texture: THREE.Texture) => TileLook, packed: boolean) {
+  constructor(source: MeshSource, look: (tile: Tile, texture: THREE.Texture) => TileLook, loader: PhotoMesh['loader']) {
     super();
-    this.tree = new TileTree(source); this.loader = new TileLoader(source, packed); this.createLook = look;
+    this.tree = new TileTree(source); this.loader = loader; this.createLook = look;
     this.matrixAutoUpdate = false;
   }
 
