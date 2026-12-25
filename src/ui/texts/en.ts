@@ -13,6 +13,8 @@ export const en: Texts = {
     label: 'Loading the city',
     stages: ['The pigeon is stretching', 'Filling up the river', 'Tourists are leaving their coaches', 'The sun is waiting for its cue'],
     failed: 'The pigeon never took off. Try loading the page again.',
+    old: 'This browser lacks the graphics the game needs (WebGL 2). Update it or try another one.',
+    lost: 'The browser took the graphics away, most likely for lack of memory. Your settings and records are safe.', again: 'Load again',
   },
   hud: {
     view: 'Prague in the evening, as a pigeon sees it', label: 'Game status', until: 'until nine', points: 'points', pause: 'Pause',

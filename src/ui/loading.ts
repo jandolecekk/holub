@@ -4,6 +4,17 @@ import { texts } from './texts/index.ts';
 
 const LIMITS = [0.3, 0.6, 0.9];
 
+/** The game cannot go on: covers everything with one sentence and a way out. */
+export function giveUp(reason: 'failed' | 'old' | 'lost'): void {
+  const cover = el('#loading'), words = texts().loading, again = document.createElement('button');
+  again.className = 'button main'; again.textContent = words.again; again.onclick = () => location.reload();
+  const text = document.createElement('p');
+  text.textContent = words[reason]; text.setAttribute('role', 'alert');
+  // An open dialog would lie above it.
+  for (const dialog of document.querySelectorAll('dialog[open]')) (dialog as HTMLDialogElement).close();
+  cover.replaceChildren(text, ...(reason === 'old' ? [] : [again])); cover.hidden = false; again.focus();
+}
+
 /** Shows the `load` events. Until the first one the line only pulses, so nothing pretends to be progress. */
 export function watchLoading(): void {
   fillTexts();

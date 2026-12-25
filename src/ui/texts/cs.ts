@@ -11,6 +11,8 @@ export const cs = {
     label: 'Načítání města',
     stages: ['Holub se protahuje', 'Vltava se napouští', 'Turisté vystupují z autobusů', 'Slunce čeká na znamení'],
     failed: 'Holub nevzlétl. Zkus stránku načíst znovu.',
+    old: 'Tenhle prohlížeč neumí grafiku, kterou hra potřebuje (WebGL 2). Zkus ho aktualizovat nebo použij jiný.',
+    lost: 'Prohlížeč hře sebral grafiku, nejspíš došla paměť. Nastavení i rekordy zůstaly.', again: 'Načíst znovu',
   },
   hud: {
     view: 'Večerní Praha z pohledu holuba', label: 'Stav hry', until: 'do deváté', points: 'bodů', pause: 'Pauza',
