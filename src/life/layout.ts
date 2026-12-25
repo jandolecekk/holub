@@ -1,5 +1,5 @@
 /** Decides where everything stands, from city data only, so another city works the same way. Pure logic. */
-import { isMemorial } from '../game/memorials.ts';
+import { isMemorial, nearMemorial } from '../game/memorials.ts';
 import type { CityMap, Point } from '../city/load.ts';
 import { along, insideRing, type Footing } from './footing.ts';
 import { between, pick, seeded, type Random } from './random.ts';
@@ -21,7 +21,8 @@ const PARASOLS = [0xb8ac92, 0x6b2023, 0x26443a, 0xa39a86, 0x2a3547];
 export const CAR = { halfWidth: 0.92, halfLength: 2.15, height: 1.45 };
 export const QUIET_REACH = 14;
 
-export const isQuiet = (quiet: Point[], x: number, z: number, reach = QUIET_REACH) => quiet.some(([qx, qz]) => Math.hypot(x - qx, z - qz) < reach);
+/** `quiet` comes from the map data; memorials that it does not tell apart are on a list of their own. */
+export const isQuiet = (quiet: Point[], x: number, z: number, reach = QUIET_REACH) => quiet.some(([qx, qz]) => Math.hypot(x - qx, z - qz) < reach) || nearMemorial(x, z, reach);
 
 /** `lanes` are points where cars drive; nobody parks on them. */
 export function planLayout(map: CityMap, routes: Routes, footing: Footing, lanes: { x: ArrayLike<number>; z: ArrayLike<number> } | null = null): Layout {
@@ -40,7 +41,7 @@ function placeStatues(map: CityMap, routes: Routes, footing: Footing) {
   const statues: StatueSpot[] = [];
   let skipped = 0;
   map.points.statues.forEach(({ at, name }) => {
-    if (isQuiet(routes.quiet, at[0], at[1], 3) || isMemorial(name)) { footing.take(at[0], at[1], 2); return; }
+    if (isQuiet(routes.quiet, at[0], at[1], 3) || isMemorial(name, ...at)) { footing.take(at[0], at[1], 2); return; }
     const spot = statueSpot(at, footing);
     if (!spot || statues.some((s) => Math.hypot(s.x - spot.x, s.z - spot.z) < 0.7)) { skipped++; return; }
     footing.take(spot.x, spot.z, 1.2);

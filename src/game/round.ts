@@ -90,7 +90,7 @@ export class Round {
 
   /** Scores a hit. Returns null when it does not count. */
   hit({ kind, name, x, y, z }: GameEvents['hit']): ScoredHit | null {
-    if (this.over || (kind === 'statue' && isMemorial(name))) return null;
+    if (this.over || (kind === 'statue' && isMemorial(name, x, z))) return null;
     const drop = this.origin(y), fall = drop ? drop.y - y : 0;
 
     const bonuses: BonusKind[] = [];
