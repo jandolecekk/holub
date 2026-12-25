@@ -1,0 +1,56 @@
+<!doctype html>
+<!-- Paints the textures from the recipes written by build-people.mjs and build-props.mjs (?name=props). Serve it next to the MakeHuman files. -->
+<canvas id="c" style="width: 100%"></canvas>
+<script type="module">
+  const source = '/dl/', name = new URLSearchParams(location.search).get('name') ?? 'people', recipe = await (await fetch(`/out/${name}.json`)).json(), scale = 1;
+  const canvas = document.getElementById('c'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+  canvas.width = recipe.width * scale; canvas.height = recipe.height * scale;
+  const picture = async (path) => createImageBitmap(await (await fetch(source + path)).blob(), { premultiplyAlpha: 'none' });
+  for (const { slot, picture: path, shade, from, to } of recipe.recipe) {
+    const image = await picture(path), [x, y, w, h] = to;
+    const part = new OffscreenCanvas(w, h), p = part.getContext('2d', { willReadFrequently: true });
+    p.imageSmoothingQuality = 'high';
+    const draw = (img) => p.drawImage(img, from[0] * img.width, from[1] * img.height, from[2] * img.width, from[3] * img.height, 0, 0, w, h);
+    draw(image);
+    if (shade) { p.globalCompositeOperation = 'multiply'; draw(await picture(shade)); p.globalCompositeOperation = 'source-over'; }
+    const data = p.getImageData(0, 0, w, h), d = data.data;
+    if (/male_casualsuit04|female_casualsuit0/.test(path) && slot === 'cloth') removeLogo(d, w, h, (i) => d[i + 2] > d[i] * 2.1 && d[i + 2] > 70, 0.4);
+    if (/male_casualsuit06/.test(path)) removeLogo(d, w, h, (i) => Math.min(d[i], d[i + 1], d[i + 2]) > 178, 0.32);
+    if (slot === 'hair' || slot === 'brows') spread(d, w, h); else for (let i = 3; i < d.length; i += 4) d[i] = 255;
+    ctx.putImageData(data, x, y);
+    // Repeat the border once, so neighbours do not bleed in.
+    for (const [ox, oy, sx, sy, sw, sh] of [[-2, 0, 0, 0, 2, h], [w, 0, w - 2, 0, 2, h], [0, -2, 0, 0, w, 2], [0, h, 0, h - 2, w, 2]]) ctx.putImageData(p.getImageData(sx, sy, sw, sh), x + ox, y + oy);
+  }
+  /** The printed shirts carry MakeHuman's own sign. Its orange parts become plain cloth again. */
+  function removeLogo(d, w, h, cloth, lower = 1) {
+    const bad = new Uint8Array(w * h);
+    for (let y = 0; y < h * lower; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      let near = 0;
+      for (const [u, v] of [[-26, 0], [26, 0], [0, -26], [0, 26], [-40, 0], [40, 0], [0, -40], [0, 40], [-62, 0], [62, 0], [0, -62], [0, 62]]) { const a = x + u, b = y + v; if (a >= 0 && b >= 0 && a < w && b < h && cloth((b * w + a) * 4)) near++; }
+      if (near >= 4 && !cloth(i)) bad[y * w + x] = 1;
+    }
+    const grown = bad.slice();
+    for (let y = 3; y < h - 3; y++) for (let x = 3; x < w - 3; x++) if (bad[y * w + x]) for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) grown[(y + v) * w + x + u] = 1;
+    // Fill from the edges inwards.
+    for (let pass = 0, open = true; open && pass < 80; pass++) {
+      open = false; const next = grown.slice();
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (grown[y * w + x]) {
+        let n = 0, r = 0, g = 0, b = 0;
+        for (const o of [-1, 1, -w, w, -w - 1, -w + 1, w - 1, w + 1]) { const j = y * w + x + o; if (!grown[j]) { r += d[j * 4]; g += d[j * 4 + 1]; b += d[j * 4 + 2]; n++; } }
+        if (n) { const i = (y * w + x) * 4; d[i] = r / n; d[i + 1] = g / n; d[i + 2] = b / n; next[y * w + x] = 0; } else open = true;
+      }
+      grown.set(next);
+    }
+  }
+  /** Hair ends are see-through; the colour behind them must still be hair, or they get a light rim. */
+  function spread(d, w, h) {
+    for (let pass = 0; pass < 6; pass++) {
+      const c = d.slice();
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = (y * w + x) * 4; if (c[i + 3] > 8 || c[i] + c[i + 1] + c[i + 2] > 0) continue; for (const o of [-4, 4, -w * 4, w * 4]) if (c[i + o + 3] > 8 || c[i + o] + c[i + o + 1] + c[i + o + 2] > 0) { d[i] = c[i + o]; d[i + 1] = c[i + o + 1]; d[i + 2] = c[i + o + 2]; if (!d[i]) d[i] = 1; break; } }
+    }
+  }
+  const blob = await new Promise((done) => canvas.toBlob(done, 'image/webp', 0.86));
+  await fetch(`/out/${name}.webp`, { method: 'PUT', body: blob });
+  document.title = `done ${blob.size} ${blob.type}`;
+</script>
