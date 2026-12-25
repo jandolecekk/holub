@@ -67,13 +67,15 @@ const solidMain = `
   diffuseColor.rgb = vTint * nearLinear(texture2D(uPage, vPageUv).rgb);
   vec3 stepX = dFdx(vWorld), stepY = dFdy(vWorld), bendX = dFdx(vUp), bendY = dFdy(vUp);
   float pixel = sqrt(length(stepX) * length(stepY));
-  if (vLookA.x >= 0.0 && pixel < 0.04) {
-    float close = 1.0 - smoothstep(0.018, 0.04, pixel), layer = vLookA.x;
+  if (vLookA.x >= 0.0 && pixel < vLookB.w) {
+    float close = 1.0 - smoothstep(vLookB.w * 0.45, vLookB.w, pixel), layer = vLookA.x;
     // Statues and mouldings are carved from one piece: no joints of blocks on what bends within less than about a metre.
     if (layer > 0.5 && layer < 1.5 && length(bendX) + length(bendY) > 1.2 * (length(stepX) + length(stepY))) layer = 2.0;
     vec3 right, up; nearPlane(nearFacing, layer < 0.5, right, up);
     vec4 d = textureGrad(uDetail, vec3(vec2(dot(vWorld, right), -dot(vWorld, up)) * vLookA.y, layer), vec2(dot(stepX, right), -dot(stepX, up)) * vLookA.y, vec2(dot(stepY, right), -dot(stepY, up)) * vLookA.y);
-    diffuseColor.rgb *= mix(1.0, d.z * 1.9922, vLookA.z * close); // byte 128 means unchanged
+    // Further off the stones blend together: more contrast there keeps them readable for longer. Byte 128 means unchanged.
+    float strong = layer < 0.5 ? 1.0 + 1.2 * smoothstep(0.01, 0.06, pixel) : 1.0;
+    diffuseColor.rgb *= max(1.0 + (d.z * 1.9922 - 1.0) * vLookA.z * strong * close, 0.12);
     nearSlope = (right * (d.x * 1.9922 - 1.0) + up * (d.y * 1.9922 - 1.0)) * vLookA.w * close;
     nearRough = mix(nearRough, d.w, close);
   }`;

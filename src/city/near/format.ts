@@ -59,6 +59,15 @@ export interface NearIndex {
   cut: { x: number; z: number; step: number; columns: number; rows: number };
   /** New heights for what the pigeon stands on, same squares and code as photo/heights.bin.gz. File near/heights.bin.gz. */
   heights: { column: number; row: number; columns: number; rows: number };
+  /** Passages one can fly through under a building. */
+  gates?: {
+    /** Middle of the passage on the ground, and how far its direction is turned from east towards south, radians. */
+    x: number; z: number; angle: number;
+    /** From mouth to mouth, as far as the new heights of the building reach, metres. */
+    length: number;
+    /** A thin slab at the point of the arch: its two sides, at most half a metre apart. One can fly up to about a metre below it. */
+    top: number; bottom: number;
+  }[];
 }
 
 /**

@@ -1,7 +1,7 @@
 /** What the builders of the near city get and what they hand back. The core (site.ts, photo.ts, out.ts) implements it. */
 import type { HeightField } from '../../src/city/height-field.ts';
 import type { CityMap } from '../../src/city/load.ts';
-import type { Surface } from '../../src/city/near/format.ts';
+import type { NearIndex, Surface } from '../../src/city/near/format.ts';
 
 export type Vec3 = [x: number, y: number, z: number];
 
@@ -42,6 +42,8 @@ export interface Out {
   cut(x: number, z: number, low: number, high: number): void;
   /** New height of what one can stand on, for the square metre around the point. */
   stand(x: number, z: number, y: number): void;
+  /** A passage one can fly through; stand() then gives the top of the building there, see src/city/near/gates.ts. */
+  gate(gate: NonNullable<NearIndex['gates']>[number]): void;
 }
 
 export type Build = (site: Site, out: Out) => Promise<void>;

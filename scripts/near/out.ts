@@ -6,7 +6,7 @@ import { CUT_NONE, PAGE, VERSION, cellAt, cellName, pack, toCut, type NearIndex,
 import { PLACES, type Core } from './site.ts';
 import type { Out, Patch } from './types.ts';
 
-const STEP = 0.5, GAP = 4, QUALITY = 80, BIGGEST = 5e6;
+const STEP = 0.5, GAP = 4, QUALITY = 86, BIGGEST = 5e6;
 interface Item { surface: Omit<Surface, 'page'>; patch?: Patch; by: string }
 interface Spot { page: number; x: number; y: number }
 
@@ -52,6 +52,8 @@ export class Collector implements Out {
     this.cuts[i] = Math.min(this.cuts[i], toCut(low)); this.cuts[i + 1] = Math.max(this.cuts[i + 1], toCut(high));
   }
 
+  private readonly gates: NonNullable<NearIndex['gates']> = [];
+  gate(gate: NonNullable<NearIndex['gates']>[number]) { this.gates.push(gate); }
   stand(x: number, z: number, y: number) {
     const { column, row, columns, rows } = this.heightsAt, c = Math.floor(x + this.width / 2) - column, r = Math.floor(z + this.depth / 2) - row;
     if (c >= 0 && r >= 0 && c < columns && r < rows) this.heights[r * columns + c] = Math.max(1, toCut(y)); // 0 means open water
@@ -61,7 +63,7 @@ export class Collector implements Out {
   async write(folder: URL) {
     await mkdir(folder, { recursive: true });
     for (const old of await readdir(folder)) if (old.endsWith('.near')) await rm(new URL(old, folder));
-    const index: NearIndex = { version: VERSION, cells: [], cut: this.cutAt, heights: this.heightsAt }, sizes: { cell: string; bytes: number; pages: number; pictures: number; triangles: number; by: Record<string, number> }[] = [];
+    const index: NearIndex = { version: VERSION, cells: [], cut: this.cutAt, heights: this.heightsAt, gates: this.gates }, sizes: { cell: string; bytes: number; pages: number; pictures: number; triangles: number; by: Record<string, number> }[] = [];
     for (const [name, { column, row, items }] of [...this.cells].sort(([a], [b]) => (a < b ? -1 : 1))) {
       const { pages, spots } = await paint(items), by: Record<string, number> = {}; let low = Infinity, high = -Infinity, triangles = 0;
       const surfaces = items.map(({ surface, patch, by: who }): Surface => {

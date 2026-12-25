@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HeightField } from './height-field.ts';
 import type { CutMap } from './near/cut.ts';
+import { openGates } from './near/gates.ts';
 import { overlayHeights } from './near/heights.ts';
 import type { NearCity } from './near/near-city.ts';
 import { openNear } from './near/open.ts';
@@ -70,9 +71,11 @@ export async function loadCity(base: string, progress: (share: number) => void =
   const height = (v: number) => info.yMin + (v / 65535) * (info.yMax - info.yMin) - DATUM;
   const heights = new HeightField(width, depth, info.terrain.nx, info.terrain.nz, Float32Array.from(new Uint16Array(terrain), height));
   const buildingMesh = unpack(buildings, width, depth, height), bridgeMesh = unpack(bridges, width, depth, height);
-  heights.addBridges(bridgeMesh.positions, bridgeMesh.indices);
   const top = new Uint16Array(tops), near = opened?.near ?? null;
   if (opened) overlayHeights(top, Math.ceil(width), opened.near.index.heights, opened.heights);
+  // Gates of the near city count as bridges for whoever flies or walks, but are no part of the solid bridges.
+  const gates = openGates(opened?.near.index.gates ?? [], heights, top), first = bridgeMesh.positions.length / 3;
+  heights.addBridges(Float32Array.from([...bridgeMesh.positions, ...gates.positions]), Uint32Array.from([...bridgeMesh.indices, ...gates.indices.map((i) => i + first)]));
   heights.setPhoto(top);
   const source: MeshSource = { url: info.photo, bundle, bundleUrl: `${base}photo/tiles`, center: info.center, scale: info.scale, datum: DATUM };
   const { margin, water } = info.around, size = new THREE.Vector2(width, depth), farSize = new THREE.Vector2(width + margin * 2, depth + margin * 2);
