@@ -13,8 +13,8 @@ function joint(body: number, motion: Motion, frame: number, name: (typeof BONES)
   return [0, 4, 8].map((r) => m[at + r] * x + m[at + r + 1] * y + m[at + r + 2] * z + m[at + r + 3]);
 }
 
-test('twelve grown-ups in three levels of detail', () => {
-  assert.equal(cast.bodies.length, 12);
+test('eighteen grown-ups in three levels of detail', () => {
+  assert.equal(cast.bodies.length, 18);
   for (const b of cast.bodies) { assert.ok(b.tall > 1.55 && b.tall < 1.95, `${b.id} ${b.tall}`); assert.ok(b.levels[0].indices > b.levels[1].indices * 2 && b.levels[1].indices > b.levels[2].indices * 2); }
 });
 test('nobody sinks into the ground or floats while standing and walking', () => {

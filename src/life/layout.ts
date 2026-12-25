@@ -8,7 +8,7 @@ import type { Routes } from './routes.ts';
 export interface Spot { x: number; y: number; z: number; yaw: number }
 export interface CarSpot extends Spot { pitch: number; roll: number; washed: boolean; /** Under a tarpaulin. */ covered: boolean; owner: Spot | null; color: number }
 /** `y` is the ground people stand on next to it; `at` is the mapped point. */
-export interface StatueSpot extends Spot { name: string | null; at: Point }
+export interface StatueSpot extends Spot { name: string | null; at: Point; bridge: boolean }
 export interface TableSpot extends Spot { site: number; color: number }
 export interface Layout {
   cars: CarSpot[]; statues: StatueSpot[]; tables: TableSpot[]; weddings: Spot[];
@@ -23,11 +23,14 @@ export const QUIET_REACH = 14;
 
 export const isQuiet = (quiet: Point[], x: number, z: number, reach = QUIET_REACH) => quiet.some(([qx, qz]) => Math.hypot(x - qx, z - qz) < reach);
 
-export function planLayout(map: CityMap, routes: Routes, footing: Footing): Layout {
+/** `lanes` are points where cars drive; nobody parks on them. */
+export function planLayout(map: CityMap, routes: Routes, footing: Footing, lanes: { x: ArrayLike<number>; z: ArrayLike<number> } | null = null): Layout {
   const random = seeded(1357);
   for (const { path } of routes.trams) footing.track(path, 1.9);
   const { statues, skipped } = placeStatues(map, routes, footing);
-  const cars = placeCars(routes, footing, random);
+  const driven = new Set<string>();
+  if (lanes) for (let i = 0; i < lanes.x.length; i++) for (const dx of [-1.5, 0, 1.5]) for (const dz of [-1.5, 0, 1.5]) driven.add(`${Math.round((lanes.x[i] + dx) / 1.5)},${Math.round((lanes.z[i] + dz) / 1.5)}`);
+  const cars = placeCars(routes, footing, random, (x, z) => driven.has(`${Math.round(x / 1.5)},${Math.round(z / 1.5)}`));
   const weddings = placeWeddings(routes, footing);
   const tables = placeTables(map, routes, footing, random);
   return { cars, statues, tables, weddings, skippedStatues: skipped };
@@ -41,7 +44,7 @@ function placeStatues(map: CityMap, routes: Routes, footing: Footing) {
     const spot = statueSpot(at, footing);
     if (!spot || statues.some((s) => Math.hypot(s.x - spot.x, s.z - spot.z) < 0.7)) { skipped++; return; }
     footing.take(spot.x, spot.z, 1.2);
-    statues.push({ ...spot, name, at });
+    statues.push({ ...spot, name, at, bridge: footing.water(at[0], at[1]) && spot.y - footing.shore(at[0], at[1]) > 4 });
   });
   return { statues, skipped };
 }
@@ -71,7 +74,7 @@ function nearby(x: number, z: number, radius: number, visit: (x: number, z: numb
 }
 
 /** Cars stand in the mapped parking areas. */
-function placeCars(routes: Routes, footing: Footing, random: Random): CarSpot[] {
+function placeCars(routes: Routes, footing: Footing, random: Random, driven: (x: number, z: number) => boolean): CarSpot[] {
   const cars: CarSpot[] = [];
   for (const { ring, orientation } of routes.parking) {
     // The longest side gives the direction of the street.
@@ -89,7 +92,7 @@ function placeCars(routes: Routes, footing: Footing, random: Random): CarSpot[] 
       const v = v0 + ((r + 0.5) * across) / rows;
       const x = u * dx - v * dz, z = u * dz + v * dx;
       const flip = random() < 0.5 ? Math.PI : 0, yaw = Math.atan2(dx, -dz) + turn + flip;
-      if (random() > 0.78 || !insideRing(x, z, ring) || !footing.openBox(x, z, yaw, CAR.halfWidth, CAR.halfLength)) continue;
+      if (random() > 0.78 || !insideRing(x, z, ring) || driven(x, z) || !footing.openBox(x, z, yaw, CAR.halfWidth, CAR.halfLength)) continue;
       const fx = Math.sin(yaw), fz = -Math.cos(yaw), floor = (a: number, b: number) => footing.floor(x + fx * a - fz * b, z + fz * a + fx * b);
       const front = floor(1.4, 0), back = floor(-1.4, 0), right = floor(0, 0.8), left = floor(0, -0.8);
       if (Math.abs(front - back) > 0.8 || Math.abs(right - left) > 0.5) continue;

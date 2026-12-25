@@ -21,6 +21,12 @@ const CAST = [
   { id: 'woman-shorts', sex: 'female', race: 'asian', age: 0, weight: -0.2, tall: 1.63, skin: 'young_asian_female', clothes: ['female_casualsuit02', 'shoes06'], hair: 'bob01' },
   { id: 'woman-old', sex: 'female', race: 'caucasian', age: 1, weight: 0.4, tall: 1.60, skin: 'old_caucasian_female', clothes: ['female_elegantsuit01', 'shoes04'], hair: 'bob02' },
   { id: 'woman-pony', sex: 'female', race: 'caucasian', age: 0.5, weight: 0.35, tall: 1.67, skin: 'middleage_caucasian_female', clothes: ['female_casualsuit01', 'shoes01'], hair: 'ponytail01' },
+  { id: 'man-lean', sex: 'male', race: 'caucasian', age: 0.05, weight: -0.45, tall: 1.86, skin: 'young_caucasian_male2', clothes: ['male_casualsuit02', 'shoes06'], hair: 'short03' },
+  { id: 'man-calm', sex: 'male', race: 'african', age: 0.6, weight: 0.35, tall: 1.77, skin: 'middleage_african_male', clothes: ['male_casualsuit01', 'shoes03'], hair: 'short01' },
+  { id: 'man-elder', sex: 'male', race: 'asian', age: 0.95, weight: 0, tall: 1.68, skin: 'old_asian_male', clothes: ['male_casualsuit06', 'shoes02', 'fedora_cocked'], hair: 'short02' },
+  { id: 'woman-afro', sex: 'female', race: 'african', age: 0.1, weight: 0.25, tall: 1.69, skin: 'young_african_female', clothes: ['female_casualsuit01', 'shoes06'], hair: 'afro01' },
+  { id: 'woman-office', sex: 'female', race: 'asian', age: 0.5, weight: 0, tall: 1.62, skin: 'middleage_asian_female', clothes: ['female_elegantsuit01', 'shoes01'], hair: 'bob01' },
+  { id: 'woman-short', sex: 'female', race: 'caucasian', age: 0.35, weight: 0.65, tall: 1.66, skin: 'young_caucasian_female2', clothes: ['female_casualsuit01', 'shoes04'], hair: 'short04' },
   { id: 'suit', sex: 'male', race: 'caucasian', age: 0.1, weight: 0, tall: 1.83, skin: 'young_caucasian_male2', clothes: ['male_elegantsuit01', 'shoes03'], hair: 'short04' },
   { id: 'bride', sex: 'female', race: 'caucasian', age: 0.05, weight: -0.1, tall: 1.69, skin: 'young_caucasian_female2', clothes: ['female_elegantsuit01', 'shoes04'], hair: 'long01' },
 ];
@@ -28,8 +34,8 @@ const CAST = [
 const LEVELS = [6500, 1700, 420];
 
 // The texture cell of one person. Every part gets the piece of its picture that is really used.
-const CELL = { width: 1152, height: 768, columns: 3 };
-const SLOT = { cloth: [0, 0, 768, 768], face: [768, 0, 384, 384], skin: [1024, 640, 128, 128], hair: [768, 384, 256, 256], shoes: [1024, 384, 128, 128], hat: [1024, 512, 128, 128], eyes: [768, 640, 64, 64], brows: [832, 640, 192, 64] };
+const CELL = { width: 960, height: 640, columns: 3 };
+const SLOT = { cloth: [0, 0, 640, 640], face: [640, 0, 320, 320], hair: [640, 320, 208, 208], shoes: [848, 320, 112, 112], hat: [848, 432, 112, 112], skin: [848, 544, 112, 96], eyes: [640, 528, 48, 48], brows: [640, 580, 160, 56] };
 const PART = { skin: 0, face: 0, cloth: 1, trousers: 2, hair: 3, shoes: 4, hat: 5, eyes: 6, brows: 7 };
 
 const BONES = ['pelvis', 'spine', 'chest', 'neck', 'head', 'clavicle.L', 'upperarm.L', 'forearm.L', 'hand.L', 'clavicle.R', 'upperarm.R', 'forearm.R', 'hand.R', 'thigh.L', 'shin.L', 'foot.L', 'thigh.R', 'shin.R', 'foot.R'];

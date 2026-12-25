@@ -90,6 +90,19 @@ test('finds the city below the view, where streamed tiles are hidden', () => {
   const patch = new Skin(scene, new THREE.Group()).patch({ t: 0, x: 3, y: 0.5, z: 2, nx: 0, ny: 1, nz: 0, water: false }, new THREE.Vector3(0.2, -1, 0), 1)!;
   close(patch.point.y, 0.4);
 });
+test('leaves out the photo where it is cut away, but never the rebuilt city', () => {
+  const floor = (y: number) => new THREE.Mesh(new THREE.PlaneGeometry(30, 30, 30, 30).rotateX(-Math.PI / 2).translate(0, y, 0), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const scene = new THREE.Scene(), photo = floor(1), near = new THREE.Group(), inner = new THREE.Group();
+  near.userData.near = true; near.add(inner); inner.add(floor(0.2)); scene.add(photo, near); scene.updateMatrixWorld();
+  const at = (x: number, hides?: (x: number, y: number, z: number) => boolean) => new Skin(scene, new THREE.Group(), hides).patch({ t: 0, x, y: 0.6, z: 0.3, nx: 0, ny: 1, nz: 0, water: false }, new THREE.Vector3(0, -1, 0), 1);
+  const cut = (x: number) => x > 0;
+  close(at(6.3)!.point.y, 1); // nothing is hidden without the parameter
+  close(at(6.3, cut)!.point.y, 0.2); close(at(-6.3, cut)!.point.y, 1);
+  assert.ok(at(6.3, cut)!.corners.every((v, i) => i % 3 !== 1 || Math.abs(v - 0.2) < 1e-6), 'no photo triangle is left there');
+  photo.visible = false; // out of view the photo is hidden and is searched last, by the same rule
+  near.removeFromParent();
+  assert.equal(at(6.3, cut), null); close(at(-6.3, cut)!.point.y, 1);
+});
 test('a statue zone follows the statue in the heights, not a wall', () => {
   const spot = { x: 0, y: 0, z: 0, yaw: 0, name: 'x', at: [0, 0] as [number, number] }, at = (surface: (x: number, z: number) => number) => zone(spot, { width: 99, depth: 99, ground: () => 0, surface });
   const real = at((x, z) => (Math.hypot(x - 2, z) < 0.8 ? 5 : 0)); close(real.x, 2); close(real.top, 5.3);

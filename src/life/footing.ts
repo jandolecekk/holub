@@ -63,6 +63,8 @@ export class Footing {
     const below = this.heights.surface(x, z, -Infinity);
     return below - this.heights.ground(x, z) > CURB && this.heights.surface(x, z) <= below + 0.01;
   }
+  /** The bare terrain, under bridges too. */
+  shore(x: number, z: number): number { return this.heights.ground(x, z); }
   /** Over water or land, on a bridge. */
   deck(x: number, z: number): boolean { return this.heights.surface(x, z) > this.heights.surface(x, z, -Infinity) + 0.01; }
 
