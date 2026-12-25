@@ -1,17 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BODY, bodyColors } from './feathers.ts';
 import { TILE } from './textures.ts';
 import type { Plumage } from './variants.ts';
 
 /** Shapes and vertex colours of everything that is not a wing or tail feather. Posing lives in model.ts. */
 const { lerp, smoothstep } = THREE.MathUtils;
 
-/** Body from the tail to the shoulders: z, half width, height above and below the centre, centre height. */
-const BODY = [
-  [0.094, 0.0008, 0.0008, 0.0008, 0.009], [0.09, 0.007, 0.004, 0.0055, 0.009], [0.078, 0.0155, 0.0095, 0.0135, 0.0085], [0.06, 0.0265, 0.0175, 0.0245, 0.006], [0.04, 0.0365, 0.0265, 0.0345, 0.0035],
-  [0.015, 0.0445, 0.035, 0.0425, 0.001], [-0.01, 0.0475, 0.0385, 0.046, 0], [-0.032, 0.0462, 0.0385, 0.0455, 0.0008], [-0.05, 0.0418, 0.036, 0.0412, 0.0025],
-];
-const AROUND = 40, STATIC = 24, NECK = 26, REPEAT = 2;
+const AROUND = 40, STATIC = 24, NECK = 26, REPEAT = 3;
 
 /** Body and neck in one skin. The neck part is rebuilt every frame to meet the head, so no joint ever shows. */
 export class Torso {
@@ -21,7 +17,7 @@ export class Torso {
   private readonly at = new THREE.Vector3(); private readonly tangent = new THREE.Vector3(); private readonly side = new THREE.Vector3(); private readonly over = new THREE.Vector3(); private readonly turned = new THREE.Vector3();
 
   constructor(plumage: Plumage) {
-    const BACK = new THREE.Color(plumage.back), BELLY = new THREE.Color(plumage.belly), RUMP = new THREE.Color(plumage.rump), CHEST = new THREE.Color(plumage.breast), THROAT = new THREE.Color(plumage.neck), HEAD = new THREE.Color(plumage.head);
+    const paint = bodyColors(plumage);
     const rings = STATIC + NECK, count = (rings + 1) * (AROUND + 1), index: number[] = [];
     this.position = new Float32Array(count * 3); this.normal = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3), sheen = new Float32Array(count * 2), uv = new Float32Array(count * 2), color = new THREE.Color();
@@ -36,12 +32,10 @@ export class Torso {
       for (let i = 0; i <= AROUND; i++, v++) {
         const angle = (i / AROUND) * Math.PI * 2, up = Math.cos(angle);
         if (!inNeck) this.position.set([Math.sin(angle) * width, b.z + up * Math.max(0.0006, up > 0 ? a.z : b.y), a.x], v * 3);
-        color.copy(BELLY).lerp(BACK, smoothstep(up, -0.3, 0.45));
-        color.lerp(RUMP, smoothstep(place, 0.02, 0.034) * (1 - smoothstep(place, 0.064, 0.08)) * smoothstep(up, 0.1, 0.55));
-        color.lerp(CHEST, smoothstep(-place, 0.018, 0.062)).lerp(THROAT, smoothstep(inNeck, 0.12, 0.45)).lerp(HEAD, smoothstep(inNeck, 0.78, 0.98));
+        paint(color, place, 1, angle);
         colors.set([color.r, color.g, color.b], v * 3);
-        // Purple gloss on the upper breast, green up the neck, plain grey head.
-        sheen.set([smoothstep(-place, 0.036, 0.066) * (1 - smoothstep(inNeck, 0.74, 0.94)) * (0.8 + 0.2 * up), 1 - smoothstep(inNeck, 0.12, 0.55)], v * 2);
+        // How glossy, and how far down: green up the neck, purple on the breast. Wide and soft, the single feathers break it up.
+        sheen.set([smoothstep(-place, 0.034, 0.078) * (1 - smoothstep(inNeck, 0.66, 0.96)) * (0.85 + 0.15 * up), 1 - smoothstep(inNeck, 0.05, 0.65)], v * 2);
         uv.set([(i / AROUND) * REPEAT, along], v * 2);
         if (j < rings && i < AROUND) index.push(v, v + 1, v + AROUND + 1, v + AROUND + 1, v + 1, v + AROUND + 2);
       }
@@ -93,9 +87,9 @@ export class Torso {
 
 /** Half width and height above and below the middle of the neck, from the shoulders (0) to inside the skull (1). */
 function girth(t: number, stand: number): [number, number, number] {
-  // Stretched out in flight the neck is an even taper, drawn up it swells into a breast.
+  // Stretched out in flight the neck is an even taper behind a deep breast, drawn up it swells into a breast.
   const slim = lerp(t ** 1.25, smoothstep(t, 0, 0.8), stand);
-  return [lerp(0.0418, 0.0138, slim), lerp(0.036, 0.0142, slim), lerp(0.0412, 0.0142, slim ** 0.85)];
+  return [lerp(0.0418, 0.0138, slim), lerp(0.036, 0.0142, slim), lerp(0.0412, 0.0142, slim ** lerp(1.15, 0.85, stand))];
 }
 
 /** Skull from the back to the base of the bill: z, half width, above, below, centre height. */
