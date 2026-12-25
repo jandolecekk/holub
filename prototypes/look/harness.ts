@@ -112,7 +112,12 @@ async function start() {
   say(`${name} / ${spot.name}: ready`);
   log.hidden = params.has('clean');
   // ?go measures, takes the still and writes both down, so nobody has to click.
-  if (params.has('go')) { const result = await measure(); await shoot(params.get('file') ?? undefined); await fetch(`/save/${params.get('file') ?? `${name}-${spot.name}`}.json`, { method: 'POST', body: JSON.stringify(result) }); say('done'); }
+  if (params.has('go')) { const result = await measure(); await shoot(params.get('file') ?? undefined); await fetch(`/save/${params.get('file') ?? `${name}-${spot.name}`}.json`, { method: 'POST', body: JSON.stringify(result) }); say('done');
+    // A list of further runs, so that all techniques are measured one right after another.
+    const queue: string[] = JSON.parse(sessionStorage.getItem('lookQueue') ?? '[]'), next = queue.shift();
+    sessionStorage.setItem('lookQueue', JSON.stringify(queue));
+    if (next) location.search = next;
+  }
 }
 
 start().catch((error) => { console.error(error); say(`failed: ${error.stack ?? error}`); Object.assign(window, { look: { failed: String(error.stack ?? error) } }); void fetch('/save/failed.txt', { method: 'POST', body: String(error.stack ?? error) }); });
