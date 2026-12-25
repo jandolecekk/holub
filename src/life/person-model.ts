@@ -29,17 +29,19 @@ const DYE: Record<string, { shirt: [number, number]; trousers: [number, number] 
   'man-shirt': { shirt: [0.07, 0.85], trousers: [0.09, 0.7] }, 'man-tee': { shirt: [0.085, 1], trousers: [0.13, 0.75] }, 'man-hat': { shirt: [0.05, 0.6], trousers: [0.13, 0.8] },
   'man-jacket': { shirt: [0.03, 0.8], trousers: [0.13, 0.75] }, 'man-stout': { shirt: [0.72, 1], trousers: [0.13, 0.75] }, 'woman-jeans': { shirt: [0.085, 1], trousers: [0.13, 0.6] },
   'woman-skirt': { shirt: [0.05, 0.75], trousers: [0.05, 0.85] }, 'woman-shorts': { shirt: [0.085, 1], trousers: [0.13, 0.7] }, 'woman-old': { shirt: [0.05, 0.75], trousers: [0.05, 0.85] },
-  'woman-pony': { shirt: [0.085, 1], trousers: [0.13, 0.65] }, suit: { shirt: [0.02, 0.6], trousers: [0.02, 0.6] }, bride: { shirt: [0.05, 1], trousers: [0.05, 1] },
+  'woman-pony': { shirt: [0.085, 1], trousers: [0.13, 0.65] }, 'man-lean': { shirt: [0.085, 1], trousers: [0.13, 0.75] }, 'man-calm': { shirt: [0.07, 0.8], trousers: [0.09, 0.75] },
+  'man-elder': { shirt: [0.72, 1], trousers: [0.13, 0.85] }, 'woman-afro': { shirt: [0.085, 1], trousers: [0.13, 0.7] }, 'woman-office': { shirt: [0.05, 0.85], trousers: [0.05, 0.9] }, 'woman-short': { shirt: [0.085, 1], trousers: [0.13, 0.8] }, suit: { shirt: [0.02, 0.6], trousers: [0.02, 0.6] }, bride: { shirt: [0.05, 1], trousers: [0.05, 1] },
 };
 /** Instances per body in each level of detail, and the distance in metres up to which the level is used. */
-const ROOM = [24, 90, 160];
+const ROOM = [20, 60, 110];
 export const REACH = [13, 42];
 const STRIDE = 16;
 
 const SKINNING = /* glsl */ `
   attribute float aPart; attribute vec4 aBones; attribute vec4 aWeights; attribute vec4 aPlace; attribute vec4 aFrame;
   uniform highp sampler2D uPoses;
-  mat3x4 boneRow(int frame, int bone) { int x = bone * 3; return mat3x4(texelFetch(uPoses, ivec2(x, frame), 0), texelFetch(uPoses, ivec2(x + 1, frame), 0), texelFetch(uPoses, ivec2(x + 2, frame), 0)); }
+  uniform int uBody;
+  mat3x4 boneRow(int frame, int bone) { int x = (uBody * ${BONES.length} + bone) * 3; return mat3x4(texelFetch(uPoses, ivec2(x, frame), 0), texelFetch(uPoses, ivec2(x + 1, frame), 0), texelFetch(uPoses, ivec2(x + 2, frame), 0)); }
   mat3x4 poseAt(int frame) {
     mat3x4 m = boneRow(frame, int(aBones.x + 0.5)) * aWeights.x;
     if (aWeights.y > 0.0) m += boneRow(frame, int(aBones.y + 0.5)) * aWeights.y;
@@ -60,36 +62,44 @@ export class PeopleMesh {
 
   constructor(cast: Cast) {
     this.cast = cast;
-    const poses = new THREE.DataTexture(cast.poses, BONES.length * 3, FRAMES * cast.bodies.length, THREE.RGBAFormat, THREE.FloatType);
+    // One row per frame, the bodies side by side; half precision is plenty for people.
+    const wide = BONES.length * 3, all = cast.bodies.length, half = new Uint16Array(wide * all * FRAMES * 4);
+    for (let b = 0; b < all; b++) for (let f = 0; f < FRAMES; f++) for (let k = 0; k < wide * 4; k++) half[(f * all + b) * wide * 4 + k] = THREE.DataUtils.toHalfFloat(cast.poses[(b * FRAMES + f) * wide * 4 + k]);
+    const poses = new THREE.DataTexture(half, wide * all, FRAMES, THREE.RGBAFormat, THREE.HalfFloatType);
     poses.needsUpdate = true;
-    const pose = (shader: { vertexShader: string; uniforms: Record<string, unknown> }) => {
-      shader.uniforms.uPoses = { value: poses };
+    const pose = (body: number) => (shader: { vertexShader: string; uniforms: Record<string, unknown> }) => {
+      shader.uniforms.uPoses = { value: poses }; shader.uniforms.uBody = { value: body };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${SKINNING}`)
         .replace('#include <begin_vertex>', 'vec3 transformed = turnPerson((vec4(position, 1.0) * personPose()) * aFrame.w) + aPlace.xyz;');
     };
-    const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
-    depth.onBeforeCompile = pose;
     this.sets = cast.bodies.map((body, b) => {
       const material = new THREE.MeshStandardMaterial({ map: cast.picture, roughness: 0.82, side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), dye = DYE[body.id];
       material.onBeforeCompile = (shader) => {
-        pose(shader);
+        pose(b)(shader);
         shader.uniforms.uDye = { value: new THREE.Vector4(...dye.shirt, ...dye.trousers) };
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nattribute vec4 aShirt, aTrousers; varying vec4 vShirt, vTrousers; varying float vPart;')
-          .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = turnPerson(vec4(normal, 0.0) * personPose()); vShirt = aShirt; vTrousers = aTrousers; vPart = aPart;');
+          .replace('#include <common>', '#include <common>\nattribute vec4 aShirt, aTrousers; varying vec4 vShirt, vTrousers; varying float vPart; varying vec3 vRest;')
+          .replace('#include <beginnormal_vertex>', 'vRest = position; vec3 objectNormal = turnPerson(vec4(normal, 0.0) * personPose()); vShirt = aShirt; vTrousers = aTrousers; vPart = aPart;');
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform vec4 uDye; varying vec4 vShirt, vTrousers; varying float vPart;')
+          .replace('#include <common>', '#include <common>\nuniform vec4 uDye; varying vec4 vShirt, vTrousers; varying float vPart; varying vec3 vRest;')
           .replace('#include <map_fragment>', `
             vec4 cloth = texture2D(map, vMapUv);
             float light = dot(cloth.rgb, vec3(0.25, 0.6, 0.15));
-            if (vPart > 0.5 && vPart < 1.5) cloth.rgb = mix(cloth.rgb, vShirt.rgb * min(light / uDye.x, 2.2), uDye.y);
+            // The whole number of the hair shade picks a pattern for the shirt: plain, stripes, a chest band, checks.
+            float pattern = floor(vShirt.a), hair = fract(vShirt.a) * 2.0; vec3 shirt = vShirt.rgb, pale = mix(shirt, vec3(0.62, 0.58, 0.52), 0.72);
+            if (pattern > 2.5) shirt = mix(shirt, pale, 0.42 * (step(0.5, fract(vRest.y * 15.0)) + step(0.5, fract(atan(vRest.x, vRest.z) * 3.2))));
+            else if (pattern > 1.5) shirt = mix(shirt, pale, smoothstep(1.21, 1.215, vRest.y) * (1.0 - smoothstep(1.31, 1.315, vRest.y)));
+            else if (pattern > 0.5) shirt = mix(shirt, pale, smoothstep(0.62, 0.7, fract(vRest.y * 21.0)));
+            if (vPart > 0.5 && vPart < 1.5) cloth.rgb = mix(cloth.rgb, shirt * min(light / uDye.x, 2.2), uDye.y);
             else if (vPart > 1.5 && vPart < 2.5) cloth.rgb = mix(cloth.rgb, vTrousers.rgb * min(light / uDye.z, 2.2), uDye.w);
-            else if (vPart > 2.5 && vPart < 3.5) cloth.rgb *= vShirt.a;
+            else if (vPart > 2.5 && vPart < 3.5) cloth.rgb *= hair;
             else cloth.a = vPart > 6.5 ? cloth.a : 1.0;
             if (vPart < 0.5) cloth.rgb *= vTrousers.a;
             diffuseColor *= cloth;`)
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (vPart < 0.5) roughnessFactor = 0.62; else if (vPart > 2.5 && vPart < 3.5) roughnessFactor = 0.55; else if (vPart > 5.5 && vPart < 6.5) roughnessFactor = 0.15;');
       };
+      const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
+      depth.onBeforeCompile = pose(b);
       return body.levels.map((level, k) => {
         const geometry = new THREE.InstancedBufferGeometry(), at = cast.start, n = level.vertices;
         const packed = new Uint16Array(cast.bin, at + level.position, n * 3), position = Float32Array.from(packed, (v, i) => (v / 65535) * 2.4 - (i % 3 === 1 ? 0 : 1.2));
@@ -120,10 +130,10 @@ export class PeopleMesh {
     const levels = this.sets[body];
     let k = distance < REACH[0] ? 0 : distance < REACH[1] ? 1 : 2;
     while (levels[k].count >= levels[k].room) if (++k > 2) return;
-    const set = levels[k], d = set.data, row = body * FRAMES;
+    const set = levels[k], d = set.data;
     let at = set.count++ * STRIDE;
     d[at++] = x; d[at++] = y; d[at++] = z; d[at++] = yaw;
-    d[at++] = row + frame; d[at++] = row + before; d[at++] = blend; d[at++] = scale;
+    d[at++] = frame; d[at++] = before; d[at++] = blend; d[at++] = scale;
     d.set(colors, at);
   }
 

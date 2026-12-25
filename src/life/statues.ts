@@ -32,5 +32,5 @@ export function zone(spot: StatueSpot, heights: Heights): StatueZone {
     const value = tall - Math.hypot(dx, dz) * 0.7;
     if (lower >= 9 && (!best || value > score)) { best = { x, z, top }; score = value; }
   }
-  return best ? { ...spot, x: best.x, z: best.z, bottom: spot.y, top: best.top + 0.3, radius: 1.2 } : { ...spot, bottom: spot.y, top: spot.y + 4.2, radius: 0.95 };
+  return best ? { ...spot, x: best.x, z: best.z, bottom: spot.y, top: best.top + 0.3, radius: 1.45 } : { ...spot, bottom: spot.y, top: spot.y + 4.2, radius: 1.2 };
 }

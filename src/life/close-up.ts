@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { Trace } from './ballistics.ts';
 
-const PIXELS = 448, SHARE = 0.27;
+/** Height of the picture in dots, and its width to height, as on a cinema screen. */
+const PIXELS = 384, RATIO = 1.6;
 /** Looks a little over the head, so the speech bubble fits in. */
 const AIM = 1.6;
 
@@ -14,10 +15,10 @@ export interface Subject { x: number; y: number; z: number }
 export class CloseUp {
   readonly mesh: THREE.Mesh; readonly probe: THREE.Mesh;
   enabled = true;
-  private readonly target = new THREE.WebGLRenderTarget(PIXELS, PIXELS, { type: THREE.HalfFloatType, samples: 4 });
-  readonly camera = new THREE.PerspectiveCamera(46, 1, 0.1, 12000);
+  private readonly target = new THREE.WebGLRenderTarget(Math.round(PIXELS * RATIO), PIXELS, { type: THREE.HalfFloatType, samples: 4 });
+  readonly camera = new THREE.PerspectiveCamera(38, RATIO, 0.1, 12000);
   private readonly look = new THREE.Vector3();
-  private readonly uniforms = { map: { value: this.target.texture }, open: { value: 0 }, aspect: { value: 1 }, lower: { value: 0 } };
+  private readonly uniforms = { map: { value: this.target.texture }, open: { value: 0 }, aspect: { value: 1 }, lower: { value: 0 }, wide: { value: 0.4 } };
   private renderer: THREE.WebGLRenderer | null = null;
   private subject: (() => Subject) | null = null;
   private left = 0; private frame = 0;
@@ -27,32 +28,36 @@ export class CloseUp {
   constructor() {
     const material = new THREE.ShaderMaterial({
       uniforms: this.uniforms, depthTest: false, depthWrite: false, transparent: true,
-      // Drawn straight in screen space: a tilted print in the upper left corner.
-      vertexShader: `uniform float open; uniform float aspect; uniform float lower; varying vec2 at;
+      // Drawn straight in screen space: a second shot in the upper left corner, opened by two bars like the title of the film.
+      vertexShader: `uniform float aspect, lower, wide; varying vec2 at;
         void main() {
-          at = uv;
-          float s = ${SHARE.toFixed(2)} * open, tilt = -0.05 + (1.0 - open) * 0.8;
-          vec2 p = position.xy * s;
-          p = vec2(p.x * cos(tilt) - p.y * sin(tilt), p.x * sin(tilt) + p.y * cos(tilt));
-          gl_Position = vec4(-1.0 + (${(SHARE + 0.05).toFixed(2)} + p.x) / aspect, 1.0 - ${(SHARE + 0.05).toFixed(2)} - lower + p.y, 0.0, 1.0);
+          at = position.xy;
+          vec2 size = vec2(wide, wide / ${RATIO.toFixed(3)}), margin = vec2(0.045);
+          vec2 p = position.xy * (size + 0.03);
+          gl_Position = vec4(-1.0 + (margin.x + size.x + p.x) / aspect, 1.0 - margin.y - size.y - lower + p.y, 0.0, 1.0);
         }`,
-      fragmentShader: `uniform sampler2D map; varying vec2 at;
+      fragmentShader: `uniform sampler2D map; uniform float open, wide; varying vec2 at;
         void main() {
-          vec2 edge = min(at, 1.0 - at);
-          bool paper = min(edge.x, edge.y) < 0.035;
-          gl_FragColor = vec4(paper ? vec3(0.93, 0.89, 0.8) : texture2D(map, (at - 0.035) / 0.93).rgb, 1.0);
-          if (!paper) {
-            #include <tonemapping_fragment>
-          }
+          vec2 size = vec2(wide, wide / ${RATIO.toFixed(3)}), p = at * (size + 0.03), d = abs(p) - size;
+          float shade = 0.42 * open * (1.0 - smoothstep(0.0, 0.03, max(d.x, d.y)));
+          if (max(d.x, d.y) > 0.0) { gl_FragColor = vec4(0.05, 0.03, 0.05, shade); return; }
+          vec2 uv = p / size * 0.5 + 0.5;
+          float edge = min(-d.x, -d.y), bar = step(size.y * open, abs(p.y));
+          // A hairline frame and slightly darker corners.
+          vec3 shot = texture2D(map, uv).rgb * (1.0 - 0.28 * dot(p / size, p / size) * 0.5);
+          gl_FragColor = vec4(shot, smoothstep(0.0, 0.25, open));
+          #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.96, 0.91), 0.55 * (1.0 - smoothstep(0.0022, 0.004, edge)));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.0), bar);
         }`,
     });
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 100; this.mesh.visible = false;
     // Systems do not get the renderer, but anything that is drawn is told about it.
     this.probe = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3)), new THREE.MeshBasicMaterial());
     this.probe.frustumCulled = false;
     this.probe.onBeforeRender = (renderer) => { this.renderer = renderer; };
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
-    this.mesh.frustumCulled = false; this.mesh.renderOrder = 100; this.mesh.visible = false;
   }
 
   get showing() { return this.left > 0; }
@@ -93,12 +98,14 @@ export class CloseUp {
   update(dt: number, scene: THREE.Scene) {
     const { open, aspect } = this.uniforms;
     this.left = Math.max(0, this.left - dt);
-    open.value += ((this.left > 0 ? 1 : 0) - open.value) * (1 - Math.exp(-13 * dt));
+    open.value += ((this.left > 0 ? 1 : 0) - open.value) * (1 - Math.exp(-7 * dt));
     this.mesh.visible = open.value > 0.02;
     if (!this.mesh.visible || !this.subject || !this.renderer) return;
     const renderer = this.renderer, { x, y, z } = this.subject();
     aspect.value = renderer.domElement.width / renderer.domElement.height;
     this.uniforms.lower.value = aspect.value < 0.8 ? 220 / renderer.domElement.clientHeight : 0; // room for the clock on phones
+    // Never wider than a good third of the screen, so the clock in the middle stays free.
+    this.uniforms.wide.value = Math.min(0.42, aspect.value * (aspect.value < 0.8 ? 0.62 : 0.34));
     // Every third frame is enough for a small picture and keeps it cheap.
     if (this.frame++ % 3) return;
     if (this.ride) { this.camera.position.set(x, y, z).add(this.ride); this.look.set(x, y + AIM, z); }

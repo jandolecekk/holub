@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { box, join, piece, tube } from './shapes.ts';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { ball, box, join, piece, tube } from './shapes.ts';
 import { stainTextures, STAINS } from './stain-texture.ts';
 
-export const PROPS = ['phone', 'umbrella', 'flag', 'sponge', 'splat', 'veil', 'contact'] as const;
+export const PROPS = ['phone', 'umbrella', 'baton', 'sponge', 'splat', 'veil', 'contact', 'backpack', 'tote', 'camera', 'trdelnik'] as const;
 export type Prop = (typeof PROPS)[number];
-const ROOM: Record<Prop, number> = { phone: 90, umbrella: 90, flag: 12, sponge: 40, splat: 24, veil: 2, contact: 340 };
+const ROOM: Record<Prop, number> = { phone: 90, umbrella: 90, baton: 12, sponge: 40, splat: 24, veil: 2, contact: 340, backpack: 90, tote: 90, camera: 50, trdelnik: 40 };
 
 /** Things people carry or wear, placed by the crowd at the hand or the head. */
 export class Props {
@@ -25,7 +26,14 @@ export class Props {
     this.meshes = {
       phone: make('phone', join([piece(box(0.076, 0.155, 0.009, 0, -0.1, -0.03), 0x0b0c0e), piece(box(0.068, 0.143, 0.002, 0, -0.1, -0.0245), 0x3d4a5c)]), painted(0.2)),
       umbrella: make('umbrella', umbrellaGeometry(), painted(0.6, THREE.DoubleSide)),
-      flag: make('flag', join([piece(tube(0.008, 0.01, 1.1, 0, 0.5, 0, 6), 0x2a2a2a), piece(new THREE.PlaneGeometry(0.24, 0.15, 6, 1).translate(0.12, 0.97, 0), 0x8c2f2a, ripple)]), painted(0.8, THREE.DoubleSide)),
+      // The closed umbrella a guide holds up for the group.
+      baton: make('baton', join([piece(tube(0.02, 0.034, 0.52, 0, 0.42, 0, 8), 0xffffff), piece(tube(0.006, 0.006, 0.8, 0, 0.36, 0, 5), 0x1c1c1c), piece(tube(0.004, 0.012, 0.07, 0, 0.78, 0, 5), 0x1c1c1c)]), painted(0.7)),
+      // Worn things hang from the chest joint, which lies in the middle of the body; -z is the front.
+      backpack: make('backpack', backpackGeometry(), painted(0.85)),
+      tote: make('tote', join([piece(new RoundedBoxGeometry(0.1, 0.27, 0.32, 2, 0.03).translate(0.27, -0.3, 0.01), 0xffffff), piece(tube(0.008, 0.008, 0.5, 0, 0, 0, 5).rotateZ(-0.3).translate(0.2, 0.07, -0.09), 0x3a322b), piece(tube(0.008, 0.008, 0.5, 0, 0, 0, 5).rotateZ(-0.3).translate(0.2, 0.07, 0.1), 0x3a322b)]), painted(0.9)),
+      camera: make('camera', join([piece(new RoundedBoxGeometry(0.135, 0.09, 0.05, 2, 0.012).translate(0, 0.02, -0.17), 0x111214), piece(tube(0.034, 0.036, 0.07, 0, 0, 0, 12).rotateX(Math.PI / 2).translate(0, 0.015, -0.22), 0x0a0a0b), piece(tube(0.027, 0.027, 0.005, 0, 0, 0, 12).rotateX(Math.PI / 2).translate(0, 0.015, -0.257), 0x2b3550),
+        ...[-1, 1].map((k) => piece(tube(0.006, 0.006, 0.33, 0, 0, 0, 4).rotateX(-0.42).rotateZ(k * -0.06).translate(k * 0.075, 0.19, -0.11), 0x17130f))]), painted(0.45)),
+      trdelnik: make('trdelnik', join([piece(new THREE.CylinderGeometry(0.036, 0.036, 0.13, 12, 1, true).translate(0, 0.02, -0.03), 0xa8672c), ...[-0.035, -0.01, 0.015, 0.04, 0.065].map((y) => piece(new THREE.TorusGeometry(0.036, 0.009, 5, 12).rotateX(Math.PI / 2).translate(0, y, -0.03), 0xc98a45)), piece(ball(0.032, 0, 0.085, -0.03, 7), 0xf3ead8), piece(tube(0.038, 0.03, 0.06, 0, -0.03, -0.03, 10), 0xe9e4da)]), painted(0.8, THREE.DoubleSide)),
       sponge: make('sponge', piece(box(0.12, 0.05, 0.08, 0, -0.12, -0.02), 0xb79a4a), painted(0.95)),
       splat: make('splat', capGeometry(), capMaterial()),
       veil: make('veil', new THREE.CylinderGeometry(0.11, 0.36, 1.15, 18, 6, true, -1.25, 2.5).translate(0, -0.47, 0.03), new THREE.MeshStandardMaterial({ color: 0xf4f1ea, transparent: true, opacity: 0.5, roughness: 0.9, side: THREE.DoubleSide, depthWrite: false })),
@@ -33,7 +41,7 @@ export class Props {
       contact: make('contact', new THREE.PlaneGeometry(1.15, 0.95).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: softSpot(), transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 })),
     };
     this.meshes.contact.renderOrder = 1;
-    for (let i = 0; i < ROOM.umbrella; i++) this.meshes.umbrella.setColorAt(i, this.tint.set(0xffffff));
+    for (const prop of ['umbrella', 'baton', 'backpack', 'tote'] as const) for (let i = 0; i < ROOM[prop]; i++) this.meshes[prop].setColorAt(i, this.tint.set(0xffffff));
   }
 
   begin() { for (const prop of PROPS) this.meshes[prop].count = 0; }
@@ -56,7 +64,10 @@ function softSpot(): THREE.Texture {
   return texture;
 }
 
-function ripple(g: THREE.BufferGeometry) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 16) * 0.025); g.computeVertexNormals(); }
+function backpackGeometry(): THREE.BufferGeometry {
+  const strap = (k: number) => piece(new THREE.TorusGeometry(0.15, 0.013, 5, 14, Math.PI * 1.15).scale(1, 1.15, 1.6).rotateY(Math.PI / 2).rotateX(-0.25).translate(k * 0.12, 0.1, 0.02), 0x1d1d1f);
+  return join([piece(new RoundedBoxGeometry(0.29, 0.43, 0.15, 3, 0.055).translate(0, 0.07, 0.19), 0xffffff), piece(new RoundedBoxGeometry(0.22, 0.19, 0.06, 2, 0.025).translate(0, -0.02, 0.28), 0xd8d8d8), piece(box(0.2, 0.008, 0.012, 0, 0.17, 0.266), 0x202020), strap(-1), strap(1)]);
+}
 
 /** Eight panels sagging between the ribs, as cloth does. */
 function umbrellaGeometry(): THREE.BufferGeometry {

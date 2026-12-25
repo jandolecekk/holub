@@ -4,7 +4,7 @@ const WIDTH = 512, HEIGHT = 200, LIFE = 3.4;
 
 interface Bubble { sprite: THREE.Sprite; canvas: HTMLCanvasElement; texture: THREE.CanvasTexture; age: number; at: () => { x: number; y: number; z: number } }
 
-/** A few reusable comic bubbles. */
+/** A few reusable speech bubbles. */
 export class Bubbles {
   private readonly pool: Bubble[] = [];
 
@@ -39,10 +39,10 @@ export class Bubbles {
     for (const { sprite, age, at } of [...this.pool].sort((p, q) => p.age - q.age)) {
       if (!sprite.visible) continue;
       const { x, y, z } = at(), distance = Math.hypot(x - viewer.x, y - viewer.y, z - viewer.z);
-      const pop = Math.min(1, age * 7), width = Math.min(16, Math.max(1.2, distance * share)) * pop * (1 + Math.sin(pop * Math.PI) * 0.06);
+      const width = Math.min(16, Math.max(1.2, distance * share));
       sprite.scale.set(width, (width * HEIGHT) / WIDTH, 1);
       sprite.position.set(x, y + 0.15, z);
-      sprite.material.opacity = Math.min(1, (LIFE - age) * 3);
+      sprite.material.opacity = Math.min(1, age * 8, (LIFE - age) * 4);
       // Older bubbles make room for newer ones next to them.
       for (const other of placed) if (Math.hypot(other.position.x - x, other.position.z - z) < width && Math.abs(other.position.y - sprite.position.y) < other.scale.y) sprite.position.y = other.position.y + other.scale.y;
       placed.push(sprite);
@@ -50,24 +50,23 @@ export class Bubbles {
   }
 }
 
+/** The look of the subtitles: a dark see-through strip, light letters, a thin pointer. Told, not spoken, lines are in italics. */
 function draw(canvas: HTMLCanvasElement, text: string) {
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d')!, told = text.startsWith('(');
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
-  let size = 46, lines: string[] = [];
-  for (; size > 26; size -= 4) {
-    ctx.font = `600 ${size}px system-ui, sans-serif`;
-    lines = wrap(ctx, text, WIDTH - 72);
+  let size = 44, lines: string[] = [];
+  for (; size > 26; size -= 3) {
+    ctx.font = `${told ? 'italic ' : ''}400 ${size}px Optima, Candara, "Noto Sans", "Segoe UI", sans-serif`;
+    lines = wrap(ctx, told ? text.slice(1, -1) : text, WIDTH - 60);
     if (lines.length <= 2) break;
   }
-  const wide = Math.max(...lines.map((line) => ctx.measureText(line).width)) + 56, tall = lines.length * size * 1.15 + 34;
-  const left = (WIDTH - wide) / 2, bottom = HEIGHT - 34, top = bottom - tall;
-  ctx.beginPath();
-  ctx.roundRect(left, top, wide, tall, 18);
-  ctx.moveTo(WIDTH / 2 - 20, bottom - 2); ctx.lineTo(WIDTH / 2 - 4, HEIGHT - 4); ctx.lineTo(WIDTH / 2 + 18, bottom - 2);
-  ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = '#2b2130'; ctx.stroke();
-  ctx.fillStyle = '#fffdf8'; ctx.fill();
-  ctx.fillStyle = '#2b2130'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  lines.forEach((line, i) => ctx.fillText(line, WIDTH / 2, top + 17 + size * 1.15 * (i + 0.5)));
+  const wide = Math.max(...lines.map((line) => ctx.measureText(line).width)) + 48, tall = lines.length * size * 1.22 + 26;
+  const left = (WIDTH - wide) / 2, bottom = HEIGHT - 26, top = bottom - tall;
+  ctx.fillStyle = '#17111ad0';
+  ctx.fillRect(left, top, wide, tall);
+  if (!told) { ctx.beginPath(); ctx.moveTo(WIDTH / 2 - 11, bottom); ctx.lineTo(WIDTH / 2 + 11, bottom); ctx.lineTo(WIDTH / 2, HEIGHT - 6); ctx.fill(); }
+  ctx.fillStyle = told ? '#ffc27d' : '#fff5e8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  lines.forEach((line, i) => ctx.fillText(line, WIDTH / 2, top + 13 + size * 1.22 * (i + 0.5)));
 }
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, limit: number): string[] {

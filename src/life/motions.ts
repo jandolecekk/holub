@@ -45,9 +45,9 @@ const seat: Leg = { hip: 86, knee: 84, ankle: 4, out: 6 };
 
 /** name: [frames, seconds for one round, pose at 0..1]. Rounds of `walk` and `run` are measured in metres instead. */
 const CLIPS = {
-  walk: [32, 1, walk],
+  walk: [24, 1, walk],
   run: [24, 1, run],
-  idle: [40, 5, idle],
+  idle: [32, 5, idle],
   photo: [30, 4, (at: number): Pose => ({ ...idle(at), trunk: [-3, 0, wave(at) * 2], head: [4, 0, wave(at) * 2], armL: { raise: 58, out: 4, bend: 78, inward: 42 }, armR: { raise: 58, out: 4, bend: 78, inward: 42 } })],
   /** Filming something high up. */
   film: [30, 3, (at: number): Pose => ({ ...idle(at), trunk: [-10, 0, wave(at) * 3], head: [-22, 0, 0], armL: { raise: 96, out: 4, bend: 52, inward: 34 }, armR: { raise: 96, out: 4, bend: 52, inward: 34 } })],
@@ -60,18 +60,35 @@ const CLIPS = {
   cheer: [24, 0.7, (at: number): Pose => ({ sink: -Math.max(0, wave(at)) * 0.04, trunk: [-6, 0, 0], head: [-14, 0, 0], armL: { raise: 158 + wave(at) * 8, out: 22, bend: 24, inward: 0 }, armR: { raise: 158 - wave(at) * 8, out: 22, bend: 24, inward: 0 }, legL: stand, legR: stand })],
   clap: [16, 0.42, (at: number): Pose => ({ ...idle(at), head: [-6, 0, 0], armL: { raise: 44, out: 6 + wave(at) * 6, bend: 74, inward: 34 }, armR: { raise: 44, out: 6 + wave(at) * 6, bend: 74, inward: 34 } })],
   duck: [16, 0.8, (at: number): Pose => ({ sink: 0.22, pelvis: [22, 0, 0], trunk: [34 + wave(at) * 2, 0, 0], head: [22, 0, 0], armL: { raise: 128, out: 34, bend: 118, inward: 30 }, armR: { raise: 128, out: 34, bend: 118, inward: 30 }, legL: { hip: 56, knee: 72, ankle: 18, out: 8 }, legR: { hip: 40, knee: 78, ankle: 26, out: 8 } })],
-  /** Walking under an umbrella, or a guide with a flag. */
-  carry: [32, 1, (at: number): Pose => ({ ...walk(at), armR: { raise: 48 + wave(at, 2) * 2, out: 8, bend: 92, inward: 4 } })],
+  pockets: [24, 1, (at: number): Pose => ({ ...walk(at), armL: { raise: -6, out: 17, bend: 40, inward: 12 }, armR: { raise: -6, out: 17, bend: 40, inward: 12 } })],
+  /** Walking with the eyes on the phone. */
+  texting: [24, 1, (at: number): Pose => ({ ...walk(at), head: [26, 0, 0], armR: { raise: 24, out: 6, bend: 86, inward: 26 } })],
+  /** Walking and eating; one bite per round. */
+  snack: [24, 1, (at: number): Pose => { const bite = Math.max(0, wave(at)) ** 0.5; return { ...walk(at), head: [4 + bite * 8, 0, 0], armR: { raise: 34 + bite * 18, out: 8, bend: 88 + bite * 38, inward: 24 + bite * 10 } }; }],
+  /** Hand in hand; the partner is on the left or on the right. */
+  handL: [24, 1, (at: number): Pose => ({ ...walk(at), armL: { raise: 3 + wave(at) * 7, out: 21, bend: 10, inward: -6 } })],
+  handR: [24, 1, (at: number): Pose => ({ ...walk(at), armR: { raise: 3 + wave(at) * 7, out: 21, bend: 10, inward: -6 } })],
+  /** A guide explaining, one umbrella up, the other hand pointing. */
+  point: [24, 3, (at: number): Pose => ({ ...idle(at), trunk: [0, 0, wave(at) * 14], head: [-4, 0, wave(at, 1, 0.1) * 22], armR: { raise: 48, out: 8, bend: 92, inward: 4 }, armL: { raise: 78 + wave(at) * 12, out: 34, bend: 10 + Math.max(0, wave(at, 2)) * 30, inward: 0 } })],
+  talk: [24, 1.7, (at: number): Pose => ({ ...idle(at), head: [0, 0, wave(at, 2) * 6], armL: { raise: 22 + wave(at) * 14, out: 14, bend: 72 + wave(at, 2) * 14, inward: 6 }, armR: { raise: 22 - wave(at, 1, 0.2) * 16, out: 14, bend: 74, inward: 4 } })],
+  /** An outstretched finger that shakes. */
+  blame: [16, 0.5, (at: number): Pose => ({ pelvis: [4, 0, -8], trunk: [8, 0, -12], head: [4, 0, wave(at) * 5], armL: { raise: -10, out: 30, bend: 90, inward: 50 }, armR: { raise: 82 + wave(at) * 7, out: 4, bend: 8, inward: 4 }, legL: { hip: -6, knee: 6, ankle: 8, out: 5 }, legR: { hip: 18, knee: 12, ankle: -4, out: 5 } })],
+  /** Palms up: it was not me. */
+  shrug: [24, 1.2, (at: number): Pose => { const up = 0.6 + 0.4 * wave(at); return { ...idle(at), trunk: [-3, 0, 0], head: [2, 10 * up, 0], armL: { raise: 12, out: 24 + 6 * up, bend: 96, inward: -48 }, armR: { raise: 12, out: 24 + 6 * up, bend: 96, inward: -48 } }; }],
+  /** Taking a picture of the own sleeve. */
+  sleeve: [24, 3, (at: number): Pose => ({ ...idle(at), trunk: [5, 0, -14], head: [22, 0, -26], armL: { raise: 50 + wave(at) * 3, out: 26, bend: 34, inward: 26 }, armR: { raise: 46, out: 2, bend: 92, inward: 36 } })],
+  /** Walking under an umbrella, or a guide holding one up. */
+  carry: [24, 1, (at: number): Pose => ({ ...walk(at), armR: { raise: 48 + wave(at, 2) * 2, out: 8, bend: 92, inward: 4 } })],
   hold: [30, 4, (at: number): Pose => ({ ...idle(at), armR: { raise: 48, out: 8, bend: 92, inward: 4 } })],
-  sit: [40, 6, (at: number): Pose => ({ sink: 0.42, trunk: [6 + wave(at) * 2, 0, wave(at, 1, 0.3) * 5], head: [4, 0, wave(at) * 16], armL: { raise: 30, out: 10, bend: 62, inward: 28 }, armR: { raise: 34 + Math.max(0, wave(at)) * 14, out: 12, bend: 62 + Math.max(0, wave(at)) ** 2 * 62, inward: 28 }, legL: seat, legR: seat })],
+  sit: [32, 6, (at: number): Pose => ({ sink: 0.42, trunk: [6 + wave(at) * 2, 0, wave(at, 1, 0.3) * 5], head: [4, 0, wave(at) * 16], armL: { raise: 30, out: 10, bend: 62, inward: 28 }, armR: { raise: 34 + Math.max(0, wave(at)) * 14, out: 12, bend: 62 + Math.max(0, wave(at)) ** 2 * 62, inward: 28 }, legL: seat, legR: seat })],
   protest: [24, 0.75, (at: number): Pose => ({ sink: 0.42, trunk: [-6 + wave(at) * 3, 0, 0], head: [-34, 0, wave(at) * 5], armL: { raise: 36, out: 30, bend: 70, inward: 0 }, armR: { raise: 128 + wave(at) * 15, out: 18, bend: 66 - wave(at) * 24, inward: 8 }, legL: seat, legR: seat })],
   /** Rubbing the bonnet of a car. */
-  polish: [32, 1.3, (at: number): Pose => ({ pelvis: [12, 0, 0], trunk: [24, 0, wave(at) * 5], head: [6, 0, 0], armL: { raise: 38, out: 16, bend: 20, inward: 10 }, armR: { raise: 52 + wave(at, 1, 0.25) * 9, out: 12 + wave(at) * 14, bend: 26 - wave(at, 1, 0.25) * 12, inward: 6 }, legL: { hip: 26, knee: 14, ankle: 0, out: 5 }, legR: { hip: 2, knee: 6, ankle: 14, out: 5 } })],
+  polish: [24, 1.3, (at: number): Pose => ({ pelvis: [12, 0, 0], trunk: [24, 0, wave(at) * 5], head: [6, 0, 0], armL: { raise: 38, out: 16, bend: 20, inward: 10 }, armR: { raise: 52 + wave(at, 1, 0.25) * 9, out: 12 + wave(at) * 14, bend: 26 - wave(at, 1, 0.25) * 12, inward: 6 }, legL: { hip: 26, knee: 14, ankle: 0, out: 5 }, legR: { hip: 2, knee: 6, ankle: 14, out: 5 } })],
 } satisfies Record<string, [number, number, (at: number) => Pose]>;
 
 export type Motion = keyof typeof CLIPS;
 /** Motions that follow the ground: their speed comes from the way covered, so feet do not slide. */
-export const GOING: readonly Motion[] = ['walk', 'carry', 'run'];
+export const GOING: readonly Motion[] = ['walk', 'pockets', 'texting', 'snack', 'handL', 'handR', 'carry', 'run'];
 export interface Clip { from: number; frames: number; seconds: number }
 export const clips = {} as Record<Motion, Clip>;
 export let FRAMES = 0;
