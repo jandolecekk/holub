@@ -31,7 +31,7 @@ export interface CameraTuning {
 }
 
 const DEFAULTS: Readonly<CameraTuning> = {
-  distance: 3.2, perchedDistance: 2.5, elevation: 16, framing: 11, fieldOfView: 60, perchedFieldOfView: 51,
+  distance: 3.2, perchedDistance: 2.5, elevation: 20, framing: 13, fieldOfView: 60, perchedFieldOfView: 51,
   pullBackDistance: 0.9, pullBackView: 10, tilt: 7, turnLead: 6, shake: 0.4, stiffness: 9,
 };
 

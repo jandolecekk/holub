@@ -19,7 +19,7 @@ const LOOK: Record<Kind, [melt: number, glow: number, cover: number, relief: num
   under: [1, 0.12, 0.12, 0.25],
 };
 /** Overall strength of light through feathers, and what the feather itself filters out of it. */
-const THROUGH = 0.85, FILTER = [1, 0.84, 0.64];
+const THROUGH = 0.6, FILTER = [1, 0.84, 0.64];
 /** Mirror-like part of the neck gloss in direct light. */
 const GLOSS = 0.8;
 const { ShaderChunk } = THREE;
