@@ -24,6 +24,8 @@ const localZ = (my) => (cy - my) * scale; // north is -z
 // How far around the playable area water is mapped.
 const SURROUND = CITY.water;
 const far = { x0: box.x0 - SURROUND / scale, x1: box.x1 + SURROUND / scale, y0: box.y0 - SURROUND / scale, y1: box.y1 + SURROUND / scale };
+/** The area with the plain town around it, see `around` of a city. */
+const EDGE = CITY.around?.margin ?? 0, wide = { x0: box.x0 - EDGE / scale, x1: box.x1 + EDGE / scale, y0: box.y0 - EDGE / scale, y1: box.y1 + EDGE / scale };
 const latOf = (my) => (2 * Math.atan(Math.exp(my / R)) - Math.PI / 2) / RAD, lonOf = (mx) => mx / R / RAD;
 
 /** `url` may be a list of servers that give the same answer: they are tried in turn, and the first one names the copy in the cache. */
@@ -42,7 +44,7 @@ async function get(url, options = {}) {
       await writeFile(key, data);
       return data;
     } catch (error) {
-      if (attempt === 4) throw new Error(`${url}: ${error.message}`);
+      if (attempt === 4 * urls.length) throw new Error(`${url}: ${error.message}`);
       await new Promise((r) => setTimeout(r, attempt * 3000));
     }
   }
@@ -264,8 +266,63 @@ async function buildMap() {
     else if (t.outdoor_seating === 'yes') points.terraces.push(p);
     else if (t.memorial !== 'plaque' && t.memorial !== 'stolperstein') points.statues.push({ at: p, name: t.name ?? null });
   }
+  if (CITY.trees) points.trees = (await readPoints(CITY.trees)).map((p) => p.at);
+  if (CITY.lamps) {
+    const { field, kinds, lantern } = CITY.lamps;
+    points.lamps = (await readPoints(CITY.lamps)).flatMap(({ at, of }) => (kinds[of[field]] ? { at, kind: of[lantern.field]?.startsWith(lantern.starts) ? 'lantern' : kinds[of[field]] } : []));
+  }
+  if (CITY.statues) Object.assign(points, await sortStatues(b));
   const weirs = (await overpass(`way[waterway~"^(weir|dam)$"]${b};out geom;`)).elements.map((e) => e.geometry.map(toLocal).map(round));
   return { water: { outer, inner }, weirs, points };
+}
+
+/** Points of a feature service of the city that lie in the area, with their attributes. */
+async function readPoints({ url, where = '1=1' }) {
+  const found = [], PAGE = 1000;
+  for (let from = 0; ; from += PAGE) {
+    const query = new URLSearchParams({ where, geometry: `${AREA.west},${AREA.south},${AREA.east},${AREA.north}`, geometryType: 'esriGeometryEnvelope', inSR: 4326, outSR: 4326, outFields: '*', orderByFields: 'objectid', resultOffset: from, resultRecordCount: PAGE, f: 'geojson' });
+    const { features } = await getJson(`${url}/query?${query}`);
+    if (!features) throw new Error(`${url}: no answer`);
+    for (const { geometry, properties } of features) {
+      const [lon, lat] = geometry.type === 'MultiPoint' ? geometry.coordinates[0] : geometry.coordinates;
+      found.push({ at: round(toLocal({ lon, lat })), of: properties });
+    }
+    if (features.length < PAGE) return found;
+  }
+}
+
+const idOf = (e) => e.type[0] + e.id;
+/** Memorials by tag and by id, without names: whose they are does not matter to the game. A place that is gone from the map stops the build, so that nobody loses it without noticing. */
+let memorials = null;
+function readMemorials() {
+  const { tags, places } = CITY.memorials, b = `(${AREA.south - 0.002},${AREA.west - 0.003},${AREA.north + 0.002},${AREA.east + 0.003})`;
+  const ids = (letter) => places.filter((p) => p.osm?.[0] === letter).map((p) => p.osm.slice(1)).join(',');
+  return memorials ??= overpass(`(nwr[memorial~"^(${Object.keys(tags).join('|')})$"]${b};node(id:${ids('n')});way(id:${ids('w')}););out center tags;`).then(({ elements }) => {
+    const listed = places.map(({ osm, at, reach, why }) => {
+      const e = osm && elements.find((other) => idOf(other) === osm);
+      if (osm && !e) throw new Error(`Memorial ${osm} (${why}) is not in OpenStreetMap any more`);
+      return { osm: osm ?? null, at: round(toLocal(e ? e.center ?? e : { lat: at[0], lon: at[1] })), reach, why };
+    });
+    const tagged = elements.filter((e) => tags[e.tags?.memorial] && !places.some((p) => p.osm === idOf(e)))
+      .map((e) => ({ osm: idOf(e), at: round(toLocal(e.center ?? e)), ...tags[e.tags.memorial] }));
+    return [...listed, ...tagged];
+  });
+}
+
+/** Only statues on the list are targets. The others are kept with the reason why not. */
+async function sortStatues(b) {
+  const { targets, saint, modern } = CITY.statues, statues = [], spared = [], solemn = new Set((await readMemorials()).map((m) => m.osm));
+  const { elements } = await overpass(`(nwr[~"^(historic|artwork_type)$"~"^(memorial|monument|statue)$"]${b};nwr[tourism=artwork]${b};);out center tags;`);
+  for (const e of elements) {
+    const t = e.tags, id = idOf(e), at = round(toLocal(e.center ?? e)), name = t.name ?? null, said = `${name} ${t.description ?? ''}`;
+    if (t.memorial === 'plaque' || t.memorial === 'stolperstein') continue;
+    if (targets[id] && !solemn.has(id)) { statues.push({ at, name: targets[id].name ?? name, osm: id }); continue; }
+    const why = solemn.has(id) ? 'memorial' : t.statue === 'saint' || t.religion || saint.test(said) ? 'saint' : modern.includes(id) || parseInt(t.start_date) >= 1950 ? 'modern' : 'unclear';
+    spared.push({ at, name, osm: id, why });
+  }
+  const lost = Object.keys(targets).filter((id) => !statues.some((s) => s.osm === id));
+  if (lost.length) throw new Error(`Statues not in OpenStreetMap any more: ${lost.join(', ')}`);
+  return { statues, spared };
 }
 
 /** Lakes and rivers around the area, so the photographed water there can be made to shine too. */
@@ -352,6 +409,8 @@ async function buildRoutes() {
     if (t.amenity) ceremonies.push(p);
     else if (t.memorial !== 'stolperstein' && (t.memorial === 'war_memorial' || CITY.quiet.test(t.name ?? ''))) quiet.push(p);
   }
+  // The game keeps a circle free around these. Smaller ones are only in memorials.json.
+  if (CITY.memorials) for (const m of await readMemorials()) if (m.reach >= 14 && within(m.at)) quiet.push(m.at);
   const roads = [], closed = /^(no|private)$/;
   for (const { tags: t, geometry } of streets.elements) {
     if ((t.tunnel && t.tunnel !== 'no') || t.area === 'yes') continue;
@@ -391,9 +450,9 @@ await mkdir(OUT, { recursive: true });
 await mkdir(CACHE, { recursive: true });
 await buildRoutes();
 if (process.argv.includes('--routes')) process.exit();
-const [buildings, bridges, terrain, map, farWater] = await Promise.all([
-  readLayer(CITY.buildings), CITY.bridges ? readLayer(CITY.bridges) : [], buildTerrain(CITY.terrain, box), buildMap(), buildFarWater(),
-]).then(([b, ...rest]) => [b.filter((p) => inside(p)), rest[0].filter((p) => inside(p)), ...rest.slice(1)]);
+const [buildings, bridges, terrain, map, farWater, outer] = await Promise.all([
+  readLayer(CITY.buildings, CITY.around ? wide : box), CITY.bridges ? readLayer(CITY.bridges) : [], buildTerrain(CITY.terrain, box), buildMap(), buildFarWater(),
+]).then(([all, over, ...rest]) => [all.filter((p) => inside(p)), over.filter((p) => inside(p)), ...rest, CITY.around && all.filter((p) => !inside(p))]);
 
 let yMin = Infinity, yMax = -Infinity;
 for (const h of terrain.heights) { yMin = Math.min(yMin, h); yMax = Math.max(yMax, h); }
@@ -406,10 +465,23 @@ const meshes = {
 const packHeights = (heights) => Buffer.from(Uint16Array.from(heights, (h) => Math.round(((h - yMin) / (yMax - yMin)) * 65535)).buffer);
 await writeFile(new URL('terrain.bin', OUT), packHeights(terrain.heights));
 await writeFile(new URL('map.json', OUT), JSON.stringify(map));
+const extra = {};
+if (CITY.around) {
+  const hx = width / 2 + EDGE, hz = depth / 2 + EDGE, houses = outer.filter((p) => inside(p, hx, hz)), ground = await buildTerrain({ ...CITY.terrain, ...CITY.around.terrain }, wide);
+  // One range of heights for both, so the ground outside is cut where it lies a little lower.
+  console.log(`Ground outside from ${ground.heights.reduce((a, h) => Math.min(a, h), Infinity).toFixed(1)} m`);
+  extra.town = {
+    margin: EDGE, buildings: await packMesh('around.bin', houses.map((p) => p.map((v, i) => (i % 3 === 1 ? Math.min(yMax, Math.max(yMin, v)) : v))), yMin, yMax, hx * 2, hz * 2),
+    terrain: { file: 'around-terrain.bin', nx: ground.nx, nz: ground.nz },
+  };
+  await writeFile(new URL('around-terrain.bin', OUT), packHeights(ground.heights.map((h) => Math.min(yMax, Math.max(yMin, h)))));
+}
+if (CITY.datum !== undefined) extra.datum = CITY.datum;
+if (CITY.memorials) { extra.memorials = 'memorials.json'; await writeFile(new URL('memorials.json', OUT), JSON.stringify(await readMemorials())); }
 await writeFile(new URL('city.json', OUT), JSON.stringify({
   name: CITY.name, area: AREA, center: { x: cx, y: cy }, scale, width, depth, yMin, yMax,
   terrain: { file: 'terrain.bin', nx: terrain.nx, nz: terrain.nz }, photo: CITY.photo, map: 'map.json', meshes,
-  around: { margin: SURROUND, water: farWater },
+  around: { margin: SURROUND, water: farWater }, ...extra,
 }, null, 2));
 console.log(`Area ${width.toFixed(0)} x ${depth.toFixed(0)} m, heights ${yMin.toFixed(1)} to ${yMax.toFixed(1)} m`);
 console.log(`Water ${map.water.outer.length} + ${map.water.inner.length} islands,`, Object.entries(map.points).map(([k, v]) => `${k} ${v.length}`).join(', '));

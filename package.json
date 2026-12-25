@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "test": "node --test --test-force-exit --test-timeout=1200000 tests/*.test.ts",
     "data": "node scripts/build-city.mjs",
+    "data:colour": "node scripts/build-colour.mjs",
     "data:photo": "node scripts/build-photo.mjs",
     "bench": "node bench/suite.mjs"
   },
