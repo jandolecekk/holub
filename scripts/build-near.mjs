@@ -7,14 +7,14 @@ import { Collector } from './near/out.ts';
 import { PLACES, openSite } from './near/site.ts';
 import { sweep } from './near/sweep.ts';
 
-const BUILDERS = ['facades', 'ground', 'bridge', 'trees', 'column', 'statues', 'tower', 'tyn', 'street'], args = process.argv.slice(2), option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+const BUILDERS = ['facades', 'ground', 'bridge', 'trees', 'column', 'statues', 'tower', 'tyn', 'street', 'chapel'], args = process.argv.slice(2), option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const places = args.filter((a) => !a.startsWith('--')), only = option('only')?.split(','), folder = option('out') ? pathToFileURL(`${resolve(option('out'))}/`) : new URL('../public/data/near/', import.meta.url);
 const started = performance.now(), took = () => `${((performance.now() - started) / 1000).toFixed(1)} s`, MB = (n) => (n / 1e6).toFixed(2);
 
 const site = await openSite(places.length ? places : Object.keys(PLACES)), out = new Collector(site);
 console.log(`Places: ${site.places.join(', ')} (${took()})`);
 for (const name of only ?? BUILDERS) {
-  if (name === 'street' && !site.places.includes('karlova')) continue;
+  if ((name === 'street' || name === 'chapel') && !site.places.includes('karlova')) continue;
   const file = new URL(`near/${name}.ts`, import.meta.url);
   if (!existsSync(file)) { console.log(`${name}: no such builder yet, skipped`); continue; }
   out.by = name;

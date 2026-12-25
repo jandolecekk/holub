@@ -4,6 +4,7 @@
  */
 import type { Kind } from '../../src/city/near/format.ts';
 import { buildChurchWall, churchWall } from './church-wall.ts';
+import { buildKnownFront, knownFront } from './known-front.ts';
 import { SHOPGLASS, SHOPLIGHT, buildFront } from './kit.ts';
 import { Mason, chance, plane } from './masonry.ts';
 import { encode, evenOut, fillHoles, gainAt, linear, luma, plain, type Evened } from './colour.ts';
@@ -47,6 +48,7 @@ export const build: Build = async (site, out) => {
       if (f.area < 25) { const [px, , pz] = at(f, (f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2); if ([[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]].some(([i, j]) => site.claimed(px + i, pz + j))) continue; }
       const middle = at(f, (f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2, f.kind === 'wall' ? -0.5 : 0), church = landmark(middle[0], middle[2]);
       const known = churchWall(f); if (known) { count.walls++; count.windows += buildChurchWall(site, out, f, known); continue; }
+      const read = knownFront(f); if (read) { const made = buildKnownFront(site, out, f, read); count.walls++; count.windows += made.windows; count.shops += made.shops; continue; }
       if (church && (f.kind === 'roof' || f.u1 - f.u0 < 6 || f.v1 - site.heights.ground(middle[0], middle[2]) > 18)) { count.churches++; continue; }
       if (f.kind === 'roof') { if (await buildRoof(site, out, f, plan.roofs, gables)) count.roofs++; else count.roofsLeft++; continue; }
       const made = await buildWall(site, out, f, plan, church ? 0.6 : 0.24, gables, quiet(middle[0], middle[2]));

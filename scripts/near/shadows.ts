@@ -9,6 +9,9 @@ import type { Point } from '../../src/city/load.ts';
 import type { Site, Vec3 } from './types.ts';
 
 export const CORE = 192;
+/** Joined stalls that reach the height of a monument here and there. Seen in the photo, read by hand: x0, z0, x1, z1. They go like every other stall. */
+const STALLS: [number, number, number, number][] = [[449, -19, 475, 1]];
+export const stall = (x: number, z: number) => STALLS.some((b) => x > b[0] && z > b[1] && x < b[2] && z < b[3]);
 const MARGIN = 12, SIDE = CORE + MARGIN * 2, DOTS = SIDE * 8, CELLS = SIDE * 4, COARSE = SIDE * 2, TILE = 27, MAX_STALL = 4.6;
 /** The sun of the photo flight. Fitted to the shadows on the Old Town Square and at the bridge: 94 and 95 degrees, 34 degrees high at both. */
 const SUN = { azimuth: (94 * Math.PI) / 180, elevation: (34 * Math.PI) / 180 };
@@ -292,8 +295,8 @@ async function survey(site: Site, x0: number, z0: number): Promise<Found> {
   const rim = distance(tree.map((t) => 1 - t), CELLS), inner = distance(rim.map((d) => (d > 3.2 ? 1 : 0)), CELLS);
   for (let i = 0; i < tree.length; i++) if (inner[i] > 4.4) tree[i] = 0;
   const queue: number[] = [];
-  for (let i = 0; i < keep.length; i++) if (open[i] && !tree[i] && height[i] >= MAX_STALL && toHouse[i] * cell > 2.5) { keep[i] = 1; queue.push(i); }
-  while (queue.length) { const i = queue.pop()!; for (const k of [i - 1, i + 1, i - CELLS, i + CELLS]) if (k >= 0 && k < keep.length && !keep[k] && open[k] && !tree[k] && height[k] > 0.35 && toHouse[k] * cell > 1.5) { keep[k] = 1; queue.push(k); } }
+  for (let i = 0; i < keep.length; i++) if (open[i] && !tree[i] && height[i] >= MAX_STALL && toHouse[i] * cell > 2.5 && !stall(X(i, CELLS), Z(i, CELLS))) { keep[i] = 1; queue.push(i); }
+  while (queue.length) { const i = queue.pop()!; for (const k of [i - 1, i + 1, i - CELLS, i + CELLS]) if (k >= 0 && k < keep.length && !keep[k] && open[k] && !tree[k] && height[k] > 0.35 && toHouse[k] * cell > 1.5 && !stall(X(k, CELLS), Z(k, CELLS))) { keep[k] = 1; queue.push(k); } }
 
   // 5. Colour counts only where bare ground was seen, away from the edges of lumps.
   const ratio = DOTS / CELLS, cellOf = (i: number) => Math.floor(Math.floor(i / DOTS) / ratio) * CELLS + Math.floor((i % DOTS) / ratio), lumpy = distance(bare.map((b) => (b ? 0 : 1)), CELLS), seen = new Uint8Array(DOTS ** 2);

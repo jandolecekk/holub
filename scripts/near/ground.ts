@@ -1,6 +1,6 @@
 /** Paving of squares, streets and quays: real height, real stripes and patterns, no people, stalls or midday shadows. */
 import { COLUMN } from './column.ts';
-import { blocks, groundAt, type Ground } from './shadows.ts';
+import { blocks, groundAt, stall, type Ground } from './shadows.ts';
 import type { Build, Out, Site } from './types.ts';
 
 /** Side of one piece in metres, dots of its picture per metre, side of a small square at the edges. */
@@ -54,7 +54,7 @@ function piece(site: Site, out: Out, ground: Ground, x0: number, z0: number) {
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
     const x = x0 + (c + 0.5) * FINE, z = z0 + (r + 0.5) * FINE;
     if (!on[r * n + c] || !ground.open(x, z)) continue;
-    const y = ground.height(x, z), high = ground.above(x, z), stays = ground.tree(x, z) || (ground.keep(x, z) && Math.hypot(x - COLUMN.x, z - COLUMN.z) > 5.6) || high >= 4.6;
+    const y = ground.height(x, z), high = ground.above(x, z), stays = ground.tree(x, z) || (ground.keep(x, z) && Math.hypot(x - COLUMN.x, z - COLUMN.z) > 5.6) || (high >= 4.6 && !stall(x, z));
     // Stalls, parked cars and people go; trees and monuments lose only the ground around their feet, walls too.
     out.cut(x, z, y - 3, stays ? y + 0.15 : y + Math.max(3, high + 0.4));
     if (!stays && c % 2 === 0 && r % 2 === 0) out.stand(x, z, y);
