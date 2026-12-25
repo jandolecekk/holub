@@ -81,7 +81,8 @@ export async function sweep(site: Core, out: Collector) {
       hangs = gap > HANGS || (onRoof === rests && rests < lows.size * 0.3), share = (test: (key: number) => boolean) => mine.filter(test).length / mine.length, doubled = hangs ? share(nearClean) : 0;
     if (hangs && doubled < 0.5 && share(inHouse) > 0.5) { note.walls++; settled.add(id); if (process.env.NEAR_NOTES) console.log('wall', ((x0 + x1) / 2).toFixed(0), ((z0 + z1) / 2).toFixed(0), y0.toFixed(1), y1.toFixed(1), size.toFixed(1)); return; }
     if (hangs && river && y0 > WATER) { note.water++; take(); }
-    else if (hangs && (size < SMALL || (doubled > 0.8 && size < 25))) { note.hanging++; take(); }
+    // Low over new paving nothing large may hang either: torn awnings.
+    else if (hangs && (size < SMALL || (doubled > 0.8 && size < 25) || (tall < 4 && clean > lows.size * 0.5))) { note.hanging++; take(); }
     // On new paving: crumbs, and what is left of people and signs.
     else if (!hangs && !river && clean > lows.size * 0.5 && (tall < CRUMB || (tall < 2.2 && size < 3))) { note.crumbs++; take(); }
     else if (hangs) { settled.add(id); note.largeLeft++; large.push(`${((x0 + x1) / 2).toFixed(0)}, ${((z0 + z1) / 2).toFixed(0)} from ${y0.toFixed(0)} to ${y1.toFixed(0)} m, ${size.toFixed(0)} m wide`); }
