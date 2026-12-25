@@ -15,6 +15,8 @@ export interface Subject { x: number; y: number; z: number }
 export class CloseUp {
   readonly mesh: THREE.Mesh; readonly probe: THREE.Mesh;
   enabled = true;
+  /** The camera of the player's picture, once it has been drawn. */
+  main: THREE.PerspectiveCamera | null = null;
   private readonly target = new THREE.WebGLRenderTarget(Math.round(PIXELS * RATIO), PIXELS, { type: THREE.HalfFloatType, samples: 4 });
   readonly camera = new THREE.PerspectiveCamera(38, RATIO, 0.1, 12000);
   private readonly look = new THREE.Vector3();
@@ -57,7 +59,7 @@ export class CloseUp {
     // Systems do not get the renderer, but anything that is drawn is told about it.
     this.probe = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3)), new THREE.MeshBasicMaterial());
     this.probe.frustumCulled = false;
-    this.probe.onBeforeRender = (renderer) => { this.renderer = renderer; };
+    this.probe.onBeforeRender = (renderer, _scene, camera) => { this.renderer = renderer; if (camera !== this.camera && (camera as THREE.PerspectiveCamera).isPerspectiveCamera) this.main = camera as THREE.PerspectiveCamera; };
   }
 
   get showing() { return this.left > 0; }
