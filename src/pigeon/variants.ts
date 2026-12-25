@@ -23,8 +23,8 @@ export interface PigeonVariant { id: string; plumage: Plumage; build: Build }
 export const BLUE_BAR: PigeonVariant = {
   id: 'blue-bar',
   plumage: {
-    back: 0x9b9995, belly: 0x908d89, rump: 0xbdb9b3, breast: 0x6d6562, neck: 0x3f3e3d, head: 0x5c5a58,
-    wing: 0xadaba7, wingShade: 0xa09d99, quill: 0x635b56, lining: 0xcfccc7, tail: 0x85827e, bar: 0x2a2826,
+    back: 0x9f9991, belly: 0x938d86, rump: 0xc0b9af, breast: 0x6d6562, neck: 0x3f3e3d, head: 0x5e5a55,
+    wing: 0xb0aba3, wingShade: 0xa39d95, quill: 0x635b56, lining: 0xcfccc7, tail: 0x85827e, bar: 0x2a2826,
     bill: 0x2b282a, cere: 0xb5afa9, legs: 0x75443e, iris: 0xa8461c,
     bars: [[0.58, 1.2], [0.75, 1.2]], tailBar: [0.74, 0.96], gloss: 1, checker: 0, mottle: 0,
   },

@@ -27,6 +27,8 @@ export interface Flight {
   slopeAhead: number; slopeRight: number;
   /** Private to the simulation. */
   passing: boolean; away: number; knockX: number; knockZ: number;
+  /** What the wings and the tail are asked to do, a moment behind the keys, so turns and pull-outs start softly. */
+  steer: number; nose: number;
 }
 
 export interface Surroundings { width: number; depth: number; surface(x: number, z: number, y?: number): number }
@@ -41,7 +43,7 @@ const LEDGE = 1.6, SKIM = 1.4, SCRAPE = 20;
 export const startFlight = (x: number, y: number, z: number, yaw: number): Flight => ({
   x, y, z, yaw, pitch: 0, roll: 0, speed: CRUISE, wing: 0, flapping: 0, perched: false, dazed: 0,
   beat: 0, landing: 0, stride: 0, near: 0, nearSide: 0, nearMisses: 0, bumps: 0, jolt: 0, settle: 0,
-  slopeAhead: 0, slopeRight: 0, passing: false, away: yaw, knockX: 0, knockZ: 0,
+  slopeAhead: 0, slopeRight: 0, passing: false, away: yaw, knockX: 0, knockZ: 0, steer: 0, nose: 0,
 });
 
 const approach = (from: number, to: number, rate: number, dt: number) => from + (to - from) * (1 - Math.exp(-rate * dt));
@@ -74,14 +76,21 @@ export function stepFlight(f: Flight, input: Controls, world: Surroundings, dt: 
   const stall = clamp((11 - f.speed) / 4, 0, 1) * (1 - f.landing);
   if (!flap) pitch = pitch * (1 - stall) - 0.32 * stall;
   // Speed gives the wings bite: pulling out of a dive is a swoop, not a crawl.
-  f.pitch = approach(f.pitch, pitch, input.dive ? 4.5 : 3 + 2.5 * clamp((f.speed - 20) / 20, 0, 1), dt);
+  // After a dive the nose comes up through a curve; at cruising speed it obeys at once.
+  f.nose = input.dive ? f.pitch : approach(f.nose, pitch, 16 + 60 * clamp((26 - f.speed) / 8, 0, 1), dt);
+  f.pitch = approach(f.pitch, input.dive ? pitch : f.nose, input.dive ? 4.5 : 3 + 3.4 * clamp((f.speed - 20) / 20, 0, 1), dt);
 
-  f.roll = approach(f.roll, input.turn * 0.95, 5.5, dt);
+  // Two soft steps in a row ease into the bank and never swing past it. Letting go levels the wings faster.
+  const centring = Math.abs(input.turn) < Math.abs(f.steer) || input.turn * f.steer < 0;
+  f.steer = approach(f.steer, input.turn, centring ? 24 : 14, dt);
+  f.roll = approach(f.roll, f.steer * 0.95, centring ? 8.5 : 7, dt);
   f.yaw += f.roll * (2.05 - 0.9 * clamp((f.speed - 12) / 30, 0, 1)) * dt;
 
+  const before = f.speed;
   const drag = 0.012 * f.speed * f.speed / CRUISE + (f.speed > CRUISE ? (f.speed - CRUISE) * 0.16 : 0) + Math.abs(f.roll) * 0.6;
   f.speed += (-9.81 * 1.3 * Math.sin(f.pitch) + (flap ? 15 : 0) * clamp(1.7 - f.speed / 20, 0, 1) - drag) * dt;
-  f.speed = clamp(approach(f.speed, Math.min(f.speed, 8), 1.8 * f.landing, dt), MIN_SPEED, MAX_SPEED);
+  // Whoever steps off a ledge at a walk needs a moment to get up to flying speed.
+  f.speed = clamp(approach(f.speed, Math.min(f.speed, 8), 1.8 * f.landing, dt), Math.min(MIN_SPEED, before + 25 * dt), MAX_SPEED);
 
   const edgeX = world.width / 2 - 25, edgeZ = world.depth / 2 - 25;
   if (Math.abs(f.x) > edgeX || Math.abs(f.z) > edgeZ) f.yaw = turnTowards(f.yaw, Math.atan2(-f.x, f.z), 5 * dt);
@@ -123,14 +132,14 @@ function walk(f: Flight, input: Controls, world: Surroundings, dt: number) {
   f.flapping = approach(f.flapping, 0, 8, dt); f.landing = approach(f.landing, 1, 10, dt); f.near = approach(f.near, 0, 6, dt);
   const turn = awake ? input.turn : 0;
   f.yaw += turn * 2.4 * dt;
-  f.speed = approach(f.speed, awake ? Math.max(0, input.climb) * WALK : 0, f.speed > WALK + 0.1 ? 4 : 10, dt);
+  f.speed = approach(f.speed, awake ? Math.max(0, input.climb) * WALK : 0, f.speed > 5 ? 9 : f.speed > WALK + 0.1 ? 4 : 10, dt);
   if (f.speed < 0.01) f.speed = 0;
   f.stride += (Math.min(f.speed, 3) * 9 + Math.abs(turn) * 7) * dt;
 
   const sin = Math.sin(f.yaw), cos = Math.cos(f.yaw);
   const x = f.x + sin * f.speed * dt, z = f.z - cos * f.speed * dt;
   const rise = footing(world, x, z, f.y) + FEET - f.y;
-  if (rise < -1.1) { f.perched = false; f.speed = MIN_SPEED; f.pitch = -0.35; f.x = x; f.z = z; return; }
+  if (rise < -1.1) { f.perched = false; f.x = x; f.z = z; return; }
   if (rise > 0.8) f.speed = 0;
   else { f.x = x; f.z = z; f.y = approach(f.y, f.y + rise, 16, dt); }
 
@@ -171,7 +180,7 @@ function bump(f: Flight, nx: number, nz: number, into: number) {
   const dx = Math.sin(f.yaw) - 2 * into * nx, dz = -Math.cos(f.yaw) - 2 * into * nz;
   f.away = Math.atan2(dx + nx * 0.5, -(dz + nz * 0.5));
   f.knockX = nx * 6; f.knockZ = nz * 6;
-  f.dazed = DAZE; f.jolt = 1; f.bumps++; f.beat = 0; f.speed = MIN_SPEED; f.pitch = 0.3; f.passing = false; f.near = 0;
+  f.dazed = DAZE; f.jolt = 1; f.bumps++; f.beat = 0; f.steer = 0; f.speed = MIN_SPEED; f.pitch = 0.3; f.passing = false; f.near = 0;
 }
 
 function tumble(f: Flight, world: Surroundings, dt: number) {
@@ -194,7 +203,7 @@ function touch(f: Flight, world: Surroundings, flap: boolean, dt: number) {
   f.y = floor;
   if (flap) f.pitch = Math.max(f.pitch, 0.15);
   else if (f.speed > SCRAPE) { f.pitch = Math.max(f.pitch, 0.04); f.speed -= 12 * dt; f.jolt = Math.max(f.jolt, 0.35); }
-  else { f.perched = true; f.jolt = Math.max(f.jolt, f.speed / 40); f.speed = Math.min(f.speed, 5); f.passing = false; }
+  else { f.perched = true; f.jolt = Math.max(f.jolt, f.speed / 40); f.passing = false; }
 }
 
 /** Something close at speed is a near miss; getting past it gives a small push. */
