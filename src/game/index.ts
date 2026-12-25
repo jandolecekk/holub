@@ -345,7 +345,7 @@ class Game implements GameSystem {
       if (this.phase !== 'flying') return;
       const hit = this.round.hit(event);
       if (!hit) return;
-      this.hud.hit(hit); this.sound.hit(hit.kind); this.reporter.assign(hit);
+      this.hud.hit(hit, this.round.comboSeconds); this.sound.hit(hit.kind); this.reporter.assign(hit);
       if (this.round.waiting) this.startClock();
       this.praise(this.campaign.hit(hit, this.round));
     });

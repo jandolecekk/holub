@@ -22,7 +22,9 @@
 /* The way on and the way back stay in reach while the rest scrolls, unless large text would leave no room for the rest. */
 #menu .deeds { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.75rem; margin-top: auto; padding: 1.5rem 0 0.75rem; }
 @container menu (min-height: 20rem) {
-  #menu .deeds { position: sticky; bottom: 0; z-index: 2; background: linear-gradient(#17111a00, var(--dark) 1.25rem); }
+  #menu .deeds { position: sticky; bottom: 0; z-index: 2; }
+  /* Hides what scrolls under the buttons, without a hard edge against the picture. */
+  #menu .deeds::before { content: ""; position: absolute; inset: 0 -5rem 0 -6rem; z-index: -1; background: var(--dark); mask: linear-gradient(#0000, #000 1.25rem) intersect, linear-gradient(90deg, #000 72%, #0000); }
 }
 /* What was said last, as a subtitle in the pigeon's half, so it never covers a button. */
 #menu-said { position: fixed; z-index: 2; right: var(--edge); bottom: calc(max(var(--bar), var(--foot, 0px)) + 1rem); max-width: min(26rem, 44vw); margin: 0; padding: 0.4rem 1rem; background: var(--shade); font-size: 1.1875rem; pointer-events: none; }
