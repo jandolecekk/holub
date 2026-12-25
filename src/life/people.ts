@@ -8,20 +8,22 @@ import { PeopleMesh, REACH, type Cast } from './person-model.ts';
 import { Props, type Prop } from './props.ts';
 import { between, pick } from './random.ts';
 
-export type Mood = 'calm' | 'look' | 'startled' | 'angry' | 'run' | 'umbrella' | 'photo' | 'cheer' | 'duck' | 'wipe' | 'blame' | 'shrug' | 'sleeve' | 'talk';
+export type Mood = 'calm' | 'look' | 'startled' | 'angry' | 'run' | 'umbrella' | 'photo' | 'cheer' | 'duck' | 'wipe' | 'blame' | 'shrug' | 'sleeve' | 'talk' | 'despair';
 export type Role = 'tourist' | 'terrace' | 'wedding';
 
 /** What someone does all the time: a guide with a group, washing a car, being the bride. */
 export type Duty = 'guide' | 'sponge' | 'veil' | null;
 /** How someone strolls when nothing happens. */
 type Style = 'walk' | 'pockets' | 'texting' | 'snack' | 'handL' | 'handR';
+/** What someone does while standing still. */
+type Still = 'photo' | 'read' | 'munch' | 'show' | 'idle';
 /** People who came together. They stop together and take the same turns. */
-export interface Party { id: number; guided: boolean; leader: Person | null; pause: number; turns: Map<string, { walk: number; distance: number; direction: 1 | -1 }>; hits: number }
+export interface Party { id: number; guided: boolean; leader: Person | null; pause: number; turns: Map<string, { walk: number; distance: number; direction: 1 | -1 }>; hits: number; /** Seconds until a guided group opens its umbrellas, once somebody was hit. */ opensIn: number; opened: boolean }
 
 export interface Person {
   x: number; y: number; z: number; yaw: number; home: number;
   /** Index into the cast. */
-  body: number; role: Role; look: PersonLook; colors: Float32Array | null; duty: Duty; style: Style; wears: Prop[]; id: number; hits: number; /** The restaurant of a guest or a waiter. */ site: number | null; party: Party | null; /** Whom to look at while blaming or listening. */ facing: Person | null; blames: Person | null; scale: number; seated: boolean;
+  body: number; role: Role; look: PersonLook; colors: Float32Array | null; duty: Duty; style: Style; still: Still; wears: Prop[]; id: number; hits: number; /** The restaurant of a guest or a waiter. */ site: number | null; party: Party | null; /** Whom to look at while blaming or listening. */ facing: Person | null; blames: Person | null; scale: number; seated: boolean;
   mood: Mood; moodLeft: number; then: Mood[]; splatLeft: number;
   motion: Motion; /** 0 to 1 through the motion. */ phase: number; before: number; blend: number; lastX: number; lastZ: number;
   grown: number;
@@ -58,7 +60,7 @@ export function createPerson(role: Role, at: { x: number; y: number; z: number; 
   const wears: Prop[] = [], roll = Math.random();
   if (role === 'tourist') { if (roll < 0.26) wears.push('backpack'); else if (roll < 0.46) wears.push('tote'); if (Math.random() < 0.13) wears.push('camera'); }
   return {
-    x: at.x, y: at.y, z: at.z, yaw: at.yaw, home: at.yaw, body: change.body ?? deal(), role, look: randomLook(), colors: null, duty: null, style: 'walk', wears, id: ++ids, hits: 0, site: null, party: null, facing: null, blames: null, scale: between(0.94, 1.06), seated: false,
+    x: at.x, y: at.y, z: at.z, yaw: at.yaw, home: at.yaw, body: change.body ?? deal(), role, look: randomLook(), colors: null, duty: null, style: 'walk', still: pick(['photo', 'read', 'munch', 'show']), wears, id: ++ids, hits: 0, site: null, party: null, facing: null, blames: null, scale: between(0.94, 1.06), seated: false,
     mood: 'calm', moodLeft: 0, then: [], splatLeft: 0, motion: 'idle', phase: Math.random(), before: 0, blend: 1, lastX: at.x, lastZ: at.z, grown: 1, walk: null, hidden: false, ...change,
   };
 }
@@ -101,6 +103,7 @@ export class People {
       this.near.push(p);
     }
     for (const p of this.standing) if (!p.hidden && (p.x - f.x) ** 2 + (p.z - f.z) ** 2 < RANGE ** 2) this.near.push(p);
+    if (this.wetFor > 0) { this.wetFor -= dt; for (const p of this.walkers) if (p.mood === 'umbrella') p.moodLeft = Math.max(p.moodLeft, 0.5 + (p.id % 10) * 0.3); else if (p.mood === 'calm' && Math.random() < dt) setMood(p, 'umbrella', 3); }
     this.mesh.begin(); this.props.begin();
     for (const p of this.near) this.act(p, dt, f);
     this.mesh.end(); this.props.end();
@@ -120,10 +123,15 @@ export class People {
     const start = this.starts[low];
     // New people appear far away, where nobody notices.
     if (!anywhere && Math.hypot(start.x - f.x, start.z - f.z) < 110) return;
-    const kind = this.net.walks[start.walk].kind, guided = kind !== 'path' && kind !== 'lane' && Math.random() < 0.03, pair = !guided && Math.random() < 0.3;
-    const size = guided ? 9 : pair ? 2 : pick([1, 1, 1, 2, 3]), direction = Math.random() < 0.5 ? 1 : -1, speed = guided ? 0.6 : pair ? between(0.45, 0.75) : between(0.45, 1.25);
+    this.join(start, anywhere, false);
+  }
+
+  /** Puts a new person, couple or group on a path. */
+  private join(start: WalkStart, anywhere: boolean, tour: boolean) {
+    const kind = this.net.walks[start.walk].kind, guided = tour || (kind !== 'path' && kind !== 'lane' && Math.random() < 0.03), pair = !guided && Math.random() < 0.3;
+    const size = tour ? 12 : guided ? 9 : pair ? 2 : pick([1, 1, 2, 2, 3]), direction = Math.random() < 0.5 ? 1 : -1, speed = guided ? 0.6 : pair ? between(0.45, 0.75) : between(0.45, 1.25);
     const wide = kind === 'bridge' ? 3.4 : kind === 'street' ? 2 : kind === 'square' ? 1.5 : 0.8, side = between(-wide, wide);
-    const party: Party | null = size > 1 ? { id: ++ids, guided, leader: null, pause: 0, turns: new Map(), hits: 0 } : null;
+    const party: Party | null = size > 1 ? { id: ++ids, guided, leader: null, pause: 0, turns: new Map(), hits: 0, opensIn: 0, opened: false } : null;
     // Nobody close by has the same body.
     const taken = this.walkers.filter((p) => Math.hypot(p.x - start.x, p.z - start.z) < 14).map((p) => p.body);
     for (let k = 0; k < size && this.walkers.length < WALKERS; k++) {
@@ -180,7 +188,7 @@ export class People {
     }
     if (!this.place(p)) { w.distance = before; w.direction = w.direction > 0 ? -1 : 1; w.turns++; return; }
     w.turns = Math.max(0, w.turns - dt * 0.2);
-    if (p.mood === 'calm' && (!group || group.leader === p) && Math.random() < dt * (walk.kind === 'bridge' || walk.kind === 'square' ? 0.07 : 0.02)) { if (group) group.pause = group.guided ? between(9, 16) : between(4, 10); else w.pause = between(4, 10); }
+    if (p.mood === 'calm' && (!group || group.leader === p) && Math.random() < dt * (walk.kind === 'bridge' || walk.kind === 'square' ? 0.07 : 0.02)) { if (group) group.pause = group.guided ? between(9, 16) : between(4, 9); else { w.pause = between(3, 7); p.still = pick(['photo', 'photo', 'read', 'munch', 'show']); } }
   }
 
   private act(p: Person, dt: number, f: Flight) {
@@ -231,7 +239,7 @@ export class People {
         if (going) return p.style;
         if (!p.walk) return 'idle';
         // Standing still: listening to the guide, taking pictures, chatting, eating.
-        return p.party?.guided ? (p.id % 3 ? 'idle' : 'photo') : p.party ? (p.party.leader === p ? 'photo' : 'talk') : p.id % 3 ? 'photo' : 'idle';
+        return p.party?.guided ? ((['idle', 'photo', 'show', 'read'] as const)[p.id % 4]) : p.party ? (p.party.leader === p ? (p.id % 2 ? 'photo' : 'show') : 'talk') : p.still;
       case 'look': return 'look';
       case 'photo': return 'film';
       case 'startled': return 'startled';
@@ -245,6 +253,7 @@ export class People {
       case 'shrug': return 'shrug';
       case 'sleeve': return 'sleeve';
       case 'talk': return 'talk';
+      case 'despair': return 'despair';
     }
   }
   private follower(party: Party): Person | null { return this.near.find((p) => p.party === party && p !== party.leader) ?? null; }
@@ -252,8 +261,8 @@ export class People {
 
   /** Puts phones, umbrellas and the rest where the hand or the head is right now. */
   private carry(p: Person, frame: number, size: number, distance: number) {
-    const phone = (p.motion === 'photo' || p.motion === 'film' || p.motion === 'texting' || p.motion === 'sleeve') && distance < REACH[1], umbrella = p.mood === 'umbrella' && !p.seated && p.blend > 0.6;
-    const worn = distance < REACH[1] * 1.6 && p.wears.length > 0, snack = p.motion === 'snack' && distance < REACH[1];
+    const phone = (p.motion === 'photo' || p.motion === 'film' || p.motion === 'texting' || p.motion === 'read' || p.motion === 'sleeve') && distance < REACH[1], umbrella = p.mood === 'umbrella' && !p.seated && p.blend > 0.6;
+    const worn = distance < REACH[1] * 1.6 && p.wears.length > 0, snack = (p.motion === 'snack' || p.motion === 'munch') && distance < REACH[1];
     if (!phone && !umbrella && !worn && !snack && !p.duty && p.splatLeft <= 0) return;
     person.compose(at.set(p.x, p.y, p.z), turned.setFromAxisAngle(UP, -p.yaw), scale.setScalar(size));
     const joints = this.mesh.cast.bodies[p.body].joints;
@@ -316,7 +325,7 @@ export class People {
   /** Who is hit answers in a few steps. Returns the neighbour who gets the blame, if any. */
   hit(p: Person): Person | null {
     p.splatLeft = 60; p.hits++;
-    if (p.party) p.party.hits++;
+    if (p.party) { p.party.hits++; if (p.party.guided && !p.party.opened && p.party.opensIn <= 0) p.party.opensIn = 9; }
     let suspect: Person | null = null;
     if (!p.seated && p.role === 'tourist') for (const other of this.near) if (other !== p && !other.seated && !other.hidden && Math.hypot(other.x - p.x, other.z - p.z) < 3.2 && Math.abs(other.y - p.y) < 1) { suspect = other; break; }
     if (suspect && Math.random() < 0.55) {
@@ -330,6 +339,35 @@ export class People {
     return null;
   }
 
+  /** Tour groups whose patience has run out open their umbrellas together. */
+  openUmbrellas(dt: number, opened: (party: Party) => void) {
+    for (const p of this.walkers) {
+      const { party } = p;
+      if (!party?.guided || party.leader !== p || party.opened || party.opensIn <= 0) continue;
+      party.opensIn -= dt;
+      if (party.opensIn > 0 && party.hits < 4) continue;
+      party.opened = true;
+      for (const member of this.walkers) if (member.party === party) setMood(member, 'umbrella', between(18, 26));
+      opened(party);
+    }
+  }
+  /** Some spots on the paths around, for puddles. */
+  spots(count: number): { x: number; y: number; z: number }[] { return this.starts.length ? Array.from({ length: count }, () => { const s = pick(this.starts.filter((_, i) => i % 7 === Math.floor(Math.random() * 7))) ?? this.starts[0]; return { x: s.x, y: this.footing.floor(s.x, s.z), z: s.z }; }) : []; }
+
+  /** Rain: whoever walks here puts an umbrella up, one after another. */
+  rain(seconds: number) { for (const p of this.walkers) if (p.mood === 'calm') setMood(p, Math.random() < 0.85 ? 'look' : 'run', between(0.3, 2.2), 'umbrella'); this.wetFor = seconds; }
+  private wetFor = 0;
+
+  /** A tour group steps out ahead of the pigeon. Returns where, or null when there is no room. */
+  bringTour(f: Flight): { x: number; y: number; z: number } | null {
+    const sin = Math.sin(f.yaw), cos = Math.cos(f.yaw), choice = this.starts.filter((s) => { const dx = s.x - f.x, dz = s.z - f.z, front = dx * sin - dz * cos; return s.weight >= 3 && front > 45 && front < 130 && Math.abs(dx * cos + dz * sin) < front * 0.5; });
+    if (!choice.length) return null;
+    const start = pick(choice), before = this.walkers.length;
+    this.walkers.length = Math.min(before, WALKERS - 12);
+    this.join(start, false, true);
+    return { x: start.x, y: this.footing.floor(start.x, start.z), z: start.z };
+  }
+
   /** Everyone around looks up. `delight` is the chance of taking pictures and not cover. */
   alarm(x: number, y: number, z: number, reach: number, delight: number, except: Person | null): Person[] {
     const seen: Person[] = [];
@@ -337,6 +375,8 @@ export class People {
       const d = Math.hypot(p.x - x, p.z - z);
       if (p === except || d > reach || Math.abs(p.y - y) > 25 || p.mood === 'startled' || p.mood === 'angry' || p.mood === 'blame' || p.mood === 'shrug' || p.then.includes('shrug') || p.then.includes('blame')) continue;
       seen.push(p);
+      // A tour group keeps staring until the guide has had enough.
+      if (p.party?.guided && !p.party.opened) { setMood(p, 'look', between(0.5, 1.3), pick(['look', 'photo'] as const)); continue; }
       const next: Mood = Math.random() < delight ? pick(['photo', 'cheer'] as const) : d < 4 && !p.seated ? pick(['run', 'umbrella'] as const) : pick(['umbrella', 'look', 'photo'] as const);
       setMood(p, 'look', between(0.5, 1.3), next);
     }

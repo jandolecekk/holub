@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { emit, type FoodKind, type GameEvents, type TargetKind } from '../game/events.ts';
+import { emit, type StreetSurprise, type FoodKind, type GameEvents, type TargetKind } from '../game/events.ts';
 import type { GameContext, GameSystem } from '../systems.ts';
 import { ahead, bend, choose, Launch, type Aim } from './aiming.ts';
 import { fall, predict, type Body, type Contact, type Segment } from './ballistics.ts';
@@ -7,6 +7,7 @@ import { Bubbles } from './bubbles.ts';
 import { Cars, type Car } from './cars.ts';
 import { CityTrace } from './city-trace.ts';
 import { CloseUp } from './close-up.ts';
+import { findPenguins, LETTER_SECONDS, Pass, planLetter, Ride, roofAt, type Letter } from './errands.ts';
 import { Flock } from './flock.ts';
 import { Food, type FoodName } from './food.ts';
 import { Footing } from './footing.ts';
@@ -17,6 +18,9 @@ import { loadModels, type Models } from './models.ts';
 import { createPerson, People, setMood, type Person } from './people.ts';
 import { loadCast, type Cast } from './person-model.ts';
 import { loadRoutes, type Routes } from './routes.ts';
+import { FEET, setMovingRoofs, type Flight } from '../pigeon/flight.ts';
+import { Shower } from './shower.ts';
+import { box, join, piece, tube } from './shapes.ts';
 import { patchOn, Skin } from './skin.ts';
 import { Splats } from './splats.ts';
 import { Statues, type StatueZone } from './statues.ts';
@@ -48,6 +52,12 @@ let landingMark = true;
 export function setLandingMark(on: boolean): void { landingMark = on; }
 
 let current: Life | null = null;
+/** Starts something unusual near the pigeon. Returns false when there is no room for it here. */
+export function startSurprise(kind: StreetSurprise): boolean { return current?.surprise(kind) ?? false; }
+let letterOut = false;
+/** Puts the letter for the Castle on Old Town Square, or takes it away. Off until a task asks for it. */
+export function setLetter(on: boolean): void { letterOut = on; if (!on) current?.recallLetter(); }
+
 /** The nearest person in a narrow fan ahead, at the place where they will be in 1.5 s. Null when nobody is there or nothing is loaded yet. */
 export function targetAhead(x: number, z: number, yaw: number, reach: number): { x: number; z: number } | null { return current?.ahead(x, z, yaw, reach) ?? null; }
 
@@ -83,6 +93,8 @@ class Life {
   private readonly blobs: THREE.InstancedMesh; private readonly mark = new LandingMark();
   private readonly launch = new Launch(); private aimed: Body | null = null; private held: object | null = null; private readonly counts = new Map<string, number>();
   private sincePause = PAUSE;
+  private readonly penguins: Pass | null; private readonly penguinsAt: { x: number; y: number; z: number } | null; private readonly ride = new Ride<TramCar>(); private readonly letter: Letter | null;
+  private readonly envelope = envelopeMesh(); private readonly goal = goalMesh(); private readonly shower = new Shower();
 
   constructor(context: GameContext, routes: Routes, cast: Cast, models: Models) {
     this.context = context; this.quiet = routes.quiet;
@@ -102,6 +114,9 @@ class Life {
     this.wedding = new Wedding(layout.weddings, this.people, footing);
     this.flocks = new Flock(net, footing, heights);
     this.flocks.onBurst = (at) => emit('flock', { x: at.x, y: at.y, z: at.z, count: at.count });
+    this.penguinsAt = findPenguins(city, footing); this.penguins = this.penguinsAt && new Pass(this.penguinsAt);
+    this.letter = planLetter(routes, footing);
+    setMovingRoofs((x, z) => roofAt(this.roofs(), x, z));
     this.food = new Food(net, layout.tables, footing, models);
 
     this.blobs = new THREE.InstancedMesh(dropGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, envMapIntensity: 1.3 }), MAX_FALLING * (TRAIL.length + 1));
@@ -112,7 +127,7 @@ class Life {
     const { group } = this;
     group.name = 'life';
     this.bubbles = new Bubbles(group);
-    group.add(this.people.group, this.cars.group, this.trams.group, this.terraces.group, this.wedding.group, this.food.group, this.flocks.group, this.splats.group, this.blobs, this.mark.group, this.closeUp.mesh, this.closeUp.probe);
+    group.add(this.people.group, this.cars.group, this.trams.group, this.terraces.group, this.wedding.group, this.food.group, this.flocks.group, this.envelope, this.goal, this.shower.group, this.splats.group, this.blobs, this.mark.group, this.closeUp.mesh, this.closeUp.probe);
     scene.add(group);
     // Done once ahead of time, because the first look at the whole city is slow.
     this.skin.patch({ t: 0, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, water: false }, new THREE.Vector3(0, -1, 0), 1);
@@ -124,7 +139,8 @@ class Life {
     this.people.focus = this.closeUp.showing ? this.closeUp.at : null;
     this.people.update(dt, f);
     this.trams.update(dt);
-    this.cars.update(dt, f, this.inTheWay, (car) => { for (const stain of car.stains) this.splats.wipe(stain); });
+    this.errands(dt, f);
+    this.cars.update(dt, f, this.inTheWay, (car) => { for (const stain of car.stains) this.splats.wipe(stain); emit('washed', { target: car.id, x: car.x, y: car.y, z: car.z }); });
     for (const car of this.cars.traffic.cars) if (car.honk) this.honk(car);
     this.flocks.update(dt, f);
     this.terraces.update(f.x, f.z);
@@ -151,11 +167,46 @@ class Life {
     this.closeUp.enabled = closeUps;
     const marked = this.mark.group.visible;
     this.mark.group.visible = false; // the ring belongs to the player's view only
-    this.bubbles.face(this.closeUp.camera.position, 0.36);
+    this.closeUp.camera.updateMatrixWorld();
+    this.bubbles.face(this.closeUp.camera, 0.36);
     this.closeUp.update(dt, this.context.scene);
-    this.bubbles.face(f);
+    if (this.closeUp.main) this.bubbles.face(this.closeUp.main, 0.2);
     this.mark.group.visible = marked;
   }
+
+  private *roofs(): Generator<TramCar> { for (const tram of this.trams.trams) yield* tram.cars; }
+
+  /** Penguins, tram rides, the letter, tour groups and the weather. */
+  private errands(dt: number, f: Flight) {
+    if (this.penguins?.update(f)) emit('pass', { who: 'penguins', ...this.penguinsAt! });
+    const { ride, letter } = this, before = ride.on, change = ride.update(f, this.roofs(), FEET, dt);
+    if (change) { const car = (ride.on ?? before)!, tram = this.trams.trams.find((t) => t.cars.includes(car))!; emit('ride', { line: tram.track.line, target: tram.id, seconds: Math.floor(ride.seconds), over: change === 'end' }); }
+    if (letter && (letterOut || letter.carried)) {
+      const news = letter.update(f, dt);
+      if (news) emit('letter', { state: news, seconds: Math.min(LETTER_SECONDS, news === 'taken' ? 0 : letter.last), x: f.x, y: f.y, z: f.z });
+    }
+    const shown = letter !== null && (letter.carried || (letterOut && letter.waiting));
+    this.envelope.visible = shown; this.goal.visible = shown && letter!.carried;
+    if (shown) {
+      // On the paving it lies with one corner up; on the way it hangs under the feet.
+      if (letter!.carried) { this.envelope.position.set(f.x, f.y - 0.3, f.z); this.envelope.rotation.set(0.5, -f.yaw, 0); this.envelope.scale.setScalar(1); }
+      else { this.envelope.position.set(letter!.from.x, letter!.from.y + 0.12, letter!.from.z); this.envelope.rotation.set(-1.2, 0.6, 0); this.envelope.scale.setScalar(2.4); }
+      this.goal.position.set(letter!.to.x, letter!.to.y + 0.1, letter!.to.z);
+    }
+    this.people.openUmbrellas(dt, (party) => { emit('umbrellas', { group: party.id, hits: party.hits }); if (party.leader) this.speakPerson('guide', party.leader); });
+    this.shower.update(dt);
+  }
+
+  surprise(kind: StreetSurprise): boolean {
+    const f = this.context.flight();
+    let at: { x: number; y: number; z: number } | null = null;
+    if (kind === 'wedding') at = this.wedding.bring(f);
+    else if (kind === 'tour') at = this.people.bringTour(f);
+    else if (!this.shower.raining) { this.shower.start(24, this.people.spots(46)); this.people.rain(22); at = f; }
+    if (at) emit('surprise', { kind, x: at.x, y: at.y, z: at.z });
+    return at !== null;
+  }
+  recallLetter() { this.letter?.drop(); }
 
   ahead(x: number, z: number, yaw: number, reach: number) { return ahead(x, z, yaw, reach, this.people.soon(1.5)); }
 
@@ -298,7 +349,7 @@ class Life {
         this.cars.startAlarm(car);
         this.speak('car', () => ({ x: car.x, y: car.y + 1.7, z: car.z }));
         const times = this.count('car', car.id);
-        if (owner) { setMood(owner, 'startled', 0.8, ['angry', 'wipe']); setTimeout(() => this.speakPerson(times > 1 ? 'ownerAgain' : 'owner', owner), 900); car.washIn = 9; }
+        if (owner) { setMood(owner, 'startled', 0.8, times > 1 ? ['despair', 'angry'] : ['angry']); setTimeout(() => this.speakPerson(times > 1 ? 'ownerAgain' : 'owner', owner), 900); car.washIn = 19; }
         this.witness(at, 14, 0.4, owner);
         const rewashed = car.rewashed;
         car.rewashed = false;
@@ -349,7 +400,7 @@ class Life {
     if (person.role === 'wedding') { this.wedding.celebrate(person); this.confetti({ t: 0, ...at, nx: 0, ny: 1, nz: 0, water: false }); }
     this.witness(at, 11, 0.35, person, suspect);
     const site = person.site ?? undefined;
-    this.hit(person.role, null, at, person.role === 'terrace' ? { site, target: site, times: site === undefined ? person.hits : this.count('terrace', site) } : { target: person.id, times: person.hits, unseen, group: party?.guided ? party.id : undefined });
+    this.hit(person.role, null, at, person.role === 'terrace' ? { site, target: site, times: site === undefined ? person.hits : this.count('terrace', site) } : { target: person.id, times: person.hits, unseen, group: party?.guided ? party.id : undefined, groupHits: party?.guided ? party.hits : undefined });
   }
 
   /** How often the same thing was hit, this time included. */
@@ -388,4 +439,26 @@ function dropGeometry(): THREE.BufferGeometry {
   const g = new THREE.LatheGeometry(profile.reverse(), 10), p = g.attributes.position, colors: number[] = [], color = new THREE.Color();
   for (let i = 0; i < p.count; i++) { const mud = Math.max(0, 1 - Math.abs(p.getY(i) + 0.75) * 1.4) * (0.5 + 0.5 * Math.sin(p.getX(i) * 5 + 1)); color.set(0xeeebdd).lerp(new THREE.Color(0x5b5e42), mud * 0.8).toArray(colors, i * 3); }
   return g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+}
+
+/** A cream envelope with its flap and a red seal, a little larger than life. */
+function envelopeMesh(): THREE.Mesh {
+  const flap = new THREE.Shape([new THREE.Vector2(-0.14, 0.09), new THREE.Vector2(0.14, 0.09), new THREE.Vector2(0, -0.01)]);
+  const mesh = new THREE.Mesh(join([piece(box(0.28, 0.18, 0.012), 0xe9dfc6), piece(new THREE.ShapeGeometry(flap).translate(0, 0, 0.008), 0xcbbd9b), piece(tube(0.02, 0.02, 0.008, 0, 0, 0, 12).rotateX(Math.PI / 2).translate(0, 0.005, 0.012), 0x8d1d1c)]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
+  mesh.castShadow = true; mesh.visible = false; mesh.name = 'letter';
+  return mesh;
+}
+
+/** Where the letter should go: a ring on the ground and a faint pillar of light that can be seen across the river. */
+function goalMesh(): THREE.Group {
+  const group = new THREE.Group(), light = (opacity: number) => new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity, depthWrite: false, fog: false, side: THREE.DoubleSide });
+  const pillar = light(0.3);
+  pillar.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUp = uv.y;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= pow(1.0 - vUp, 1.6);');
+  };
+  pillar.defines = { USE_UV: '' };
+  group.add(new THREE.Mesh(new THREE.RingGeometry(23.2, 24, 72).rotateX(-Math.PI / 2), light(0.6)), new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 130, 20, 1, true).translate(0, 65, 0), pillar));
+  group.visible = false; group.userData.playerOnly = true;
+  return group;
 }

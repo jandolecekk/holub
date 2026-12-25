@@ -75,6 +75,12 @@ const CLIPS = {
   blame: [16, 0.5, (at: number): Pose => ({ pelvis: [4, 0, -8], trunk: [8, 0, -12], head: [4, 0, wave(at) * 5], armL: { raise: -10, out: 30, bend: 90, inward: 50 }, armR: { raise: 82 + wave(at) * 7, out: 4, bend: 8, inward: 4 }, legL: { hip: -6, knee: 6, ankle: 8, out: 5 }, legR: { hip: 18, knee: 12, ankle: -4, out: 5 } })],
   /** Palms up: it was not me. */
   shrug: [24, 1.2, (at: number): Pose => { const up = 0.6 + 0.4 * wave(at); return { ...idle(at), trunk: [-3, 0, 0], head: [2, 10 * up, 0], armL: { raise: 12, out: 24 + 6 * up, bend: 96, inward: -48 }, armR: { raise: 12, out: 24 + 6 * up, bend: 96, inward: -48 } }; }],
+  /** Both hands on the head: not again. */
+  despair: [24, 1.6, (at: number): Pose => ({ pelvis: [10, 0, 0], trunk: [22, 0, wave(at) * 9], head: [20, 0, wave(at, 2) * 12], armL: { raise: 112, out: 44, bend: 122, inward: 34 }, armR: { raise: 112, out: 44, bend: 122, inward: 34 }, legL: { hip: 14, knee: 18, ankle: 4, out: 7 }, legR: { hip: 6, knee: 18, ankle: 12, out: 7 } })],
+  /** Things to do while standing: reading the phone, eating, showing something to nobody in particular. */
+  read: [24, 3.4, (at: number): Pose => ({ ...idle(at), head: [28, 0, wave(at) * 4], armL: hang(2 + wave(at) * 3, 24), armR: { raise: 26, out: 6, bend: 88, inward: 28 } })],
+  munch: [24, 2.2, (at: number): Pose => { const bite = Math.max(0, wave(at)) ** 0.5; return { ...idle(at), head: [2 + bite * 9, 0, wave(at, 1, 0.4) * 16], armR: { raise: 34 + bite * 18, out: 8, bend: 88 + bite * 38, inward: 24 + bite * 10 } }; }],
+  show: [32, 4.5, (at: number): Pose => { const up = Math.min(1, Math.max(0, wave(at) * 2 + 0.6)); return { ...idle(at), trunk: [-2, 0, 8 * up], head: [-6 * up, 0, 10 * up + wave(at, 1, 0.3) * 6], armR: { raise: 4 + 84 * up, out: 12 + 8 * up, bend: 14 - 8 * up, inward: 6 } }; }],
   /** Taking a picture of the own sleeve. */
   sleeve: [24, 3, (at: number): Pose => ({ ...idle(at), trunk: [5, 0, -14], head: [22, 0, -26], armL: { raise: 50 + wave(at) * 3, out: 26, bend: 34, inward: 26 }, armR: { raise: 46, out: 2, bend: 92, inward: 36 } })],
   /** Walking under an umbrella, or a guide holding one up. */
