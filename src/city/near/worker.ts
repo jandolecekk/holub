@@ -11,6 +11,12 @@ const get = async (url: string) => {
   return response.arrayBuffer();
 };
 
+/** Cells are gzipped. Some servers unpack them on the way, so look at the data. */
+async function plain(data: ArrayBuffer): Promise<ArrayBuffer> {
+  const [a, b] = new Uint8Array(data, 0, 2);
+  return a === 0x1f && b === 0x8b ? new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : data;
+}
+
 let canvas: OffscreenCanvas | undefined;
 async function pixels(webp: BlobPart): Promise<Level> {
   const picture = await createImageBitmap(new Blob([webp], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), { width, height } = picture;
@@ -34,7 +40,7 @@ self.onmessage = async ({ data: order }: MessageEvent<Order>) => {
       send({ id, layers }, [layers.buffer]);
       return;
     }
-    const packed = unpack(await get(order.cell)), pages: Level[] = [];
+    const packed = unpack(await plain(await get(order.cell))), pages: Level[] = [];
     for (const page of packed.pages) pages.push(await pixels(page.webp as Uint8Array<ArrayBuffer>));
     const cell = prepare(packed, pages, order.column, order.row);
     send({ id, cell }, [cell.position, cell.normal, cell.uv, cell.tint, cell.kind, ...cell.parts.map((p) => p.index), ...cell.pages.flat().map((l) => l.data)].map((a) => a.buffer));

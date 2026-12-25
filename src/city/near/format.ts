@@ -2,7 +2,7 @@
  * The near city: clean surfaces rebuilt by scripts/build-near.mjs, drawn instead of the photographed mesh close to the pigeon.
  * This file is the only thing the script and the game share. No three.js here, so it runs in Node.
  *
- * Coordinates are game metres. The area is cut into square cells of CELL metres; one cell is one file, `near/<column>_<row>.near`.
+ * Coordinates are game metres. The area is cut into square cells of CELL metres; one cell is one gzipped file, `near/<column>_<row>.near`.
  */
 export const CELL = 48;
 export const VERSION = 1;

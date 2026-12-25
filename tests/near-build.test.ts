@@ -22,7 +22,7 @@ test('surfaces, pictures, cuts and heights come back from the written files', { 
   const { sizes } = await out.write(url), index: NearIndex = JSON.parse(await readFile(new URL('near.json', url), 'utf8'));
   assert.deepEqual(index.cells.map((c) => [c.column, c.row]), [[10, -3], [11, -3]]);
   assert.equal(sizes[1].triangles, 6);
-  const file = await readFile(new URL('11_-3.near', url)), cell = unpack(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer);
+  const file = gunzipSync(await readFile(new URL('11_-3.near', url))), cell = unpack(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer);
   assert.equal(cell.pages.length, 1);
   // Both walls with the same picture read the same place on the page.
   const spots = [0, 1, 2].map((n) => [...cell.uv.slice(n * 8, n * 8 + 8)].join()); assert.equal(new Set(spots).size, 2);

@@ -73,7 +73,7 @@ export class Collector implements Out {
         const spot = spots.get(patch)!, page = pages[spot.page], uv = surface.uv!.map((v, i) => { const t = Math.max(0, Math.min(1, v)); return i % 2 ? (spot.y + t * patch.h) / page.height : (spot.x + t * patch.w) / page.width; });
         return { ...surface, uv, page: spot.page };
       });
-      const data = pack({ column, row, surfaces, pages });
+      const data = gzipSync(pack({ column, row, surfaces, pages }), { level: 9 }); // about half the size; the worker unzips
       if (data.length > BIGGEST) throw new Error(`Cell ${name} has ${(data.length / 1e6).toFixed(1)} MB, at most ${BIGGEST / 1e6} are allowed`);
       await writeFile(new URL(`${name}.near`, folder), data);
       index.cells.push({ column, row, bytes: data.length, low: +low.toFixed(2), high: +high.toFixed(2) });
