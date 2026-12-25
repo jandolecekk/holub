@@ -21,14 +21,13 @@ export class Sound {
   private bells: number[] = [];
 
   constructor() {
-    // Browsers ignore some keys, Escape for one, so keep trying until sound really runs.
+    // Browsers ignore some keys, Escape for one, and Firefox lets sound start with `click` but not yet with `pointerup`.
+    // An iPhone stops it again for every phone call. So any touch of the controls wakes it, for as long as the page is open.
     const wake = () => {
       this.start();
-      const { context } = this;
-      if (!context) return;
-      void context.resume().then(() => { if (context.state === 'running') for (const type of ['pointerup', 'keydown']) removeEventListener(type, wake, true); });
+      if (this.context && this.context.state !== 'running') this.context.resume().catch(() => {});
     };
-    for (const type of ['pointerup', 'keydown']) addEventListener(type, wake, true);
+    for (const type of ['pointerup', 'click', 'keydown']) addEventListener(type, wake, { capture: true, passive: true });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.mix.muteHidden) void this.context?.suspend(); else void this.context?.resume();
     });
