@@ -30,7 +30,7 @@ This is the default style on a computer, with Xbox names for the gamepad. Every 
 
 ## Run it
 
-Needs Node 24 and a browser with WebGL 2. The city data in the repository takes about 125 MB.
+Needs Node 24 and a browser with WebGL 2. The city data in the repository takes about 145 MB.
 
 ```bash
 npm install
@@ -43,7 +43,7 @@ npm run dev
 | `npm run build` | Checks types and builds into `dist` |
 | `npm run data` | Rebuilds the map, terrain and streets from open data |
 | `npm run data:photo` | Rebuilds the bundled part of the photographed city, after `npm run data` |
-| `npm run bench` | Flies a fixed line and measures frame times. Broken at the moment, see below |
+| `npm run bench` | Flies a fixed line and measures frame times |
 
 ## How it works
 
@@ -57,13 +57,12 @@ The whole picture, with a diagram: [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Version 0.2.0 rebuilt Charles Bridge and Old Town Square close up; [the changelog](CHANGELOG.md) lists every step.
+Version 0.3.0 rebuilt the whole of Karlova street, so the way from Charles Bridge to Old Town Square holds up close by; [the changelog](CHANGELOG.md) lists every step.
 
 Known limits:
-- Charles Bridge and Old Town Square are rebuilt. Everywhere else the city looks melted from low down.
-- Tried only in Chrome on a Mac. Safari, Firefox, Windows and real phones are not tested.
+- Charles Bridge, Karlova street and Old Town Square are rebuilt. Everywhere else the city looks melted from low down.
+- Played in Chrome on a Mac and checked in Firefox. Phones and gamepads were only simulated; Safari, Windows and real phones are not tested. [What was tested](docs/testing.md)
 - The sounds have not been tuned by ear yet.
-- `npm run bench` stops with an error since the evening light changed.
 
 Next steps are in the issues.
 

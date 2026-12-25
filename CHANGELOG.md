@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-25)
 
+The whole way from the bridge to the square close up, and streets that react.
+
+- The whole of Karlova street is rebuilt, from the bridge to the square: house fronts, the round chapel, St Clement, shops, lamps and paving. Nearly all fronts and shops are invented
+- Sound starts with the first click in Firefox and comes back after a phone call
+- Phones and small computers start with fewer downloads and lower quality, and city photos take a quarter of the memory on phones
+- The settings and the newspaper can be reached with a gamepad, and the newspaper has more room on a phone held sideways
+- The game says so when the browser lacks WebGL 2 or takes the graphics away
 - Narrow streets stay readable: their walls hand down some warm light, open places look as before
 - The title keeps bridge, sun and Castle in the picture in every window, phones included
 - Captions stand beside the pigeon or above its wings, so pigeon and landing mark stay free
@@ -17,6 +24,8 @@
 - River and town shadows are prepared about three seconds faster while loading
 - On a busy computer the rebuilt places come late less often: the photo leaves them connections and processors in flight
 - Checks on every push, credits for every outside asset, notes on how the game is built
+
+Known limits: loose scraps of the photo hang above roofs south of Karlova, some paving has light and dark marks and a few fronts look smeared. Cars drive and park in Karlova, which is a street for walking. The picture stops once for about 0.15 seconds at take-off. On a very busy computer the game several times did not finish loading. Away from the bridge, Karlova and the square the city still looks melted from low down. Not tried in Safari, on Windows, on real phones or with a real gamepad; nobody has listened to the sound yet.
 
 ## 0.2.0 (2026-12-25)
 
