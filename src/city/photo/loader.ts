@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { streaming } from './options.ts';
 import type { Shape } from './shape.ts';
 import type { MeshSource, Tile } from './tree.ts';
+
+interface Packed { id: number; width: number; height: number; blocks: Uint8Array<ArrayBuffer>; error?: string }
 
 /** Downloads and unpacks the shape and the photo of single tiles. */
 export class TileLoader {
@@ -13,6 +16,13 @@ export class TileLoader {
   private readonly workers = [0, 1].map(() => {
     const worker = new Worker(new URL('./shape-worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }: MessageEvent<{ id: number; shape: Shape }>) => { this.waiting.get(data.id)?.(data.shape); this.waiting.delete(data.id); };
+    return worker;
+  });
+
+  private readonly pictures = new Map<number, (answer: Packed) => void>();
+  private readonly packers = streaming.photos !== 'bc1' ? [] : [0, 1, 2].map(() => {
+    const worker = new Worker(new URL('./picture-worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data }: MessageEvent<Packed>) => { this.pictures.get(data.id)?.(data); this.pictures.delete(data.id); };
     return worker;
   });
 
@@ -34,11 +44,20 @@ export class TileLoader {
 
   async texture(tile: Tile, signal: AbortSignal): Promise<THREE.Texture> {
     const data = tile.local ? (await this.bundled(tile, signal)).photo : await this.get(`${this.source.url}/nodes/${tile.texture}/textures/0`, signal);
+    if (streaming.photos === 'bc1') return this.packed(data);
     const texture = new THREE.Texture(await createImageBitmap(new Blob([data], { type: 'image/jpeg' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) as never);
-    texture.colorSpace = THREE.SRGBColorSpace; texture.flipY = false;
+    texture.colorSpace = streaming.photos === 'linear' ? THREE.NoColorSpace : THREE.SRGBColorSpace; texture.flipY = false;
     // The photo is cut into small pieces with black between them; mipmaps would drag that black in.
     texture.generateMipmaps = false; texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
+    return texture;
+  }
+
+  private async packed(jpeg: ArrayBuffer) {
+    const id = this.nextId++, { width, height, blocks, error } = await new Promise<Packed>((resolve) => { this.pictures.set(id, resolve); this.packers[id % this.packers.length].postMessage({ id, jpeg }, [jpeg]); });
+    if (error) throw new Error(error);
+    const texture = new THREE.CompressedTexture([{ data: blocks, width, height }], width, height, THREE.RGBA_S3TC_DXT1_Format);
+    texture.colorSpace = THREE.SRGBColorSpace; texture.generateMipmaps = false; texture.minFilter = texture.magFilter = THREE.LinearFilter; texture.needsUpdate = true;
     return texture;
   }
 

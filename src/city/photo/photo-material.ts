@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { TileMaterial } from './photo-mesh.ts';
 import type { Grid, Tile } from './tree.ts';
+import { streaming } from './options.ts';
 import { noiseTexture } from '../noise.ts';
 
 export interface PhotoSurroundings {
@@ -19,11 +20,11 @@ export function photoMaterial(world: PhotoSurroundings, grid: Grid) {
     uGrid: { value: new THREE.Vector4(Math.cos(grid.angle), Math.sin(grid.angle), grid.u, grid.v) },
   };
   return (tile: Tile, map: THREE.Texture): TileMaterial => {
-    const mask = new Uint32Array(8).fill(0xffffffff), side = grid.side * 2 ** (10 - tile.depth), square = new THREE.Vector3(tile.column * side, tile.row * side, side);
+    const mask = new Uint32Array(8).fill(0xffffffff), side = grid.side * 2 ** (10 - tile.depth), cells = new Uint32Array(64), square = new THREE.Vector3(tile.column * side, tile.row * side, side);
     // Lambert: the sky light is worked out below, more cheaply than from the environment picture.
     const material = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide });
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, shared, { uMaskA: { value: mask.subarray(0, 4) }, uMaskB: { value: mask.subarray(4) }, uSquare: { value: square } });
+      Object.assign(shader.uniforms, shared, { uMaskA: { value: mask.subarray(0, 4) }, uMaskB: { value: mask.subarray(4) }, uCells: { value: cells }, uSquare: { value: square } });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWorld; varying vec3 vUp;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorld = (modelMatrix * vec4(position, 1.0)).xyz; vUp = normal;');
@@ -109,7 +110,22 @@ diffuseColor.rgb = grain(diffuseColor.rgb, normalize(vUp), max(length(dFdx(vWorl
           }
           #include <opaque_fragment>`);
     };
+    const before = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, renderer) => {
+      before(shader, renderer);
+      if (streaming.photos === 'linear') shader.fragmentShader = shader.fragmentShader
+        .replace('vec3 photoAt(vec2 uv) {', 'vec3 dot3(vec2 uv) { vec3 c = texture2D(map, uv).rgb; return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }\n vec3 photoAt(vec2 uv) {')
+        .replace('vec3 middle = texture2D(map, uv).rgb', 'vec3 middle = dot3(uv)').replace('vec3 c = texture2D(map, uv + o).rgb', 'vec3 c = dot3(uv + o)');
+      if (streaming.fade > 0) shader.fragmentShader = shader.fragmentShader
+        .replace('uniform highp uvec4 uMaskA, uMaskB;', 'uniform highp uvec4 uCells[16];')
+        .replace(/int bit = cell[^]*?discard;/, `uint state = (uCells[cell.y][cell.x >> 2] >> uint((cell.x & 3) * 8)) & 255u;
+          if (state == 0u) discard;
+          if (state < 255u) { // 1 to 100 comes in, 101 to 200 goes out; both look at the same dots, so one of them always draws
+            float dots = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+            if (state <= 100u ? dots * 100.0 >= float(state) : dots * 100.0 < float(state) - 100.0) discard;
+          }`);
+    };
     material.customProgramCacheKey = () => 'photo';
-    return { material, mask };
+    return { material, mask, cells };
   };
 }
