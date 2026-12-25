@@ -14,7 +14,7 @@ A browser game in Czech and English, still in development. The buildings, bridge
 
 Drop things on tourists, statues, washed cars, trams, café tables and one wedding. Hitting different kinds in quick succession multiplies the points. You start with eight droppings; food in the streets gives you more. When the clock strikes nine, the evening paper writes about what you did.
 
-Besides that there are ten tasks, six more pigeons to earn, a daily edition that is the same for everyone, and a link to challenge a friend. Progress stays in your browser.
+Besides that there are fifteen tasks, six more pigeons to earn, a daily edition that is the same for everyone, and a link to challenge a friend. Progress stays in your browser.
 
 | | Keyboard and mouse | Gamepad | Touch |
 |---|---|---|---|
