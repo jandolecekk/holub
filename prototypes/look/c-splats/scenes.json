@@ -1,0 +1,6 @@
+{
+  "mesh-square-1500k": {"file": "mesh-square-1500k.spz", "position": [545, 0, -95], "area": [545, -95, 80], "test": "sampled from the photo mesh: frame cost only, not looks"},
+  "mesh-square-3000k": {"file": "mesh-square-3000k.spz", "position": [545, 0, -95], "area": [545, -95, 80], "test": "sampled from the photo mesh: frame cost only, not looks"},
+  "mesh-bridge-1500k": {"file": "mesh-bridge-1500k.spz", "position": [0, 0, 28], "area": [0, 28, 80], "test": "sampled from the photo mesh: frame cost only, not looks"},
+  "photos-square": {"file": "photos-square-7000.ply", "position": [527.3618, 13.1937, -163.2644], "quaternion": [0.382186, 0.062556, 0.921951, -0.005154], "scale": 9.955746, "area": [545, -95, 80], "test": "rough placement, about 10 m off by eye; mixed light"}
+}

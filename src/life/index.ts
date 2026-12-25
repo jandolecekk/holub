@@ -86,7 +86,8 @@ class Life {
 
   constructor(context: GameContext, routes: Routes, cast: Cast, models: Models) {
     this.context = context; this.quiet = routes.quiet;
-    this.skin = new Skin(context.scene, this.group);
+    const { near } = context.city;
+    this.skin = new Skin(context.scene, this.group, near ? (x, y, z) => near.hides(x, y, z) : undefined);
     this.splats = new Splats(this.skin);
     const { city, scene } = context, { heights } = city;
     const footing = new Footing(heights, city.map.water);

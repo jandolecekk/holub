@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { on } from '../game/events.ts';
 import { getOptions, getQuality } from '../game/settings.ts';
 import { HeightField } from './height-field.ts';
+import { openGates } from './near/gates.ts';
+import { overlayHeights } from './near/heights.ts';
+import type { NearCity } from './near/near-city.ts';
+import { openNear } from './near/open.ts';
 import { TileLoader } from './photo/loader.ts';
 import { photoMaterial } from './photo/photo-material.ts';
 import { PhotoMesh } from './photo/photo-mesh.ts';
@@ -43,6 +47,8 @@ export interface City {
   map: CityMap; heights: HeightField;
   /** The photographed city. It streams itself, sharper where the camera is. */
   photo: PhotoMesh;
+  /** Clean surfaces drawn instead of the photo close to the pigeon; null where they are not built. */
+  near: NearCity | null;
   /** Where the river is, and where nothing stands in it. */
   waterMasks: { near: THREE.Texture; open: THREE.Texture };
 }
@@ -55,18 +61,23 @@ export async function loadCity(base: string, renderer: THREE.WebGLRenderer, prog
   };
   const info: CityInfo = await (await request('city.json')).json();
   const load = async (file: string) => (await request(file)).arrayBuffer();
-  const [buildings, bridges, terrain, map, tops, bundle] = await Promise.all([
+  const [buildings, bridges, terrain, map, tops, bundle, opened] = await Promise.all([
     load(info.meshes.buildings.file), load(info.meshes.bridges.file), load(info.terrain.file),
     request(info.map).then((r) => r.json() as Promise<CityMap>),
     request('photo/heights.bin.gz').then(unzip), request('photo/tree.json.gz').then(unzip).then((data) => JSON.parse(new TextDecoder().decode(data)) as Bundle),
+    import.meta.env.DEV && new URLSearchParams(location.search).get('near') === '0' ? null : openNear(base, unzip),
   ]);
 
   const { width, depth } = info;
   const height = (v: number) => info.yMin + (v / 65535) * (info.yMax - info.yMin) - DATUM;
   const heights = new HeightField(width, depth, info.terrain.nx, info.terrain.nz, Float32Array.from(new Uint16Array(terrain), height));
   const buildingMesh = unpack(buildings, width, depth, height), bridgeMesh = unpack(bridges, width, depth, height);
-  heights.addBridges(bridgeMesh.positions, bridgeMesh.indices);
-  heights.setPhoto(new Uint16Array(tops));
+  const top = new Uint16Array(tops), near = opened?.near ?? null;
+  if (opened) overlayHeights(top, Math.ceil(width), opened.near.index.heights, opened.heights);
+  // Gates of the near city count as bridges for whoever flies or walks, but are no part of the solid bridges.
+  const gates = openGates(opened?.near.index.gates ?? [], heights, top), first = bridgeMesh.positions.length / 3;
+  heights.addBridges(Float32Array.from([...bridgeMesh.positions, ...gates.positions]), Uint32Array.from([...bridgeMesh.indices, ...gates.indices.map((i) => i + first)]));
+  heights.setPhoto(top);
   const source: MeshSource = { url: info.photo, bundle, bundleUrl: `${base}photo/tiles`, center: info.center, scale: info.scale, datum: DATUM };
   const { margin, water } = info.around, size = new THREE.Vector2(width, depth), farSize = new THREE.Vector2(width + margin * 2, depth + margin * 2);
   const waterMasks = { near: waterMask(map.water, map.weirs, width, depth, 2048), open: heights.openWater() };
@@ -77,8 +88,10 @@ export async function loadCity(base: string, renderer: THREE.WebGLRenderer, prog
   }, bundle.grid, packed), new TileLoader(source, packed));
   const tune = () => photo.tune(getOptions().download, getQuality());
   tune(); on('quality', tune); on('options', tune);
-  await photo.warmUp(width, depth, new THREE.Vector3(...START), new THREE.Vector3(...TARGET), progress);
-  return { photo, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, waterMasks };
+  photo.cut(near?.cuts ?? null);
+  const start = new THREE.Vector3(...START), shares = [0, near ? 0 : 1], report = (of: number) => (share: number) => { shares[of] = share; progress(near ? shares[0] * 0.75 + shares[1] * 0.25 : shares[0]); };
+  await Promise.all([photo.warmUp(width, depth, start, new THREE.Vector3(...TARGET), report(0)), near?.warmUp(start, report(1))]);
+  return { photo, near, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, waterMasks };
 }
 
 /** Some servers unpack .gz files on their own, so look at the data and not at the name. */
