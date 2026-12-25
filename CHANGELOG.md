@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Streets that react: rides on tram roofs, a car owner who washes again, a tour group with a guide, a letter for the Castle, showers with umbrellas
+- River and town shadows are prepared about three seconds faster while loading
+- Checks on every push, credits for every outside asset, notes on how the game is built
+
 ## 0.2.0 (2026-12-25)
 
 Prague close up, a menu worth staying in, and controls for everyone.
