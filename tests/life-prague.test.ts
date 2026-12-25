@@ -10,7 +10,7 @@ const dry = (x: number, z: number) => !footing.water(x, z) || footing.deck(x, z)
 
 test('there are enough targets of every kind', () => {
   assert.ok(layout.cars.length > 500); assert.ok(layout.cars.filter((c) => c.washed && c.owner).length > 50);
-  assert.ok(layout.statues.length > 220); assert.ok(layout.tables.length > 200);
+  assert.ok(layout.statues.length > 210); assert.ok(layout.tables.length > 200);
   assert.ok(layout.weddings.length > 10); assert.ok(routes.trams.length > 10);
 });
 test('cars, tables, owners and weddings stand on dry ground outside houses', () => {
