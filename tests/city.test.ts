@@ -9,7 +9,7 @@ function town() {
   heights.addBridges(Float32Array.from([...slab(10), ...slab(8)]), Uint32Array.of(0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7));
   const grid = new Uint16Array(100 * 100).fill(5000), set = (x: number, z: number, y: number) => { grid[(z + 50) * 100 + x + 50] = y === -Infinity ? 0 : (y + 50) * 100; };
   for (let x = -50; x < 50; x++) for (let z = -6; z < 6; z++) set(x, z, 10.2);
-  set(20, 30, 17); set(-20, 30, -Infinity);
+  set(10, 0, 8.2); set(20, 30, 17); set(-20, 30, -Infinity);
   heights.setPhoto(grid);
   return heights;
 }
@@ -22,6 +22,11 @@ test('a bridge carries from above and lets through from below, also at its edge'
     assert.ok(Math.abs(heights.surface(0.5, z, 20) - 10.2) < 0.02);
     assert.equal(heights.surface(0.5, z, 4), 0);
   }
+});
+test('a dip in the photographed deck still carries, and one can fly under it', () => {
+  const heights = town();
+  assert.ok(Math.abs(heights.surface(10.5, 0.5, 8.4) - 8.2) < 0.02);
+  assert.equal(heights.surface(10.5, 0.5, 4), 0);
 });
 test('the vault of a bridge is known, and only where one can pass', () => {
   assert.equal(town().vault(0.5, 0.5), 8);

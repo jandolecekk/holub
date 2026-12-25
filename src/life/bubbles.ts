@@ -33,22 +33,30 @@ export class Bubbles {
     for (const b of this.pool) if (b.sprite.visible && (b.age += dt) > LIFE) { b.sprite.visible = false; b.age = Infinity; }
   }
 
-  /** Sizes the bubbles for whoever looks next: they grow with distance so the text stays readable. */
-  face(viewer: { x: number; y: number; z: number }, share = 0.2) {
-    const placed: THREE.Sprite[] = [];
+  /** Sizes the bubbles for the camera that looks next: they grow with distance, and none covers another in the picture. */
+  face(camera: THREE.PerspectiveCamera, share: number) {
+    const placed: { left: number; right: number; bottom: number; top: number }[] = [], eye = camera.position, sideways = camera.projectionMatrix.elements[0], upwards = camera.projectionMatrix.elements[5];
     for (const { sprite, age, at } of [...this.pool].sort((p, q) => p.age - q.age)) {
       if (!sprite.visible) continue;
-      const { x, y, z } = at(), distance = Math.hypot(x - viewer.x, y - viewer.y, z - viewer.z);
-      const width = Math.min(16, Math.max(1.2, distance * share));
-      sprite.scale.set(width, (width * HEIGHT) / WIDTH, 1);
+      const { x, y, z } = at(), distance = Math.hypot(x - eye.x, y - eye.y, z - eye.z), width = Math.min(16, Math.max(1, distance * share)), height = (width * HEIGHT) / WIDTH;
+      sprite.scale.set(width, height, 1);
       sprite.position.set(x, y + 0.15, z);
       sprite.material.opacity = Math.min(1, age * 8, (LIFE - age) * 4);
-      // Older bubbles make room for newer ones next to them.
-      for (const other of placed) if (Math.hypot(other.position.x - x, other.position.z - z) < width && Math.abs(other.position.y - sprite.position.y) < other.scale.y) sprite.position.y = other.position.y + other.scale.y;
-      placed.push(sprite);
+      spot.copy(sprite.position).applyMatrix4(camera.matrixWorldInverse);
+      const depth = -spot.z;
+      if (depth < 0.3) continue;
+      const half = (width / 2 / depth) * sideways, tall = (height / depth) * upwards, middle = (spot.x / depth) * sideways;
+      let bottom = (spot.y / depth) * upwards;
+      // Older bubbles move up above the newer ones they would cover.
+      for (const other of placed) if (middle - half < other.right && middle + half > other.left && bottom < other.top && bottom + tall > other.bottom) bottom = other.top;
+      sprite.position.y += ((bottom - (spot.y / depth) * upwards) * depth) / upwards;
+      placed.push({ left: middle - half, right: middle + half, bottom, top: bottom + tall * 0.92 });
+      placed.sort((p, q) => p.bottom - q.bottom);
     }
   }
 }
+
+const spot = new THREE.Vector3();
 
 /** The look of the subtitles: a dark see-through strip, light letters, a thin pointer. Told, not spoken, lines are in italics. */
 function draw(canvas: HTMLCanvasElement, text: string) {

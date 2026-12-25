@@ -1,0 +1,7 @@
+{
+  "name": "holub-near",
+  "private": true,
+  "type": "module",
+  "description": "Tools of scripts/build-near.mjs only; the game does not need them. Run: npm install --prefix scripts/near",
+  "devDependencies": { "sharp": "^0.35.0" }
+}
