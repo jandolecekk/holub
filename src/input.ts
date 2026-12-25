@@ -55,8 +55,11 @@ export class Input {
     addEventListener('mousedown', (event) => this.mouseDown(event));
     addEventListener('mouseup', (event) => this.buttons.lift(`Mouse${event.button}`));
     addEventListener('mousemove', (event) => {
-      if (!this.mouse.locked || !hooks.flying()) return;
-      this.mouse.move(event.movementX, event.movementY, hooks.options().mouseSpeed);
+      const { mouseSteer, mouseSpeed } = hooks.options();
+      if (!hooks.flying() || !mouseSteer) return;
+      if (this.mouse.locked) this.mouse.move(event.movementX, event.movementY, mouseSpeed);
+      else if (this.mouse.loose && this.byMouse) this.mouse.point((event.clientX / innerWidth) * 2 - 1, (event.clientY / innerHeight) * 2 - 1, mouseSpeed);
+      else return;
       this.use('mouse');
     });
     addEventListener('contextmenu', (event) => { if (this.onPicture(event) && (this.bound('Mouse2', 'keys').length || hooks.options().mouseSteer)) event.preventDefault(); });
@@ -139,7 +142,7 @@ export class Input {
   private mouseDown(event: MouseEvent) {
     if (capturing() || !this.byMouse || !this.onPicture(event) || !this.hooks.flying()) return;
     const code = `Mouse${event.button}`;
-    if (this.hooks.options().mouseSteer && !this.mouse.locked) { event.preventDefault(); this.lockMouse(); return; }
+    if (this.hooks.options().mouseSteer && !this.mouse.locked && !this.mouse.loose) { event.preventDefault(); this.lockMouse(); return; }
     if (event.button > 0 && this.bound(code, 'keys').length) event.preventDefault();
     this.buttons.press(code);
     this.begin(code, 'keys');

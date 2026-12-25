@@ -7,6 +7,7 @@ Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => pad
 const { captureInput, capturing, lastLetter } = await import('../src/input/capture.ts');
 const { deadZone, Pad, readPad, restOf } = await import('../src/input/pad.ts');
 const { nearest } = await import('../src/input/menu.ts');
+const { MouseStick } = await import('../src/input/mouse.ts');
 
 const pad = (axes: number[], pressed: number[] = [], mapping = 'standard') => ({ connected: true, mapping, index: 0, id: 'test', axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i), touched: false, value: pressed.includes(i) ? 1 : 0 })) }) as unknown as Gamepad;
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -73,4 +74,13 @@ test('the gamepad moves to what lies straight ahead', () => {
   const from = box(0, 100), boxes = [box(0, 200), box(150, 150), box(150, 100), box(0, 0, 400)];
   assert.equal(nearest(from, boxes, 'down'), 0); assert.equal(nearest(from, boxes, 'right'), 2);
   assert.equal(nearest(from, boxes, 'up'), 3); assert.equal(nearest(from, boxes, 'left'), -1);
+});
+
+test('where the browser will not hold the mouse, the pigeon follows the pointer', async () => {
+  const refuse = { getElementById: () => ({ requestPointerLock: () => Promise.reject(new Error('no')) }), pointerLockElement: null, addEventListener() {} };
+  Object.defineProperty(globalThis, 'document', { value: refuse, configurable: true });
+  const mouse = new MouseStick(() => {});
+  mouse.lock(); await until(() => mouse.loose);
+  mouse.point(0.05, 0, 1); assert.equal(mouse.turn, 0);
+  mouse.point(1, -1, 1); mouse.frame(1); assert.equal(mouse.turn, 1); assert.equal(mouse.climb, 1);
 });
