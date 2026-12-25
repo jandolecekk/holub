@@ -79,11 +79,11 @@ test('nothing counts after three minutes', () => {
   assert.equal(hit(round, 'tram'), null); assert.equal(round.score, 0);
 });
 test('real memorials never score', () => {
-  for (const name of ['Střelba na Filozofické fakultě UK', 'Pomník obětem komunismu', 'Památce neznámých dětí 1939-45', 'JUDr. Milada Horáková', 'Srdce pro Václava Havla', 'Vražda zajatců v Jelením příkopu 7 - 8. 5. 1945', 'Památník 27 pánů popravených po bitvě na Bílé Hoře']) {
+  for (const name of ['Střelba na Filozofické fakultě UK', 'Pomník obětem komunismu', 'Památce neznámých dětí 1939-45', 'JUDr. Milada Horáková', 'Srdce pro Václava Havla', 'Vražda zajatců v Jelením příkopu 7 - 8. 5. 1945', 'Památník 27 pánů popravených po bitvě na Bílé Hoře', 'Jan Hus', 'Pomník mistra Jana Husa', 'Pieta', 'svatý Kříž s Kalvárií', 'Rabbi Löw']) {
     assert.ok(isMemorial(name), name);
     const round = new Round(); assert.equal(hit(round, 'statue', name), null); assert.equal(round.hits.length, 0);
   }
-  for (const name of ['Bruncvík', 'Karel IV.', 'svatý Václav', 'Tučňáci', null]) assert.ok(!isMemorial(name));
+  for (const name of ['Bruncvík', 'Karel IV.', 'svatý Václav', 'Tučňáci', 'Bakchus', null]) assert.ok(!isMemorial(name));
 });
 test('the top hit is the one worth most', () => {
   const round = new Round();
