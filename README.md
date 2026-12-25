@@ -1,48 +1,75 @@
 # Holub
 
-You are a pigeon over the real centre of Prague at sunset. A browser game with undignified goals, in progress.
+You are a pigeon over the real centre of Prague at sunset. You have three minutes and no manners.
 
-The buildings, bridges and hills come from the city's own open 3D data, so landmarks stand where they really do.
+![A pigeon seen from behind, gliding along Charles Bridge towards the setting sun, with people walking below](docs/media/flight.jpg)
 
-## Run
+*A frame from the game, 25 December 2026. Datový podklad © IPR Praha, CC BY 4.0, modified. Map © OpenStreetMap contributors.*
+
+A browser game in Czech and English, still in development. The buildings, bridges and hills are the city's own 3D model made from aerial photos, so landmarks stand where they really do.
+
+[How it works](docs/architecture.md) · [Changelog](CHANGELOG.md) · [Credits](CREDITS.md)
+
+## How to play
+
+Drop things on tourists, statues, washed cars, trams, café tables and one wedding. Hitting different kinds in quick succession multiplies the points. You start with eight droppings; food in the streets gives you more. When the clock strikes nine, the evening paper writes about what you did.
+
+Besides that there are ten tasks, six more pigeons to earn, a daily edition that is the same for everyone, and a link to challenge a friend. Progress stays in your browser.
+
+| | Keyboard and mouse | Gamepad | Touch |
+|---|---|---|---|
+| Turn, climb, descend | `A` `D`, `W` `S` or arrows | Left stick | Stick under your thumb |
+| Flap | `Space` | A | Button |
+| Dive | `Shift` | B or right trigger | Button |
+| Drop one | `E` or left click | X or right bumper | Button |
+| Land, brake | `C` | Y | |
+| Look back | `V` | Left bumper | |
+| Pause | `Esc` | Start | Button on screen |
+
+This is the default style on a computer, with Xbox names for the gamepad. Every action can be moved to another button in the settings, which also have a one-hand and an expert style. Touch screens start with the one-hand style, where the pigeon flaps by itself.
+
+## Run it
+
+Needs Node 24 and a browser with WebGL 2. The city data in the repository takes about 125 MB.
 
 ```bash
 npm install
 npm run dev
 ```
 
-By default `W`/`S` climb and descend, `A`/`D` turn, `Space` flaps, `Shift` dives, `E` or a click drops one, `V` looks back, `Esc` pauses. On a surface, `W` walks and `A`/`D` turn on the spot. Every action can be moved to another key, mouse or gamepad button in the settings, which also offer a one-hand and an expert style. On a touch screen, a stick and buttons appear by themselves.
+| Command | What it does |
+|---|---|
+| `npm test` | Tests of the rules, flight, city, streaming, controls and texts |
+| `npm run build` | Checks types and builds into `dist` |
+| `npm run data` | Rebuilds the map, terrain and streets from open data |
+| `npm run data:photo` | Rebuilds the bundled part of the photographed city, after `npm run data` |
+| `npm run bench` | Flies a fixed line and measures frame times. Broken at the moment, see below |
 
-The menu is one unbroken shot: the pigeon sits on a ledge above Charles Bridge, the camera moves a little for every screen, and take-off goes straight into the flight. There are ten small ads to answer, seven pigeons to earn, a daily edition that is the same for everyone, an archive of front pages, and a link to challenge a friend. Progress stays in the browser.
+## How it works
 
-- `npm test` runs the flight, city, dropping, placement, scoring, controls and settings tests
-- `npm run build` type-checks and builds
-- `npm run data` rebuilds `public/data` from the open data services; `npm run data -- --routes` only walks, parking and trams
+- **The city streams while you fly.** A rough version of the whole town and finer pieces along the usual route come with the game. The rest arrives from IPR Praha's public service, nearest and ahead first, so an internet connection makes the city sharper.
+- **Tiles are prepared out of sight.** Shapes and photos are unpacked in background threads and sent to the graphics card before anybody sees them. Then they replace the old ones dot by dot. [What made the game stutter and how we found it](docs/research/streaming.md)
+- **Daylight photos become an evening.** The shader takes the light of the original day out of the photos and lights them again with a low sun, real shadows, sky light and haze.
+- **The pigeon lands on what it sees.** Heights are measured on the photographed mesh in every square metre: roofs, trees, statues, boats.
+- **The sound has no recordings.** Everything you hear is made from oscillators and noise.
 
-- `npm run data:photo` rebuilds the bundled part of the photographed city (run it after `npm run data`)
-- `npm run bench` flies the same line over the city in a separate Chrome and prints frame times, visible swaps, memory and downloads; `bench/suite.mjs` explains how to compare two versions
-
-## The city
-
-What you see is IPR Praha's textured 3D mesh of Prague, made from aerial photos in summer 2023. About 110 MB of it comes with the game: a rough version of the whole town and finer pieces along the usual route from Old Town Square over Charles Bridge. The game loads only what it needs. The rest streams from the city's public service while you fly, 100 to 250 MB per minute over new places at cruise speed. Each spot sharpens on its own, nearest and ahead first. Without the service the bundled version stays.
-
-To keep the flight smooth, photos are unpacked and packed again for the graphics card in background threads, a new tile is sent before anyone sees it, and levels of detail change places in a quarter of a second, dot by dot. How we found out what made it stutter: [docs/research/streaming.md](docs/research/streaming.md).
-
-The daylight photos are relit for sunset in the shader: old shadows are evened out, then a low sun, sky light, real shadows and haze go on top. The river is drawn separately.
+The whole picture, with a diagram: [docs/architecture.md](docs/architecture.md).
 
 ## Status
 
-Works: the photographed city, sunset, flight, landing, droppings, people and other targets, three-minute rounds with scoring, the newspaper, sound, settings with remappable controls. Later: Brno as a second level. See [docs/plan.md](docs/plan.md).
+Version 0.1.0 joined all parts together; [the changelog](CHANGELOG.md) says what came since. Everything described above is in the game.
 
-## Data
+Known limits:
+- From close up the city looks melted, and Charles Bridge has dark streaks from the original photos.
+- Tried only in Chrome on a Mac. Safari, Firefox, Windows and real phones are not tested.
+- The sounds have not been tuned by ear yet.
+- `npm run bench` stops with an error since the evening light changed.
 
-All sound, music and interface graphics are made in code. Fonts are the ones already on the device.
+Next steps are in the issues.
 
-- Photographed 3D mesh `praha2023_merged_WM`, terrain, simple bridge and building shapes: [datový podklad © IPR Praha](https://geoportalpraha.cz/data-a-sluzby/otevrena-data), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted, simplified and relit
-- Water, weirs, trees, statues, footpaths, streets, parking areas, tram lines, stops and other points: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
-- Evening clouds: [kloppenheim_06_puresky](https://polyhaven.com/a/kloppenheim_06_puresky) by Greg Zaal, sky edits Jarod Guest, Poly Haven, CC0, converted to `src/world/sky.jpg`
-- Water, haze and the fine grain up close are made in code. The film curve follows AgX in three.js (MIT). Shapes are unpacked with [Draco](https://github.com/google/draco) (Apache 2.0), which comes with three.js.
-- The pigeon, its feather textures and all flight effects are made in code, after published measurements of the rock dove; no outside assets
-- People: bodies, skins, clothes, hair and skeleton from [MakeHuman](https://static.makehumancommunity.org/about/license.html), CC0; printed signs removed, thinned out and put together by `scripts/build-people.mjs`. Their motions are made in code. All people are fictional
-- Table with chairs, covered car, croissant: [Poly Haven](https://polyhaven.com/license) (`outdoor_table_chair_set_01`, `covered_car`, `croissant`), CC0
-- Cars, trams, wires, other pigeons, bags, cameras, parasols, umbrellas, other food and stains: made in code. The trams copy no real company's colours or signs. Memorials to victims are left out as targets
+## Credits
+
+- City: **datový podklad © IPR Praha**, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), modified
+- Map: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL
+
+People, props, sky and software are in [CREDITS.md](CREDITS.md).
