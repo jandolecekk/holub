@@ -13,8 +13,13 @@ const REACH = 2.2;
 export class Skin {
   private readonly scene: THREE.Scene;
   private readonly ignore: THREE.Object3D;
+  private readonly hides?: (x: number, y: number, z: number) => boolean;
 
-  constructor(scene: THREE.Scene, ignore: THREE.Object3D) { this.scene = scene; this.ignore = ignore; }
+  /**
+   * `hides` tells where the photographed city is cut away because something rebuilt stands there. Meshes under an
+   * object with `userData.near === true` are that rebuilt part and are always read whole.
+   */
+  constructor(scene: THREE.Scene, ignore: THREE.Object3D, hides?: (x: number, y: number, z: number) => boolean) { this.scene = scene; this.ignore = ignore; this.hides = hides; }
 
   patch(c: Contact, path: THREE.Vector3, size: number): Patch | null {
     const half = REACH + size, box = new THREE.Box3(new THREE.Vector3(c.x - half, c.y - half, c.z - half), new THREE.Vector3(c.x + half, c.y + half, c.z + half));
@@ -27,19 +32,37 @@ export class Skin {
     };
     for (const child of this.scene.children) visit(child, true);
     const near: number[] = [];
-    for (const mesh of shown) collect(mesh, box, near);
+    for (const mesh of shown) this.read(mesh, box, near);
     const patch = settle(near, c, path, REACH);
     if (patch) return patch;
     // Right below the pigeon the city is out of view, and a streamed city hides those tiles. The smallest tile is the sharpest.
     const reachOf = (mesh: THREE.Mesh) => mesh.geometry.boundingSphere!.radius;
     for (const mesh of hidden.sort((p, q) => reachOf(p) - reachOf(q))) {
       near.length = 0;
-      collect(mesh, box, near);
+      this.read(mesh, box, near);
       const found = settle(near, c, path, REACH);
       if (found) return found;
     }
     return null;
   }
+
+  /** Adds the triangles of a mesh, without those that are cut away on screen. */
+  private read(mesh: THREE.Mesh, box: THREE.Box3, out: number[]) {
+    const from = out.length;
+    collect(mesh, box, out);
+    if (!this.hides || out.length === from || isNear(mesh)) return;
+    let to = from;
+    for (let i = from; i < out.length; i += 9) {
+      if (this.hides((out[i] + out[i + 3] + out[i + 6]) / 3, (out[i + 1] + out[i + 4] + out[i + 7]) / 3, (out[i + 2] + out[i + 5] + out[i + 8]) / 3)) continue;
+      for (let k = 0; k < 9; k++) out[to++] = out[i + k];
+    }
+    out.length = to;
+  }
+}
+
+function isNear(object: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = object; o; o = o.parent) if (o.userData.near === true) return true;
+  return false;
 }
 
 /** The same for one known model, such as a parked car. */
