@@ -4,6 +4,7 @@ import { Sound } from '../audio/sound.ts';
 import type { Input, InputHooks } from '../input.ts';
 import type { Action } from '../input/actions.ts';
 import { captureInput } from '../input/capture.ts';
+import * as life from '../life/index.ts';
 import { requestDrop, setCloseUps } from '../life/index.ts';
 import type { Controls } from '../pigeon/flight.ts';
 import { motion } from '../pigeon/motion.ts';
@@ -37,6 +38,9 @@ import { alongBridge, bridgeEnds } from './stage/place.ts';
 
 export type Phase = 'loading' | 'title' | 'flying' | 'paused' | 'over';
 
+/** The nearest person ahead who will still be there when a dropping lands. Part 3 may not offer this yet. */
+type Ahead = (x: number, z: number, yaw: number, reach: number) => { x: number; z: number } | null;
+
 /** What main.ts lends to the game once everything is loaded. */
 export interface Stage {
   renderer: THREE.WebGLRenderer; director: Director; loft: Loft; input: Input;
@@ -47,7 +51,9 @@ export interface Stage {
   forget(): void;
 }
 /** The first round waits this long for a first hit before the clock starts anyway. */
-const PATIENCE = 24;
+const PATIENCE = 24, PATIENT = 3.2;
+/** Height of the first glide, about eight metres above the bridge: low enough to aim, high enough to see. */
+const GLIDE = 22;
 
 const PIXELS: Record<Quality, number> = { low: 0.75, medium: 1, high: 1.5 };
 const DISTANCE = { near: 0.75, normal: 1, far: 1.5 };
@@ -64,7 +70,10 @@ class Game implements GameSystem {
 
   private readonly limit = new FrameLimit(); private readonly auto = new AutoQuality(); private readonly helper = new Helper();
   private lastFrame = 0; private pixels = 0; private lookingBack = false; private coos = 0;
-  private aimMark: THREE.Object3D | null = null;
+  private aimMark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null = null;
+  /** Before the clock starts a press waits this many seconds for something to hit, so the first one is hardly ever wasted. */
+  private patient = 0;
+  private readonly ahead: Ahead | null = (life as { targetAhead?: Ahead }).targetAhead ?? null;
 
   /** Pixels drawn per page pixel. main.ts asks for it on every resize. */
   get pixelRatio() { return Math.min(devicePixelRatio, getOptions().quality === 'auto' ? this.auto.level.pixels : PIXELS[getQuality()]); }
@@ -145,13 +154,24 @@ class Game implements GameSystem {
   steer({ land, lookBack, ...controls }: ReturnType<Input['read']>): Controls {
     const flight = this.context.flight(), { heights } = this.context.city, { climb, turn, wobble } = this.campaign.bird.traits;
     this.lookingBack = lookBack && this.phase === 'flying';
-    if (this.phase !== 'flying') return { turn: 0, climb: 0, flap: false, dive: false };
+    if (this.phase !== 'flying' || this.stage.director.seated) return { turn: 0, climb: 0, flap: false, dive: false };
     if (this.guided && (Math.abs(controls.turn) > 0.15 || controls.dive || flight.perched || bridgeEnds(flight.x))) this.guided = false;
     // Until then the first flight glides over the crowd on the bridge by itself, at one height.
-    if (this.guided) return this.helper.assist({ ...controls, turn: alongBridge(flight.x, flight.z, flight.yaw) }, flight, heights, 'full', land);
+    if (this.guided) {
+      const climb = controls.climb || (flight.y > GLIDE + 1 && flight.x < -20 ? -0.35 : 0);
+      return this.helper.assist({ ...controls, climb, turn: this.guide(flight) }, flight, heights, 'full', land);
+    }
     if (climb < 1 ? controls.climb > 0 : controls.flap || controls.climb > 0) controls.climb = Math.min(1.25, Math.max(controls.climb * climb, controls.climb + climb - 1));
     controls.turn = Math.min(1.25, Math.max(-1.25, controls.turn * turn + Math.sin(this.airborne * 1.3) * wobble * 0.4));
     return this.helper.assist(controls, flight, heights, getOptions().assist, land);
+  }
+
+  /** Over somebody's head if there is somebody, otherwise along the middle of the bridge. */
+  private guide({ x, z, yaw }: { x: number; z: number; yaw: number }): number {
+    const along = alongBridge(x, z, yaw), person = this.round.waiting && x < -25 ? this.ahead?.(x, z, yaw, 45) : null;
+    if (!person) return along;
+    const wanted = Math.atan2(person.x - x, -(person.z - z)), off = Math.atan2(Math.sin(wanted - yaw), Math.cos(wanted - yaw));
+    return Math.abs(off) > 0.5 ? along : Math.min(0.7, Math.max(-0.7, off * 3));
   }
 
   private press(action: Action) {
@@ -160,7 +180,7 @@ class Game implements GameSystem {
     if (action === 'mute') setOptions({ muted: !getOptions().muted });
     else if (action === 'pause') { if (flying) this.pause(); else if (!this.settings.isOpen) this.resume(); }
     else if (!flying) return;
-    else if (action === 'drop') requestDrop();
+    else if (action === 'drop') { if (this.round.waiting) this.patient ||= PATIENT; else requestDrop(); }
     else if (action === 'restart') this.again();
     else if (action === 'coo') { this.sound.greet(); const words = texts().hud.coo; this.hud.heard(words[this.coos++ % words.length]); }
   }
@@ -169,7 +189,7 @@ class Game implements GameSystem {
     if (this.phase === 'loading') return;
     const flight = this.context.flight();
     this.sound.update(flight, flight.y - this.context.city.heights.ground(flight.x, flight.z));
-    this.hideAimMark();
+    this.watchAimMark();
     if (this.phase === 'title') { this.prepareBirds(dt); return; }
     if (this.phase !== 'flying' || this.stage.director.seated) return;
     const { round, campaign } = this, { speed } = campaign.bird.traits;
@@ -177,6 +197,10 @@ class Game implements GameSystem {
     // A steady push or pull, so a fast bird is faster everywhere and still slows down in a climb.
     if (speed !== 1 && !flight.perched) flight.speed += (speed - 1) * 3 * dt;
     round.update(dt, flight.pitch);
+    if (this.patient > 0) {
+      this.patient = Math.max(0, this.patient - dt);
+      if (this.onTarget || !this.patient || !round.waiting) { this.patient = 0; requestDrop(); }
+    }
     if (round.waiting && (this.airborne > PATIENCE || round.ammo === 0)) this.startClock();
     const surprise = campaign.update(round);
     if (surprise && surprise !== 'none') this.hud.proclaim(texts().first[surprise]);
@@ -198,7 +222,7 @@ class Game implements GameSystem {
     this.round = this.campaign.begin(mode);
     loft.use(this.campaign.bird.id);
     this.round.waiting = this.guided = first;
-    this.airborne = 0; this.secondsLeft = 0;
+    this.airborne = 0; this.secondsLeft = 0; this.patient = 0;
     this.reporter.reset(); this.hud.reset(); this.helper.reset();
     this.tutorial.start();
     this.sound.greet();
@@ -296,11 +320,13 @@ class Game implements GameSystem {
     this.context.scene.traverse((object) => { if (object instanceof THREE.DirectionalLight) object.castShadow = getQuality() !== 'low'; });
   }
 
+  /** The ring is yellow when something would be hit right now. */
+  private onTarget = false;
   /** The ring on the ground is drawn by part 3, which shows it again every frame. Nobody aims on the title screen. */
-  private hideAimMark() {
-    if (getOptions().landingMark && this.phase !== 'title') return;
-    if (!this.aimMark) this.context.scene.traverse((object) => { if (object.userData.playerOnly && object.renderOrder === 6) this.aimMark = object; });
-    if (this.aimMark) this.aimMark.visible = false;
+  private watchAimMark() {
+    if (!this.aimMark) this.context.scene.traverse((object) => { if (object.userData.playerOnly && object.renderOrder === 6) this.aimMark = object as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; });
+    this.onTarget = !!this.aimMark?.visible && this.aimMark.material.color.b < 0.5;
+    if (this.aimMark && !(getOptions().landingMark && this.phase !== 'title')) this.aimMark.visible = false;
   }
 
   private praise(done: ReturnType<Campaign['hit']>) { for (const id of done) this.hud.proclaim(texts().first.missionDone(texts().missions[id].name)); }

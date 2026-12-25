@@ -58,6 +58,7 @@
 
 /* The loft */
 #menu .loft > li { border-bottom: 1px solid #fff5e81f; }
+#menu .loft .details { padding: 0.375rem 0 0.75rem; }
 #menu .loft [aria-expanded] { width: 100%; padding: 0.5rem 0; text-decoration: none; }
 #menu .loft [aria-expanded=true] { font: 700 1.75rem/1.15 var(--title); }
 #menu .loft small { margin-left: 0.75rem; color: var(--soft); font: 400 0.9375rem/1.2 var(--text); }
