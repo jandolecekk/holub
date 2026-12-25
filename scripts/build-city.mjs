@@ -1,16 +1,13 @@
-// Builds public/data from Prague's open data. Run with `npm run data`.
-// Buildings, bridges, terrain, photographed mesh: IPR Praha (CC BY). Water and points: OpenStreetMap (ODbL).
+// Builds public/data from a city's open data. Run with `npm run data`, or `npm run data -- --city=brno`.
+// Everything that belongs to one city is in scripts/cities; water, points and routes come from OpenStreetMap (ODbL).
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import * as Lerc from 'lerc';
 
-const AREA = { west: 14.399, south: 50.0795, east: 14.4285, north: 50.0935 };
-const IPR = 'https://services5.arcgis.com/SBTXIEUGWbqzUecw/arcgis/rest/services';
-const TERRAIN = 'https://tiles.arcgis.com/tiles/SBTXIEUGWbqzUecw/arcgis/rest/services/3D_model_terenu_WEL/ImageServer/tile';
-// Textured mesh of the whole city from oblique photos, summer 2023, IPR Praha (CC BY). The game streams it.
-const PHOTO_MESH = 'https://tiles.arcgis.com/tiles/SBTXIEUGWbqzUecw/arcgis/rest/services/praha2023_merged_WM/SceneServer/layers/0';
-const OVERPASS = 'https://overpass-api.de/api/interpreter';
-const OUT = new URL('../public/data/', import.meta.url);
+const option = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+const { default: CITY } = await import(`./cities/${option('city') ?? 'prague'}.mjs`);
+const AREA = CITY.area;
+const OUT = new URL(`../public/data/${CITY.folder && `${CITY.folder}/`}`, import.meta.url);
 const CACHE = new URL('../.cache/', import.meta.url);
 
 const R = 6378137, RAD = Math.PI / 180;
@@ -25,16 +22,18 @@ const localX = (mx) => (mx - cx) * scale;
 const localZ = (my) => (cy - my) * scale; // north is -z
 
 // How far around the playable area water is mapped.
-const SURROUND = 3000;
+const SURROUND = CITY.water;
 const far = { x0: box.x0 - SURROUND / scale, x1: box.x1 + SURROUND / scale, y0: box.y0 - SURROUND / scale, y1: box.y1 + SURROUND / scale };
 const latOf = (my) => (2 * Math.atan(Math.exp(my / R)) - Math.PI / 2) / RAD, lonOf = (mx) => mx / R / RAD;
 
+/** `url` may be a list of servers that give the same answer: they are tried in turn, and the first one names the copy in the cache. */
 async function get(url, options = {}) {
+  const urls = [url].flat(); url = urls[0];
   const key = new URL(createHash('sha1').update(url + (options.body ?? '')).digest('hex'), CACHE);
   try { return await readFile(key); } catch { /* not cached yet */ }
   for (let attempt = 1; ; attempt++) {
     try {
-      const res = await fetch(url, {
+      const res = await fetch(urls[(attempt - 1) % urls.length], {
         ...options, signal: AbortSignal.timeout(200000),
         headers: { 'User-Agent': 'holub-map-prototype/0.1', Accept: '*/*', ...options.headers },
       });
@@ -58,8 +57,8 @@ async function mapLimit(items, limit, fn) {
   return out;
 }
 
-/** Finds the most detailed scene nodes that touch the area. */
-async function findLeaves(base) {
+/** Finds the most detailed scene nodes that touch a rectangle. */
+async function findLeaves({ url: base, degrees }, box) {
   const { nodePages: { nodesPerPage } } = await getJson(`${base}?f=json`);
   const pages = new Map();
   const node = async (i) => {
@@ -73,7 +72,8 @@ async function findLeaves(base) {
     const nodes = await mapLimit(level, 8, node);
     level = [];
     for (const n of nodes) {
-      const [x, y] = n.obb.center, r = Math.hypot(...n.obb.halfSize);
+      // Sizes are metres in any case; Web Mercator stretches them.
+      const [x, y] = degrees ? [mercX(n.obb.center[0]), mercY(n.obb.center[1])] : n.obb.center, r = Math.hypot(...n.obb.halfSize) / (degrees ? scale : 1);
       const dx = Math.max(box.x0 - x, x - box.x1, 0), dy = Math.max(box.y0 - y, y - box.y1, 0);
       if (n.index !== 0 && Math.hypot(dx, dy) > r) continue;
       if (n.children?.length) level.push(...n.children);
@@ -83,48 +83,63 @@ async function findLeaves(base) {
   return leaves;
 }
 
-/** Reads one layer into features, each a flat list of triangle corners in local metres. */
-async function readLayer(name) {
-  const base = `${IPR}/${name}/SceneServer/layers/0`;
-  const leaves = await findLeaves(base);
-  const features = new Map();
-  await mapLimit(leaves, 6, async (n) => {
+/** Attribute of every feature of a node, in the order of its geometry. */
+async function readAttribute(base, field, node, count) {
+  const { attributeStorageInfo } = await getJson(`${base}?f=json`), info = attributeStorageInfo.find((a) => a.name === field);
+  if (info?.attributeValues.valueType !== 'Float64') throw new Error(`${field} is not a number with eight bytes`);
+  const raw = await get(`${base}/nodes/${node}/attributes/${info.key}/0`);
+  if (raw.readUInt32LE(0) !== count) throw new Error(`${field}: ${raw.readUInt32LE(0)} values for ${count} features`);
+  return Array.from({ length: count }, (_, i) => raw.readDoubleLE(8 + i * 8)); // eight-byte numbers start at a multiple of eight
+}
+
+/** Reads one layer into features, each a flat list of triangle corners in local metres. Nodes are joined in their own order, whichever arrives first. */
+async function readLayer(layer, within = box) {
+  const { url: base, degrees, join } = layer, [mx, my] = degrees ? [mercX, mercY] : [(x) => x, (y) => y];
+  const leaves = await findLeaves(layer, within);
+  const parts = await mapLimit(leaves, 6, async (n) => {
     const raw = await get(`${base}/nodes/${n.mesh.geometry.resource}/geometries/0`);
     const buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
     const view = new DataView(buf);
     const vertices = view.getUint32(0, true), count = view.getUint32(4, true);
     const idsAt = 8 + vertices * (12 + 12 + 8 + 4), rangesAt = idsAt + count * 8;
-    if (rangesAt + count * 8 > buf.byteLength) throw new Error(`Unexpected geometry layout in ${name}`);
-    for (let f = 0; f < count; f++) {
-      const id = Number(view.getBigUint64(idsAt + f * 8, true));
+    if (rangesAt + count * 8 > buf.byteLength) throw new Error(`Unexpected geometry layout in ${base}`);
+    const joined = join && await readAttribute(base, join, n.mesh.attribute.resource, count);
+    return Array.from({ length: count }, (_, f) => {
+      const own = Number(view.getBigUint64(idsAt + f * 8, true)), id = joined ? joined[f] || `part ${own}` : own;
       const first = view.getUint32(rangesAt + f * 8, true), last = view.getUint32(rangesAt + f * 8 + 4, true);
       const points = [];
       for (let v = first * 3; v < (last + 1) * 3; v++) {
         points.push(
-          localX(view.getFloat32(8 + v * 12, true) + n.obb.center[0]),
+          localX(mx(view.getFloat32(8 + v * 12, true) + n.obb.center[0])),
           view.getFloat32(16 + v * 12, true) + n.obb.center[2],
-          localZ(view.getFloat32(12 + v * 12, true) + n.obb.center[1]),
+          localZ(my(view.getFloat32(12 + v * 12, true) + n.obb.center[1])),
         );
       }
-      // A feature split between nodes is joined again here.
-      if (!features.has(id)) features.set(id, []);
-      const all = features.get(id);
-      for (const p of points) all.push(p);
-    }
+      return [id, points];
+    });
   });
-  const inside = [...features.values()].filter((p) => {
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (let i = 0; i < p.length; i += 3) {
-      x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 2]); z1 = Math.max(z1, p[i + 2]);
-    }
-    return x0 > -width / 2 && x1 < width / 2 && z0 > -depth / 2 && z1 < depth / 2;
-  });
-  console.log(`${name}: ${leaves.length} nodes, ${inside.length} features inside the area`);
-  return inside;
+  const features = new Map();
+  for (const [id, points] of parts.flat()) {
+    // A feature split between nodes is joined again here.
+    if (!features.has(id)) features.set(id, []);
+    const all = features.get(id);
+    for (const p of points) all.push(p);
+  }
+  console.log(`${base.split('/').at(-4)}: ${leaves.length} nodes, ${features.size} features`);
+  return [...features.values()];
+}
+
+/** Is all of a feature closer to the middle than this? */
+function inside(p, hx = width / 2, hz = depth / 2) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < p.length; i += 3) {
+    x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 2]); z1 = Math.max(z1, p[i + 2]);
+  }
+  return x0 > -hx && x1 < hx && z0 > -hz && z1 < hz;
 }
 
 /** Packs features: u16 xyz + ground height + seed per vertex, u32 indices. */
-async function packMesh(file, features, yMin, yMax) {
+async function packMesh(file, features, yMin, yMax, width_ = width, depth_ = depth) {
   const q = (v, min, max) => Math.max(0, Math.min(65535, Math.round(((v - min) / (max - min)) * 65535)));
   const positions = [], extra = [], indices = [];
   features.forEach((p, seed) => {
@@ -134,7 +149,7 @@ async function packMesh(file, features, yMin, yMax) {
     for (let t = 0; t < p.length; t += 9) {
       const tri = [];
       for (let i = t; i < t + 9; i += 3) {
-        const x = q(p[i], -width / 2, width / 2), y = q(p[i + 1], yMin, yMax), z = q(p[i + 2], -depth / 2, depth / 2);
+        const x = q(p[i], -width_ / 2, width_ / 2), y = q(p[i + 1], yMin, yMax), z = q(p[i + 2], -depth_ / 2, depth_ / 2);
         const key = `${x},${y},${z}`;
         let index = welded.get(key);
         if (index === undefined) {
@@ -158,15 +173,16 @@ async function packMesh(file, features, yMin, yMax) {
   return { file, vertices, triangles: indices.length / 3, features: features.length };
 }
 
-async function buildTerrain() {
+/** Heights of the bare ground on a grid of `nx` by `nz` over a rectangle. */
+async function buildTerrain({ url, level, nx, nz }, box) {
   await Lerc.load();
-  const level = 15, origin = 20037508.342787, res = 156543.03392804097 / 2 ** level, size = res * 256;
+  const origin = 20037508.342787, res = 156543.03392804097 / 2 ** level, size = res * 256;
   const tiles = new Map(), wanted = [];
   const pad = res * 2;
   for (let c = Math.floor((box.x0 - pad + origin) / size); c <= Math.floor((box.x1 + pad + origin) / size); c++)
     for (let r = Math.floor((origin - box.y1 - pad) / size); r <= Math.floor((origin - box.y0 + pad) / size); r++) wanted.push([c, r]);
   await mapLimit(wanted, 6, async ([c, r]) => {
-    const raw = await get(`${TERRAIN}/${level}/${r}/${c}`);
+    const raw = await get(`${url}/${level}/${r}/${c}`);
     const t = Lerc.decode(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
     tiles.set(`${c},${r}`, { w: t.width, px: t.pixels[0] });
   });
@@ -174,7 +190,7 @@ async function buildTerrain() {
     const c = Math.floor(gx / 256), r = Math.floor(gy / 256), t = tiles.get(`${c},${r}`);
     return t.px[(gy - r * 256) * t.w + (gx - c * 256)];
   };
-  const nx = 641, nz = 433, heights = new Float32Array(nx * nz);
+  const heights = new Float32Array(nx * nz);
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const gx = (box.x0 + ((box.x1 - box.x0) * i) / (nx - 1) + origin) / res;
     const gy = (origin - (box.y1 - ((box.y1 - box.y0) * j) / (nz - 1))) / res;
@@ -184,7 +200,7 @@ async function buildTerrain() {
   return { nx, nz, heights };
 }
 
-const overpass = (query, timeout = 50) => getJson(OVERPASS, {
+const overpass = (query, timeout = 50) => getJson(CITY.overpass, {
   method: 'POST', body: `data=${encodeURIComponent(`[out:json][timeout:${timeout}];${query}`)}`,
   headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
 });
@@ -270,23 +286,20 @@ async function buildFarWater() {
   return water;
 }
 
-/** Memorials to victims. The game leaves them, and everyone near them, alone. */
-const QUIET = /obět|popraven|vražd|střelba|neznám|památce|padlý|odboj|Horákov|Palach|Havla/i;
-
 /** Where people walk, cars park and drive, and trams run and stop. Rebuild only this file with `npm run data -- --routes`. */
 async function buildRoutes() {
   const b = `(${AREA.south},${AREA.west},${AREA.north},${AREA.east})`;
   const round = (v) => Math.round(v * 10) / 10;
   const toLocal = (p) => [round(localX(mercX(p.lon))), round(localZ(mercY(p.lat)))];
-  const inside = ([x, z]) => Math.abs(x) < width / 2 - 30 && Math.abs(z) < depth / 2 - 30;
+  const within = ([x, z]) => Math.abs(x) < width / 2 - 30 && Math.abs(z) < depth / 2 - 30;
   /** Splits a line into the pieces that lie inside the area. */
   const pieces = (line) => {
     const out = [[]];
-    for (const p of line) { if (p && inside(p)) out.at(-1).push(p); else if (out.at(-1).length) out.push([]); }
+    for (const p of line) { if (p && within(p)) out.at(-1).push(p); else if (out.at(-1).length) out.push([]); }
     return out.filter((piece) => piece.length > 1);
   };
   const ringsOf = (e) => (e.type === 'way' ? [e.geometry] : joinRings(e.members.filter((m) => m.type === 'way' && m.role === 'outer').map((m) => m.geometry)))
-    .map((ring) => ring.slice(0, -1).map(toLocal)).filter((ring) => ring.length > 2 && ring.every(inside));
+    .map((ring) => ring.slice(0, -1).map(toLocal)).filter((ring) => ring.length > 2 && ring.every(within));
 
   const [ways, areas, trams, places, streets, halts] = await Promise.all([
     overpass(`way[highway~"^(pedestrian|footway|living_street|path)$"][!tunnel][!indoor][access!~"^(private|no)$"]${b};out geom tags;`),
@@ -335,9 +348,9 @@ async function buildRoutes() {
   const quiet = [], ceremonies = [];
   for (const e of places.elements) {
     const t = e.tags ?? {}, p = toLocal(e.center ?? e);
-    if (!inside(p)) continue;
+    if (!within(p)) continue;
     if (t.amenity) ceremonies.push(p);
-    else if (t.memorial !== 'stolperstein' && (t.memorial === 'war_memorial' || QUIET.test(t.name ?? ''))) quiet.push(p);
+    else if (t.memorial !== 'stolperstein' && (t.memorial === 'war_memorial' || CITY.quiet.test(t.name ?? ''))) quiet.push(p);
   }
   const roads = [], closed = /^(no|private)$/;
   for (const { tags: t, geometry } of streets.elements) {
@@ -364,7 +377,7 @@ async function buildRoutes() {
   const stops = [];
   for (const e of halts.elements) {
     const at = toLocal(e), name = e.tags?.name ?? null;
-    if (!inside(at) || toTrack(at) > 4) continue;
+    if (!within(at) || toTrack(at) > 4) continue;
     // Some stops are mapped twice. The two directions are about 3 m apart and stay separate.
     const twin = stops.find((s) => Math.hypot(s.at[0] - at[0], s.at[1] - at[1]) < 1.5);
     if (twin) twin.name ??= name;
@@ -379,22 +392,23 @@ await mkdir(CACHE, { recursive: true });
 await buildRoutes();
 if (process.argv.includes('--routes')) process.exit();
 const [buildings, bridges, terrain, map, farWater] = await Promise.all([
-  readLayer('Budovy_3D_WSL1'), readLayer('Budovy_3D_WSL2'), buildTerrain(), buildMap(), buildFarWater(),
-]);
+  readLayer(CITY.buildings), CITY.bridges ? readLayer(CITY.bridges) : [], buildTerrain(CITY.terrain, box), buildMap(), buildFarWater(),
+]).then(([b, ...rest]) => [b.filter((p) => inside(p)), rest[0].filter((p) => inside(p)), ...rest.slice(1)]);
 
 let yMin = Infinity, yMax = -Infinity;
 for (const h of terrain.heights) { yMin = Math.min(yMin, h); yMax = Math.max(yMax, h); }
 for (const p of [...buildings, ...bridges]) for (let i = 1; i < p.length; i += 3) { yMin = Math.min(yMin, p[i]); yMax = Math.max(yMax, p[i]); }
-if (yMin < 150 || yMax > 450) throw new Error(`Implausible heights for Prague: ${yMin} to ${yMax} m`);
+if (yMin < CITY.heights[0] || yMax > CITY.heights[1]) throw new Error(`Implausible heights for ${CITY.name}: ${yMin} to ${yMax} m`);
 const meshes = {
   buildings: await packMesh('buildings.bin', buildings, yMin, yMax),
   bridges: await packMesh('bridges.bin', bridges, yMin, yMax),
 };
-await writeFile(new URL('terrain.bin', OUT), Buffer.from(Uint16Array.from(terrain.heights, (h) => Math.round(((h - yMin) / (yMax - yMin)) * 65535)).buffer));
+const packHeights = (heights) => Buffer.from(Uint16Array.from(heights, (h) => Math.round(((h - yMin) / (yMax - yMin)) * 65535)).buffer);
+await writeFile(new URL('terrain.bin', OUT), packHeights(terrain.heights));
 await writeFile(new URL('map.json', OUT), JSON.stringify(map));
 await writeFile(new URL('city.json', OUT), JSON.stringify({
-  name: 'Praha', area: AREA, center: { x: cx, y: cy }, scale, width, depth, yMin, yMax,
-  terrain: { file: 'terrain.bin', nx: terrain.nx, nz: terrain.nz }, photo: PHOTO_MESH, map: 'map.json', meshes,
+  name: CITY.name, area: AREA, center: { x: cx, y: cy }, scale, width, depth, yMin, yMax,
+  terrain: { file: 'terrain.bin', nx: terrain.nx, nz: terrain.nz }, photo: CITY.photo, map: 'map.json', meshes,
   around: { margin: SURROUND, water: farWater },
 }, null, 2));
 console.log(`Area ${width.toFixed(0)} x ${depth.toFixed(0)} m, heights ${yMin.toFixed(1)} to ${yMax.toFixed(1)} m`);
