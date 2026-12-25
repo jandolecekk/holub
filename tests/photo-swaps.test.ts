@@ -19,24 +19,25 @@ function town() {
   return { perPage: 64, bundled: [], nodes, grid: { angle: 0, u: 0, v: 0, side: SIDE } } satisfies Bundle;
 }
 
-/** Runs the city without a browser: `wait` milliseconds until a tile is here, 16 ms per frame. */
-function fly(wait: (index: number) => number) {
+/** Runs the city without a browser: `wait` milliseconds until a tile is here, `frame` milliseconds per frame. */
+function fly(wait: (index: number, now: number) => number, frame = 16) {
   let now = 1000;
   const clock = performance.now, arrivals: { at: number; go: () => void }[] = [];
   Object.assign(globalThis, { innerWidth: 1000, innerHeight: 1000, devicePixelRatio: 1 });
   performance.now = () => now;
-  const arrive = <T>(index: number, thing: T) => new Promise<T>((resolve) => { arrivals.push({ at: now + wait(index), go: () => resolve(thing) }); });
+  const arrive = <T>(index: number, thing: T) => new Promise<T>((resolve) => { arrivals.push({ at: now + wait(index, now), go: () => { loader.heard = now; resolve(thing); } }); });
+  const loader: PhotoMesh['loader'] = { bytes: 0, requests: 0, heard: 0, geometry: (tile) => arrive(tile.index, new THREE.PlaneGeometry()), texture: (tile) => arrive(tile.index, { texture: new THREE.Texture(), bytes: 1000 }) };
   const looks = new Map<number, Uint32Array>(), photo = new PhotoMesh(
     { url: '', bundleUrl: '', bundle: town(), center: { x: 0, y: 0 }, scale: 1, datum: 0 },
     {
       materials: { whole: new THREE.Material(), cut: new THREE.Material(), carved: new THREE.Material() }, begin() {}, carve() {},
       look(tile) { const cells = new Uint32Array(64); looks.set(tile.index, cells); return { cells, wet: false, carve() {}, open: () => false, dress() {} }; },
     },
-    { bytes: 0, requests: 0, geometry: (tile) => arrive(tile.index, new THREE.PlaneGeometry()), texture: (tile) => arrive(tile.index, { texture: new THREE.Texture(), bytes: 1000 }) },
+    loader,
   );
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 5000);
   const step = async (x: number, y: number, z: number) => {
-    now += 16;
+    now += frame;
     for (const a of arrivals.splice(0)) if (a.at <= now) a.go(); else arrivals.push(a);
     for (let i = 0; i < 8; i++) await Promise.resolve();
     camera.position.set(x, y, z); camera.lookAt(x, 0, z - 0.01); camera.updateMatrixWorld();
@@ -96,4 +97,14 @@ test('a look through a second camera does not disturb the first', async () => {
     if (i > 230) assert.deepEqual(city.at(190, -190), { whole: 1, comes: [], goes: [] });
   }
   city.end();
+});
+test('when nothing answers any more, everything is asked for again', async () => {
+  // Until second 30 all answers get lost, as on a dead connection.
+  const city = fly((_index, now) => (now < 30000 ? Infinity : 20), 100);
+  for (let i = 0; i < 250; i++) await city.step(200, 120, -200);
+  assert.equal(city.photo.stats.shown, 0);
+  for (let i = 0; i < 300; i++) await city.step(200, 120, -200);
+  assert.deepEqual(city.at(190, -190), { whole: 1, comes: [], goes: [] });
+  city.end();
+  assert.equal(city.photo.stats.missing, 0);
 });
