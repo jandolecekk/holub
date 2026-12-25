@@ -13,7 +13,7 @@ Source: [open data of the Prague Geoportal](https://geoportalpraha.cz/data-a-slu
 | Data set | Where it is | What we changed |
 |---|---|---|
 | Photographed 3D mesh, summer 2023 (`praha2023_merged_WM`) | `public/data/photo/tiles`, `photo/tree.json.gz`; finer tiles come from the service during the flight | Part of the city chosen; cleaned, repacked and lit for sunset while the game runs |
-| The same mesh, simple buildings and terrain | `public/data/near` (Charles Bridge, Old Town Square, a piece of Karlova) | Shapes, colours and heights rebuilt by `scripts/build-near.mjs`; window frames, shop fronts, mouldings and the inside of gates and arcades are made up. In Karlova the photos saw almost nothing of the walls: nearly all house fronts and shops there are invented and show no real houses or firms |
+| The same mesh, simple buildings and terrain | `public/data/near` (Charles Bridge, Old Town Square, the whole of Karlova) | Shapes, colours and heights rebuilt by `scripts/build-near.mjs`; window frames, shop fronts, mouldings and the inside of gates and arcades are made up. In Karlova the photos saw almost nothing of the walls: nearly all house fronts and shops there are invented and show no real houses or firms |
 | The same mesh | `photo/heights.bin.gz` | Turned into heights on a 1 m grid, joined with river outlines from OpenStreetMap |
 | Terrain model (`3D_model_terenu_WEL`) | `terrain.bin` | Cut out and resampled |
 | Simple buildings and bridges (`Budovy_3D_WSL1`, `Budovy_3D_WSL2`) | `buildings.bin`, `bridges.bin` | Cut out and packed; used for flying under arches and to line them |
