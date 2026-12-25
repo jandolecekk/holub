@@ -64,11 +64,11 @@ export const nearLightEnd = `
     // The sun in a window pane is far brighter than any picture can show. It is held at a warm gold, so the frames stay visible.
     vec3 glint = reflectedLight.directSpecular, gold = vec3(0.95, 0.55, 0.22);
     totalEmissiveRadiance += mix(glint, glint * gold / (glint + gold), nearMirror);
-    if (nearMirror > 0.0) {
+    if (nearMirror > 0.0 || nearLit > 0.0) {
       vec3 toEye = normalize(cameraPosition - vWorld), n = transformDirectionByInverseViewMatrix(normal, viewMatrix);
       float flat5 = pow(1.0 - saturate(dot(toEye, n)), 5.0);
       totalEmissiveRadiance += eveningMirror(reflect(-toEye, n), nearOpen) * nearMirror * (0.10 + 0.90 * flat5);
-      // A lamp inside: seen best straight on, gone where the glass mirrors the sky.
-      totalEmissiveRadiance += vec3(1.0, 0.60, 0.24) * nearLit * (1.0 - flat5);
+      // A lamp inside: seen best straight on, gone where the glass mirrors the sky. A street lamp mirrors nothing and is only a little dimmer at its rim.
+      totalEmissiveRadiance += vec3(1.0, 0.60, 0.24) * nearLit * (1.0 - flat5 * (nearMirror > 0.0 ? 1.0 : 0.3));
     }
   #endif`;

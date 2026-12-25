@@ -81,6 +81,8 @@ const solidMain = `
   if (dot(nearFacing, toEye) < -0.25 * length(toEye)) nearFacing = -nearFacing;
   nearOpen = vOpen; nearRough = vLookB.x; nearMirror = vLookB.y; nearLit = vLookB.z;
   diffuseColor.rgb = vTint * nearLinear(texture2D(uPage, vPageUv).rgb);
+  // The glass of a lamp shines; the sun on top of that would make it white.
+  if (nearLit > 0.0 && nearMirror == 0.0) diffuseColor.rgb *= 0.25;
   vec3 stepX = dFdx(vWorld), stepY = dFdy(vWorld), bendX = dFdx(vUp), bendY = dFdy(vUp);
   float pixel = sqrt(length(stepX) * length(stepY));
   if (vLookB.w > 0.99) nearLit *= shopInside(nearFacing, vPageUv.y, vLookB.w, pixel);

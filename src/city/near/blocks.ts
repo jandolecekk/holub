@@ -22,41 +22,56 @@ const FIVE = Float64Array.from({ length: 32 }, (_, v) => (v * 527 + 23) >> 6), S
  * That takes ten times as long, so `only` says which blocks are worth it: one byte per block, 0 keeps the quick one.
  */
 export function packTrue(rgba: Uint8Array, width: number, height: number, only?: Uint8Array): Uint8Array<ArrayBuffer> {
-  const packed = packBc1(rgba, width, height), out = new Uint32Array(packed.buffer);
-  for (let y = 0, at = 0; y + 3 < height; y += 4) for (let x = 0; x + 3 < width; x += 4, at += 2) {
-    if (only && !only[at >> 1]) continue;
-    let gap = false, r = 0, g = 0, b = 0, square = 0;
-    for (let i = 0; i < 16; i++) {
-      const from = ((y + (i >> 2)) * width + x + (i & 3)) * 4;
-      const red = rgba[from], green = rgba[from + 1], blue = rgba[from + 2];
-      dots[i * 3] = red; dots[i * 3 + 1] = green; dots[i * 3 + 2] = blue;
-      r += red; g += green; b += blue; square += red * red + green * green + blue * blue;
-      if (red + green + blue < 9) gap = true;
-    }
-    if (gap) continue; // these need the exact black
-    mean[0] = r / 16; mean[1] = g / 16; mean[2] = b / 16;
-    const p = out[at] & 65535, q = out[at] >>> 16;
-    for (let k = 0; k < 3; k++) { ends[k] = part(p, k); ends[k + 3] = part(q, k); }
-    let bits = p === q ? 0 : out[at + 1];
-    gather(bits); mix(ends);
-    // Most of the error is a wrong tint of the whole block. Where the quick block has none, it stays.
-    if (tint() < FINE) continue;
-    let best = judge(square), code = out[at], codeBits = out[at + 1];
-    const light = mean[0] + 2 * mean[1] + mean[2]; let halves = 0;
-    for (let i = 15; i >= 0; i--) halves = (halves << 2) | (dots[i * 3] + 2 * dots[i * 3 + 1] + dots[i * 3 + 2] > light ? 3 : 2);
-    // Three beginnings: the quick block, a dark and a light tone between the ends, and one even tone.
-    for (let start = 1; start < 3; start++) {
-      bits = !start ? bits : start === 1 ? halves : 0xaaaaaaaa | 0;
-      gather(bits); fit(); mix(found); bits = assign();
-      const error = judge(square);
-      if (error < best) { best = error; const flip = write(found); code = coded; codeBits = flip === 2 ? 0 : (flip ? bits ^ 0x55555555 : bits) >>> 0; if (tint() < FINE) break; }
-    }
-    out[at] = code; out[at + 1] = codeBits;
+  const across = width >> 2, down = height >> 2, packed = new Uint8Array(across * down * 8), out = new Uint32Array(packed.buffer);
+  // Row by row and block by block, because functions called often are the ones the browser speeds up first, see halveRow in prepare.ts.
+  for (let r = 0; r < down; r++) {
+    packed.set(packBc1(rgba.subarray(r * width * 16, (r + 1) * width * 16), width, 4), r * across * 8);
+    for (let c = 0; c < across; c++) if (!only || only[r * across + c]) refine(rgba, (r * width + c) * 16, width * 4, out, (r * across + c) * 2);
   }
   return packed;
 }
 
-const part = (code: number, k: number) => (k === 0 ? code >> 11 : k === 1 ? (code >> 5) & 63 : code & 31);
+/** One block: `from` is its first byte in the picture, `line` the bytes of a row, `at` its place in `out`. */
+function refine(rgba: Uint8Array, from: number, line: number, out: Uint32Array, at: number) {
+  const square = collect(rgba, from, line);
+  if (square < 0) return; // has a gap, which needs the exact black
+  const p = out[at] & 65535, q = out[at] >>> 16;
+  ends[0] = p >> 11; ends[1] = (p >> 5) & 63; ends[2] = p & 31; ends[3] = q >> 11; ends[4] = (q >> 5) & 63; ends[5] = q & 31;
+  gather(p === q ? 0 : out[at + 1] | 0); mix(ends);
+  // Most of the error is a wrong tint of the whole block. Where the quick block has none, it stays.
+  if (tint() < FINE) return;
+  let best = judge(square);
+  // Two beginnings: a dark and a light tone between the ends, and one even tone.
+  for (let start = 0; start < 2; start++) {
+    gather(start ? 0xaaaaaaaa | 0 : halves()); fit(); mix(found);
+    const bits = assign(), error = judge(square);
+    if (error >= best) continue;
+    best = error;
+    const flip = write(found);
+    out[at] = coded; out[at + 1] = flip === 2 ? 0 : flip ? bits ^ 0x55555555 : bits;
+    if (tint() < FINE) return;
+  }
+}
+
+/** Takes the 16 dots of a block into `dots` and `mean`. Returns the sum of all squares, or -1 when one of them is black. */
+function collect(rgba: Uint8Array, from: number, line: number): number {
+  let r = 0, g = 0, b = 0, square = 0;
+  for (let i = 0; i < 16; i++) {
+    const at = from + (i >> 2) * line + (i & 3) * 4, red = rgba[at], green = rgba[at + 1], blue = rgba[at + 2];
+    if (red + green + blue < 9) return -1;
+    dots[i * 3] = red; dots[i * 3 + 1] = green; dots[i * 3 + 2] = blue;
+    r += red; g += green; b += blue; square += red * red + green * green + blue * blue;
+  }
+  mean[0] = r / 16; mean[1] = g / 16; mean[2] = b / 16;
+  return square;
+}
+
+/** Darker dots than the mean get the colour next to the first end, lighter ones that next to the second. */
+function halves(): number {
+  const light = mean[0] + 2 * mean[1] + mean[2]; let bits = 0;
+  for (let i = 45; i >= 0; i -= 3) bits = (bits << 2) | (dots[i] + 2 * dots[i + 1] + dots[i + 2] > light ? 3 : 2);
+  return bits;
+}
 
 /** Written out: `fill` costs more than it does on lists this short. */
 function clear() { counts[0] = counts[1] = counts[2] = counts[3] = 0; for (let k = 0; k < 12; k++) sums[k] = 0; }
