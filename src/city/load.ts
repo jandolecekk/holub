@@ -89,8 +89,12 @@ export async function loadCity(base: string, renderer: THREE.WebGLRenderer, prog
   const tune = () => photo.tune(getOptions().download, getQuality());
   tune(); on('quality', tune); on('options', tune);
   photo.cut(near?.cuts ?? null);
-  const view = firstView(), shares = [0, near ? 0 : 1], report = (of: number) => (share: number) => { shares[of] = share; progress(near ? shares[0] * 0.75 + shares[1] * 0.25 : shares[0]); };
-  await Promise.all([photo.warmUp(width, depth, view, report(0)), near?.warmUp(view.position, report(1))]);
+  const view = firstView();
+  if (import.meta.env.DEV) Object.assign(window, { benchCity: { photo, near } });
+  photo.begin(width, depth, view);
+  progress(1);
+  // The clean pieces near the start come in beside whatever else is being built, and fade in if the title is up already.
+  void near?.warmUp(view.position);
   return { photo, near, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, waterMasks };
 }
 

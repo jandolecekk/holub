@@ -75,10 +75,15 @@ type Found =
   | { kind: 'arch'; contact: Contact }
   | { kind: 'city'; contact: Contact };
 
+const fetchFiles = () => { const data = `${import.meta.env.BASE_URL}data/`; return Promise.all([loadRoutes(data), loadCast(data), loadModels(data)]); };
+let files: ReturnType<typeof fetchFiles> | null = null;
+/** Starts the downloads before there is a city to put people in. */
+export function fetchLife(): void { files ??= fetchFiles(); files.catch(() => {}); }
+
 export function createLife(context: GameContext): GameSystem {
   let life: Life | null = null;
-  const data = `${import.meta.env.BASE_URL}data/`;
-  const ready = Promise.all([loadRoutes(data), loadCast(data), loadModels(data)]).then(([routes, cast, models]) => { life = current = new Life(context, routes, cast, models); }).catch((error) => console.error('The city stays empty', error));
+  fetchLife();
+  const ready = files!.then(([routes, cast, models]) => { life = current = new Life(context, routes, cast, models); }).catch((error) => console.error('The city stays empty', error));
   return { ready, update: (dt) => life?.update(dt) };
 }
 

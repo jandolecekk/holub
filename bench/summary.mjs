@@ -11,7 +11,8 @@ export function summary(r) {
     `  main thread ms: ${spread(f.map((x) => x.js))}`,
     `    drawing calls ${spread(f.map((x) => x.drawing - x.update))}`, `    street life   ${spread(f.map((x) => x.living))}`, `    city tiles    ${spread(f.map((x) => x.update))}`,
     `  swaps within 120 m: ${swaps.length}, hard ${hard.length}; frames with blur near the pigeon ${f.filter((x) => x.nearBlur).length}, in the title ${title.filter((x) => x.nearBlur).length}`,
-    `  loading ${(r.ready / 1000).toFixed(1)} s (${r.loads.filter(([, share], i) => share === 0.6 || share === 1 || i === 0).map(([t, share]) => `${share} at ${(t / 1000).toFixed(1)}`).join(', ')}), ${mb(r.bytesLoaded)} MB of tiles before the title; whole run ${mb(r.server.bytes)} MB sent, ${r.server.fetched} from the real service`,
+    `  loading ${(r.ready / 1000).toFixed(1)} s, ${mb(r.bytesLoaded)} MB of tiles before the title; whole run ${mb(r.server.bytes)} MB sent, ${r.server.fetched} from the real service`,
+    `  steps, seconds: ${(r.marks ?? []).map(([name, t]) => `${name} ${(t / 1000).toFixed(1)}`).join(', ')}`,
     `  tiles ${mb(r.peak)} MB, all processes ${mb(r.rss)} MB, heap ${mb(r.heap ?? 0)} MB; draws median ${at(f.map((x) => x.draws), 0.5)}, triangles of tiles ${(at(f.map((x) => x.triangles), 0.5) / 1e6).toFixed(2)} M, pixel ratio ${[...new Set(f.map((x) => x.ratio))].join(', ')}`,
   ].join('\n');
 }

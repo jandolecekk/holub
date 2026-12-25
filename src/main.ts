@@ -13,11 +13,12 @@ import { PigeonEffects } from './pigeon/effects.ts';
 import { stepFlight } from './pigeon/flight.ts';
 import { motion } from './pigeon/motion.ts';
 import { applyWishes } from './pigeon/tuning.ts';
-import { createSystems } from './systems.ts';
+import { createSystems, fetchSystems } from './systems.ts';
 import { watchLoading } from './ui/loading.ts';
 import { texts } from './ui/texts/index.ts';
-import { warmUp } from './warm-up.ts';
+import { buildShaders, warmUp } from './warm-up.ts';
 import { Sunset } from './world/light.ts';
+import { fetchSky } from './world/sky.ts';
 
 const STEP = 1 / 120;
 const element = (id: string) => document.getElementById(id)!;
@@ -26,11 +27,17 @@ async function start() {
   watchLoading();
   const renderer = new THREE.WebGLRenderer({ canvas: element('view') as HTMLCanvasElement, antialias: true, powerPreference: 'high-performance', outputBufferType: THREE.HalfFloatType });
   renderer.shadowMap.enabled = true;
+  performance.mark('renderer');
 
-  const city = await loadCity(`${import.meta.env.BASE_URL}data/`, renderer, (share) => emit('load', { share: share * 0.6 }));
+  // Everything that only has to come over the line starts now and comes in beside the building work below.
+  fetchSystems(); fetchSky();
+  const city = await loadCity(`${import.meta.env.BASE_URL}data/`, renderer, (share) => emit('load', { share: share * 0.3 }));
+  performance.mark('city');
   const scene = new THREE.Scene();
   const sunset = await Sunset.create(scene, renderer, city.heights);
   scene.add(buildCityMeshes(city));
+  void buildShaders(renderer, scene, new THREE.PerspectiveCamera());
+  performance.mark('evening and river'); emit('load', { share: 0.4 });
 
   const effects = new PigeonEffects(), chase = new ChaseCamera(), loft = new Loft(scene, BIRD_LIST, memory.saved.career.bird);
   scene.add(effects.object);
@@ -50,14 +57,18 @@ async function start() {
   addEventListener('resize', resize);
   resize();
 
+  performance.mark('birds and stage');
   // Everything is built and its shaders compiled behind the loading screen; later it would freeze the flight.
   await Promise.all(systems.map((system) => system.ready));
+  performance.mark('street life'); emit('load', { share: 0.6 });
   director.act(0, true); director.film(0, chase.camera.aspect, true);
   sunset.follow(loft.current.object.position, chase.camera.position);
   // People, cars and birds take their places before the first picture, so their shaders and shadows are part of it.
   for (const system of systems) system.update(0);
   await warmUp(renderer, scene, chase.camera, city.photo);
-  await city.photo.settle(() => renderer.render(scene, chase.camera), 5, (share) => emit('load', { share: 0.6 + share * 0.4 }));
+  performance.mark('warm');
+  await city.photo.settle(chase.camera, () => renderer.render(scene, chase.camera), 5, (share) => emit('load', { share: 0.7 + share * 0.3 }));
+  performance.mark('settled');
 
   let last = performance.now(), owed = 0;
   const frame = (now: number) => {
