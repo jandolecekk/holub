@@ -83,7 +83,7 @@ One more flight of the full variant, with the processor completely busy with oth
 ## Recommended design
 
 1. **One path for all photos.** A worker decodes the JPEG, closes the black gaps between its pieces with nearby colour, makes smaller copies and packs them into BC1. This also works for tiles streamed live from the city's service, which ready-made KTX2 files would not. Packing one photo takes about 27 ms of worker time. Quality on a test pattern was 39.9 dB.
-2. **Graphics cards without BC1** (phones) get plain bytes not marked sRGB, decoded in the shader.
+2. **Graphics cards without BC1** (phones) get plain bytes not marked sRGB, decoded in the shader, at half the size in each direction. At full size the rough town alone, which is never dropped, would take 307 MB; now 77 MB (computed from the bundled photos). The limit for all tiles is 250 MB there. Not measured on a phone.
 3. **Nothing is seen in the frame it is sent.** A new tile is drawn once with every square hidden, at most 3 per frame.
 4. **Plan 3.5 s ahead** along the whole way, load 140 m around in every direction, sharpen without a hard edge at 90 m, coarsen later than refine.
 5. **Fade in 250 ms** with complementary dots. One of the two tiles always draws, so there are no holes and no sorting.

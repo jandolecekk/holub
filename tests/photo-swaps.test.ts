@@ -26,7 +26,7 @@ function fly(wait: (index: number, now: number) => number, frame = 16) {
   Object.assign(globalThis, { innerWidth: 1000, innerHeight: 1000, devicePixelRatio: 1 });
   performance.now = () => now;
   const arrive = <T>(index: number, thing: T) => new Promise<T>((resolve) => { arrivals.push({ at: now + wait(index, now), go: () => { loader.heard = now; resolve(thing); } }); });
-  const loader: PhotoMesh['loader'] = { bytes: 0, requests: 0, heard: 0, calm() {}, geometry: (tile) => arrive(tile.index, new THREE.PlaneGeometry()), texture: (tile) => arrive(tile.index, { texture: new THREE.Texture(), bytes: 1000 }) };
+  const loader: PhotoMesh['loader'] = { bytes: 0, requests: 0, heard: 0, packed: true, calm() {}, geometry: (tile) => arrive(tile.index, new THREE.PlaneGeometry()), texture: (tile) => arrive(tile.index, { texture: new THREE.Texture(), bytes: 1000 }) };
   const looks = new Map<number, Uint32Array>(), photo = new PhotoMesh(
     { url: '', bundleUrl: '', bundle: town(), center: { x: 0, y: 0 }, scale: 1, datum: 0 },
     {

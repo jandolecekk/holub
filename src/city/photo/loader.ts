@@ -42,7 +42,7 @@ export class TileLoader {
   /** When anything last arrived, from the network or from a worker. Silence means something is stuck. */
   heard = 0;
   private readonly draco = new DRACOLoader().setWorkerLimit(4);
-  private readonly source: MeshSource; private readonly packed: boolean;
+  private readonly source: MeshSource; readonly packed: boolean;
   private readonly files = new Map<number, Promise<{ shape: ArrayBuffer; photo: ArrayBuffer }>>();
   private readonly shapes = new Crew<ShapeJob, { id: number; shape: Shape }>(2, () => new Worker(new URL('./shape-worker.ts', import.meta.url), { type: 'module' }));
   private readonly pictures = new Crew<PictureJob, PictureAnswer>(PACKERS, () => new Worker(new URL('./picture-worker.ts', import.meta.url), { type: 'module' }));
