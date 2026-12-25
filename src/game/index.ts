@@ -222,8 +222,7 @@ class Game implements GameSystem {
     this.reporter.update(flight, dt);
     this.tutorial.update(flight, round, dt);
     this.hud.update(round);
-    const task = round.waiting ? null : campaign.current();
-    this.hud.task(task ? texts().missions[task.id].name : '', task?.done ?? 0, task?.steps ?? 0);
+    this.hud.tasks(round.waiting ? [] : campaign.open().map(({ id, done, steps }) => ({ name: texts().missions[id].name, done, steps })));
     if (round.secondsLeft !== this.secondsLeft) {
       this.secondsLeft = round.secondsLeft;
       if (this.secondsLeft <= 10 && this.secondsLeft > 0) this.sound.tick();
@@ -352,7 +351,7 @@ class Game implements GameSystem {
       if (this.round.waiting) this.startClock();
       const done = this.campaign.hit(hit, this.round);
       this.praise(done);
-      if (!reducedMotion() && (done.length || hit.kind === 'wedding' || (hit.kind === 'statue' && hit.name && hit.fall >= HIGH))) this.slow.strike();
+      if (!reducedMotion() && (done.length || (hit.kind === 'wedding' && !hit.again) || (hit.kind === 'statue' && hit.name && hit.fall >= HIGH))) this.slow.strike();
     });
     on('pass', (event) => { if (this.phase === 'flying') this.campaign.pass(event, this.round); });
     on('ride', (event) => { this.sound.ride(event); if (this.phase === 'flying') this.praise(this.campaign.ride(event, this.round)); });

@@ -10,7 +10,8 @@ export async function buildShaders(renderer: THREE.WebGLRenderer, scene: THREE.S
   renderer.setRenderTarget(buffer); renderer.toneMapping = THREE.NoToneMapping;
   const built = renderer.compileAsync(scene, camera);
   renderer.setRenderTarget(null); renderer.toneMapping = toneMapping;
-  await built;
+  // Whatever is not ready by then is waited for when it is first drawn. Better a hitch than a loading screen without end.
+  await Promise.race([built, new Promise((resolve) => setTimeout(resolve, 6000))]);
   buffer.dispose();
 }
 

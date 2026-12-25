@@ -11,6 +11,8 @@ const PARALLEL = 64, SHADOW_REACH = 300, SHADOW_NEAR = 110;
 const PER_FRAME = 3, SEND_TIME = 2.5;
 /** Tiles dropped in one frame once memory is full. */
 const DROP = 4;
+/** Milliseconds without any answer after which everything on its way is asked for again. A slow line still answers now and then. */
+const SILENCE = 12000;
 /** Metres after which the haze in world/atmosphere.ts hides everything. */
 const HAZE_END = 2950;
 /** Levels above this one squeeze whole districts into a few triangles and are never shown. */
@@ -42,7 +44,9 @@ interface Entry {
   geometry: THREE.BufferGeometry | null; texture: THREE.Texture | null; mesh: THREE.Mesh | null; caster: THREE.Mesh | null; look: TileLook | null; kind: Kind;
   /** Sent to the graphics card in this frame, to be shown from the next one on. */
   fresh: THREE.Mesh | null; sent: boolean;
-  bytes: number; used: number; wished: number; retryAt: number; abort: AbortController | null; base: boolean;
+  bytes: number; used: number; wished: number; retryAt: number; base: boolean;
+  /** Stops what is on its way, and how many parts that is. */
+  abort: AbortController | null; jobs: number;
   /** Last frame in which finer tiles were used instead. */
   opened: number;
   /** Squares of ground this tile draws, valid when `masked` is the current frame. */
@@ -67,7 +71,7 @@ export class PhotoMesh extends THREE.Object3D {
   // The renderer calls update(camera) by itself on objects that say they are a level-of-detail switch.
   readonly isLOD = true; autoUpdate = true;
   readonly stats = { shown: 0, triangles: 0, memory: 0, waiting: 0, loading: 0, missing: 0, blur: 0, nearBlur: 0, /** Spots with nothing to show at all. */ bare: 0 };
-  readonly tree: TileTree; readonly loader: Pick<TileLoader, 'geometry' | 'texture' | 'bytes' | 'requests'>;
+  readonly tree: TileTree; readonly loader: Pick<TileLoader, 'geometry' | 'texture' | 'bytes' | 'requests' | 'heard'>;
   /** Tiles that change places in this frame. */
   readonly fading = new Set<number>();
   private readonly entries = new Map<number, Entry>(); private readonly masks = new Map<Entry, Uint32Array>();
@@ -75,7 +79,7 @@ export class PhotoMesh extends THREE.Object3D {
   private readonly paint: TilePaint;
   private readonly casterMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   private readonly views = new WeakMap<THREE.Camera, View>(); private view: View = newView();
-  private wishes: Entry[] = []; private queue: Entry[] = []; private fresh: Entry[] = []; private cuts: CutMap | null = null; private rough: Entry[] = []; private pump: ReturnType<typeof setInterval> | undefined;
+  private wishes: Entry[] = []; private queue: Entry[] = []; private fresh: Entry[] = []; private cuts: CutMap | null = null; private rough: Entry[] = []; private quietSince = 0; private pump: ReturnType<typeof setInterval> | undefined;
   private frame = 0; private active = 0; private pixels = 1000; private casters = 0; private opening = true;
   private area = { width: 0, depth: 0 }; private detail: Detail = { ...DOWNLOAD.normal }; private wanted: Detail = DOWNLOAD.normal;
 
@@ -338,12 +342,16 @@ export class PhotoMesh extends THREE.Object3D {
 
   private entry(tile: Tile): Entry {
     let entry = this.entries.get(tile.index);
-    if (!entry) this.entries.set(tile.index, entry = { tile, shape: 'none', photo: 'none', geometry: null, texture: null, mesh: null, caster: null, look: null, kind: 'cut', fresh: null, sent: false, bytes: 0, used: this.frame, wished: -1, retryAt: 0, abort: null, base: false, opened: -9, mask: new Uint32Array(8), masked: -1, wantsPhoto: false, weight: 0 });
+    if (!entry) this.entries.set(tile.index, entry = { tile, shape: 'none', photo: 'none', geometry: null, texture: null, mesh: null, caster: null, look: null, kind: 'cut', fresh: null, sent: false, bytes: 0, used: this.frame, wished: -1, retryAt: 0, abort: null, jobs: 0, base: false, opened: -9, mask: new Uint32Array(8), masked: -1, wantsPhoto: false, weight: 0 });
     if (entry.retryAt && performance.now() > entry.retryAt) { entry.retryAt = 0; if (entry.shape === 'failed') entry.shape = 'none'; if (entry.photo === 'failed') entry.photo = 'none'; }
     return entry;
   }
 
   private request() {
+    // One stuck connection or worker must not block the city for good.
+    const now = performance.now();
+    if (!this.active) this.quietSince = now;
+    if (now - Math.max(this.quietSince, this.loader.heard) > SILENCE) { this.quietSince = now; for (const entry of this.entries.values()) entry.abort?.abort(); }
     // Give up on what the pigeon has flown past, so it does not block what is ahead.
     for (const entry of this.entries.values()) if (entry.abort && !entry.base && entry.wished < this.frame - 40) entry.abort.abort();
     this.launch();
@@ -355,7 +363,9 @@ export class PhotoMesh extends THREE.Object3D {
     const open = this.wishes.filter((e) => e.shape === 'none' || (e.wantsPhoto && e.photo === 'none')).sort((a, b) => b.weight - a.weight);
     for (const entry of open) {
       if (this.active >= PARALLEL) break;
-      const signal = (entry.abort ??= new AbortController()).signal, parts: ('shape' | 'photo')[] = [];
+      // A stopped one is never used again: whoever starts with it would wait for ever.
+      if (!entry.abort || entry.abort.signal.aborted) entry.abort = new AbortController();
+      const { signal } = entry.abort, parts: ('shape' | 'photo')[] = [];
       if (entry.shape === 'none') { entry.shape = 'loading'; parts.push('shape'); }
       if (entry.wantsPhoto && entry.photo === 'none') { entry.photo = 'loading'; parts.push('photo'); }
       void this.fetch(entry, parts, signal);
@@ -363,18 +373,22 @@ export class PhotoMesh extends THREE.Object3D {
   }
 
   private async fetch(entry: Entry, parts: ('shape' | 'photo')[], signal: AbortSignal) {
-    this.active++;
+    this.active++; entry.jobs++;
+    // Workers cannot be interrupted, so whoever waits for one stops waiting instead.
+    const stopped = new Promise<never>((_, reject) => { signal.addEventListener('abort', () => reject(new Error('Not needed any more')), { once: true }); });
+    stopped.catch(() => {});
     await Promise.all(parts.map(async (part) => {
       try {
-        if (part === 'shape') { entry.geometry = await this.loader.geometry(entry.tile, signal); this.charge(entry, size(entry.geometry)); }
-        else { const { texture, bytes } = await this.loader.texture(entry.tile, signal); entry.texture = texture; this.charge(entry, bytes); }
+        if (part === 'shape') { entry.geometry = await Promise.race([this.loader.geometry(entry.tile, signal), stopped]); this.charge(entry, size(entry.geometry)); }
+        else { const { texture, bytes } = await Promise.race([this.loader.texture(entry.tile, signal), stopped]); entry.texture = texture; this.charge(entry, bytes); }
         entry[part] = 'ready';
       } catch {
         if (signal.aborted) entry[part] = 'none';
         else { entry[part] = 'failed'; entry.retryAt = performance.now() + 4000; }
       }
     }));
-    entry.abort = null; this.active--;
+    this.active--; entry.jobs--;
+    if (!entry.jobs) entry.abort = null;
     if (this.entries.get(entry.tile.index) !== entry) this.release(entry);
     else if (entry.shape === 'ready' && entry.photo === 'ready' && !entry.mesh && !entry.fresh) this.queue.push(entry);
     this.launch();
@@ -395,7 +409,7 @@ export class PhotoMesh extends THREE.Object3D {
 
   /**
    * Behind the loading screen: waits until everything in view is as sharp as it will be and on the graphics card.
-   * After `seconds` a slow connection may start with less, but never with holes.
+   * After `seconds` a slow connection may start with less, but not with holes, unless hardly anything comes at all.
    */
   async settle(camera: THREE.PerspectiveCamera, draw: () => void, seconds: number, progress: (share: number) => void) {
     clearInterval(this.pump); camera.updateMatrixWorld();
@@ -408,7 +422,7 @@ export class PhotoMesh extends THREE.Object3D {
       progress(1 - stats.missing / most);
       // Drawing is what gets new tiles onto the graphics card, but every picture also takes time from unpacking the next ones.
       if (this.fresh.length && (all || performance.now() - drawn > 250)) { draw(); drawn = performance.now(); this.update(camera); }
-      if (!stats.missing || (over >= 1 && !stats.bare)) break;
+      if (!stats.missing || (over >= 1 && !stats.bare) || over >= 8) break;
       await new Promise((r) => setTimeout(r, 15));
     }
     draw();

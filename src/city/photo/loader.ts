@@ -6,20 +6,26 @@ import type { MeshSource, Tile } from './tree.ts';
 
 /** Sends jobs to a few workers in turn and gives each answer to whoever asked. */
 class Crew<Job extends { id: number }, Answer extends { id: number }> {
-  private readonly waiting = new Map<number, (answer: Answer) => void>(); private next = 0;
-  private readonly workers: Worker[];
+  private readonly waiting = new Map<number, { worker: number; resolve: (answer: Answer) => void; reject: (reason: Error) => void }>(); private next = 0;
+  private readonly workers: Worker[] = [];
 
   constructor(count: number, make: () => Worker) {
-    this.workers = Array.from({ length: count }, () => {
-      const worker = make();
-      worker.onmessage = ({ data }: MessageEvent<Answer>) => { this.waiting.get(data.id)?.(data); this.waiting.delete(data.id); };
-      return worker;
-    });
+    const hire = (at: number, tries: number) => {
+      const worker = this.workers[at] = make();
+      worker.onmessage = ({ data }: MessageEvent<Answer>) => { this.waiting.get(data.id)?.resolve(data); this.waiting.delete(data.id); };
+      // It did not start or fell over: its jobs are given back, and another one takes its place.
+      worker.onerror = () => {
+        for (const [id, job] of this.waiting) if (job.worker === at) { this.waiting.delete(id); job.reject(new Error('A worker stopped')); }
+        worker.terminate();
+        if (tries) hire(at, tries - 1);
+      };
+    };
+    for (let i = 0; i < count; i++) hire(i, 3);
   }
 
   ask(job: Omit<Job, 'id'>, give: Transferable[]): Promise<Answer> {
-    const id = this.next++;
-    return new Promise((resolve) => { this.waiting.set(id, resolve); this.workers[id % this.workers.length].postMessage({ id, ...job }, give); });
+    const id = this.next++, worker = id % this.workers.length;
+    return new Promise((resolve, reject) => { this.waiting.set(id, { worker, resolve, reject }); this.workers[worker].postMessage({ id, ...job }, give); });
   }
 }
 type ShapeJob = { id: number; position: Float32Array; index: Uint32Array | null; scale: number };
@@ -30,6 +36,8 @@ const PACKERS = Math.min(6, Math.max(2, (globalThis.navigator?.hardwareConcurren
 /** Downloads and unpacks the shape and the photo of single tiles. */
 export class TileLoader {
   bytes = 0; requests = 0;
+  /** When anything last arrived, from the network or from a worker. Silence means something is stuck. */
+  heard = 0;
   private readonly draco = new DRACOLoader().setWorkerLimit(4);
   private readonly source: MeshSource; private readonly packed: boolean;
   private readonly files = new Map<number, Promise<{ shape: ArrayBuffer; photo: ArrayBuffer }>>();
@@ -42,6 +50,7 @@ export class TileLoader {
   async geometry(tile: Tile, signal: AbortSignal): Promise<THREE.BufferGeometry> {
     const data = tile.local ? (await this.bundled(tile, signal)).shape : await this.get(`${this.source.url}/nodes/${tile.geometry}/geometries/1`, signal);
     const raw = await new Promise<THREE.BufferGeometry>((resolve, reject) => { this.draco.parse(data, resolve, reject); });
+    this.heard = performance.now();
     const position = raw.attributes.position.array as Float32Array<ArrayBuffer>, index = (raw.index?.array ?? null) as Uint32Array<ArrayBuffer> | null;
     const { shape } = await this.shapes.ask({ position, index, scale: this.source.scale }, index ? [position.buffer, index.buffer] : [position.buffer]), geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(shape.position, 3));
@@ -56,6 +65,7 @@ export class TileLoader {
   async texture(tile: Tile, signal: AbortSignal): Promise<{ texture: THREE.Texture; bytes: number }> {
     const jpeg = tile.local ? (await this.bundled(tile, signal)).photo : await this.get(`${this.source.url}/nodes/${tile.texture}/textures/0`, signal);
     const { levels, error } = await this.pictures.ask({ jpeg, packed: this.packed }, [jpeg]);
+    this.heard = performance.now();
     if (error) throw new Error(error);
     const { width, height, data } = levels[0], bytes = levels.reduce((sum, l) => sum + l.data.byteLength, 0);
     const texture = this.packed ? new THREE.CompressedTexture(levels, width, height, THREE.RGBA_S3TC_DXT1_Format) : new THREE.DataTexture(data, width, height);
@@ -91,7 +101,7 @@ export class TileLoader {
     const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.arrayBuffer();
-    this.bytes += data.byteLength;
+    this.bytes += data.byteLength; this.heard = performance.now();
     return data;
   }
 }

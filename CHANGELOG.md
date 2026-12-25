@@ -2,12 +2,18 @@
 
 ## Unreleased
 
+- Narrow streets stay readable: their walls hand down some warm light, open places look as before
+- The title keeps bridge, sun and Castle in the picture in every window, phones included
+- Captions stand beside the pigeon or above its wings, so pigeon and landing mark stay free
+- Somebody who was just hit is worth almost nothing for half a minute
+- All open tasks are listed in the corner where there is room
 - Five new tasks from the street: penguins, a car washed twice, a tram ride, a letter for the Castle and a tour group
 - The surprise of a round now happens in the street: a tour, a wedding or a shower. A light shows where the wedding and the letter are
 - Sound follows the wings you see, and there is rain, a tram bell, a car alarm, a crowd and a flock
 - A short slow motion on special hits, off with reduced motion
 - Scanned statues on Charles Bridge are credited in About
 - Streets that react: rides on tram roofs, a car owner who washes again, a tour group with a guide, a letter for the Castle, showers with umbrellas
+- Nine memorials that the map does not name as such are no targets any more, among them those to victims of the war
 - River and town shadows are prepared about three seconds faster while loading
 - Checks on every push, credits for every outside asset, notes on how the game is built
 

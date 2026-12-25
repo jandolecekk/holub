@@ -28,6 +28,7 @@ export const cs = {
     },
     coo: ['vrkání s nadhledem', 'hrú, hrúú, hru'],
     fall: (metres: number) => `z výšky ${metres} m`,
+    again: 'podruhé už to není ono',
     sameDive: 'další zásah z jednoho náletu',
     tram: (line: string) => `Tramvaj ${line}`,
   },

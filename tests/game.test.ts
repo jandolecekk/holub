@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TargetKind } from '../src/game/events.ts';
 import { isMemorial } from '../src/game/memorials.ts';
-import { BONUS, COMBO_SECONDS, MAX_AMMO, MAX_COMBO, ORDINARY, POINTS, ROUND_SECONDS, Round, topHit } from '../src/game/round.ts';
+import { AGAIN, BONUS, COMBO_SECONDS, MAX_AMMO, MAX_COMBO, ORDINARY, POINTS, ROUND_SECONDS, Round, topHit } from '../src/game/round.ts';
 import { freshCareer } from '../src/game/career.ts';
 import type { ArchivedPage } from '../src/game/career-types.ts';
 import { Memory } from '../src/game/storage.ts';
@@ -187,4 +187,13 @@ test('blocked or damaged storage does not break the game', () => {
     const { saved } = new Memory(shelf(raw).store);
     assert.equal(saved.best, 0); assert.equal(saved.options.quality, 'auto'); assert.ok(saved.options.volume <= 1); assert.deepEqual(saved.learned, []); assert.deepEqual(saved.career, freshCareer());
   }
+});
+
+test('the same person is worth little for a while and carries no combo', () => {
+  const round = new Round(), hit = (person: number) => round.hit({ kind: 'tourist', name: null, x: 0, y: 0, z: 0, person })!;
+  assert.equal(hit(1).points, POINTS.tourist); round.update(4);
+  assert.deepEqual([hit(1).points, hit(1).again], [AGAIN.points, true]); round.update(3);
+  assert.equal(round.combo, 0, 'the second hit did not keep the combo alive');
+  assert.equal(hit(2).points, POINTS.tourist); round.update(AGAIN.seconds - 1); assert.equal(hit(1).points, POINTS.tourist, 'forgotten by now');
+  assert.ok(round.hit({ kind: 'car', name: null, x: 0, y: 0, z: 0, target: 1 })!.points >= POINTS.car); assert.equal(round.hits.length, 6);
 });
