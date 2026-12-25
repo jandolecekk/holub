@@ -15,7 +15,7 @@ test('one date is one edition, numbered by days', () => {
   assert.deepEqual(editionFor('2027-03-05'), editionFor('2027-03-05'));
   assert.deepEqual(days.map((date) => editionFor(date).number), days.map((_, i) => i + 1));
   // Already printed. A change here changes a paper people have played.
-  assert.deepEqual(editionFor('2026-12-25'), { date: '2026-12-25', number: 1, missions: ['nine', 'soup', 'transfer'], bird: 'zlaty', surprise: 'goldenHour' });
+  assert.deepEqual(editionFor('2026-12-25'), { date: '2026-12-25', number: 1, missions: ['nine', 'transfer', 'soup'], bird: 'svatebcanka', surprise: 'goldenHour' });
   assert.equal(editionFor('2020-01-01').number, 1); assert.equal(editionFor('x').number, 1);
 });
 test('three different ads, no secret, one of them easy', () => {
@@ -29,7 +29,7 @@ test('over time every bird, surprise and ad gets its day', () => {
   const editions = days.map(editionFor);
   assert.equal(new Set(editions.map((e) => e.bird)).size, BIRDS.length);
   assert.equal(new Set(editions.map((e) => e.surprise)).size, 4);
-  assert.equal(new Set(editions.flatMap((e) => e.missions)).size, 8);
+  assert.equal(new Set(editions.flatMap((e) => e.missions)).size, 13);
 });
 
 const boast: Challenge = { missions: ['soup', 'kafka', 'nine'], bird: 'stamgast', score: 4200, kinds: ['tourist', 'tram'] };

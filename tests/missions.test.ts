@@ -108,3 +108,32 @@ test('only the active ones are reported, several at once if need be', () => {
   round.update(ROUND_SECONDS - 4); hit('terrace', null, 0, 0, 0.1);
   hit('terrace', null, 0, 0, 0.1); assert.deepEqual(hit('terrace', null, 0, 0, 0.1), ['soup']);
 });
+
+test('colleagues: past the penguins, then a tourist nearby, but no penguin', () => {
+  const start = () => { const round = new Round(), watch = new MissionWatch(['colleagues']); return { round, watch, hit: (kind: TargetKind, name: string | null, x: number, z: number) => { round.drop({ x, y: 30, z }); round.update(2); return watch.hit(round.hit({ kind, name, x, y: 0, z })!, round); } }; };
+  const good = start(); assert.deepEqual(good.hit('tourist', null, -340, 244), []);
+  good.watch.pass({ who: 'penguins', x: -342, y: 5, z: 244 }, good.round);
+  assert.deepEqual(good.hit('tourist', null, 300, 300), [], 'too far away'); assert.deepEqual(good.hit('tourist', null, -320, 260), ['colleagues']);
+  const bad = start(); bad.watch.pass({ who: 'penguins', x: -342, y: 5, z: 244 }, bad.round);
+  bad.hit('statue', 'Tučňáci', -342, 244); assert.deepEqual(bad.hit('tourist', null, -320, 260), []);
+});
+test('again: only a car washed since the last hit counts', () => {
+  const round = new Round(), watch = new MissionWatch(['again']), hit = (rewashed: boolean) => watch.hit(round.hit({ kind: 'car', name: null, x: 0, y: 0, z: 0, rewashed })!, round);
+  assert.deepEqual(hit(false), []); assert.deepEqual(watch.progress('again'), [1, 2]); assert.deepEqual(hit(false), []); assert.deepEqual(hit(true), ['again']);
+});
+test('stowaway: ten seconds without getting off', () => {
+  const round = new Round(), watch = new MissionWatch(['stowaway']), ride = (seconds: number, over = false) => watch.ride({ line: '22', target: 1, seconds, over }, round);
+  assert.deepEqual(ride(9), []); assert.deepEqual(ride(9, true), []); assert.equal(watch.progress('stowaway')[0], 0);
+  assert.deepEqual(ride(3), []); assert.deepEqual(ride(10), ['stowaway']);
+});
+test('post: taken, delivered or lost', () => {
+  const round = new Round(), watch = new MissionWatch(['post']), letter = (state: 'taken' | 'delivered' | 'lost') => watch.post({ state, seconds: 0, x: 0, y: 0, z: 0 }, round);
+  letter('taken'); assert.equal(watch.progress('post')[0], 1);
+  assert.deepEqual(letter('lost'), []); assert.equal(watch.progress('post')[0], 0);
+  letter('taken'); assert.deepEqual(letter('delivered'), ['post']);
+});
+test('tour: four people of one group', () => {
+  const round = new Round(), watch = new MissionWatch(['tour']), hit = (groupHits?: number) => watch.hit(round.hit({ kind: 'tourist', name: null, x: 0, y: 0, z: 0, groupHits })!, round);
+  for (const n of [1, 2, undefined, 3]) assert.deepEqual(hit(n), []);
+  assert.deepEqual(hit(4), ['tour']);
+});

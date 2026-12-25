@@ -31,7 +31,7 @@ test('birds are earned', () => {
   const free = (career: Career) => BIRD_LIST.filter((b) => isUnlocked(b, career)).map((b) => b.id);
   assert.deepEqual(free(freshCareer()), ['prazak']);
   assert.deepEqual(free({ ...freshCareer(), meals: 9 }), ['prazak']); assert.deepEqual(free({ ...freshCareer(), meals: 10 }), ['prazak', 'bochnik']);
-  assert.deepEqual(free(having('soup', 'white', 'bridge', 'hercules')), ['prazak', 'zavodnik', 'svatebcanka', 'mostecky', 'stamgast']);
+  assert.deepEqual(free(having('soup', 'white', 'bridge', 'post')), ['prazak', 'zavodnik', 'svatebcanka', 'mostecky', 'stamgast']);
   assert.ok(!free(having(...MISSIONS.slice(1))).includes('zlaty')); assert.ok(free(having(...MISSIONS)).includes('zlaty'));
   assert.deepEqual(newBirds(having('soup'), having('soup', 'white')), ['svatebcanka']);
 });
@@ -39,16 +39,18 @@ test('two of three open the next set', () => {
   assert.deepEqual(openMissions(having()), ['transfer', 'soup', 'tradition']);
   assert.deepEqual(openMissions(having('soup')), ['transfer', 'soup', 'tradition']);
   assert.deepEqual(openMissions(having('soup', 'transfer')), ['bridge', 'white', 'kafka']);
-  assert.deepEqual(openMissions(having('soup', 'transfer', 'kafka', 'bridge')), ['nine', 'hercules', 'tradition']);
+  const third = ['soup', 'transfer', 'kafka', 'bridge'] as const;
+  assert.deepEqual(openMissions(having(...third)), ['stowaway', 'tour', 'again']);
+  assert.deepEqual(openMissions(having(...third, 'tour', 'again')), ['nine', 'hercules', 'colleagues']);
 });
 test('skipped ads come back, so everything can be done, and secrets are never offered', () => {
   let career = freshCareer();
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 13; i++) {
     const open = openMissions(career), next = open.filter((id) => !career.done[id]).at(-1)!;
     assert.ok(open.length && open.length <= 3); assert.ok(!open.includes('decent') && !open.includes('inventory'));
     ({ career } = played(career, { completed: [next] }));
   }
-  assert.equal(Object.keys(career.done).length, 8); assert.deepEqual(openMissions(career), []);
+  assert.equal(Object.keys(career.done).length, 13); assert.deepEqual(openMissions(career), []);
   assert.deepEqual(watchedMissions(career), ['decent', 'inventory']);
 });
 test('secrets are watched from the start and listed after five rounds', () => {

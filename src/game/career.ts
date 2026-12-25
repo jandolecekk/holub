@@ -8,7 +8,7 @@ export const ARCHIVE_PAGES = 12;
 /** Rounds before the ??? entries appear. */
 export const SECRETS_AFTER = 5;
 
-const SETS: readonly MissionId[][] = [['transfer', 'soup', 'tradition'], ['bridge', 'white', 'kafka']];
+const SETS: readonly MissionId[][] = [['transfer', 'soup', 'tradition'], ['bridge', 'white', 'kafka'], ['stowaway', 'tour', 'again']];
 const OFFERED = MISSION_LIST.filter((mission) => !mission.secret).map((mission) => mission.id);
 const SECRETS = MISSION_LIST.filter((mission) => mission.secret).map((mission) => mission.id);
 
@@ -18,7 +18,7 @@ export const freshCareer = (): Career => ({ rounds: 0, done: {}, meals: 0, bird:
 export function openMissions({ done }: Career): MissionId[] {
   const set = SETS.find((ids) => ids.filter((id) => done[id]).length < 2);
   if (set) return [...set];
-  // The last set has only two ads of its own, so those skipped earlier come back here.
+  // The last ads come one after another, and those skipped earlier come back after them.
   const own = OFFERED.filter((id) => !SETS.flat().includes(id));
   return [...own, ...SETS.flat()].filter((id) => !done[id]).slice(0, 3);
 }
