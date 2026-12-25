@@ -1,160 +1,197 @@
+/** Keyboard, mouse, gamepad and touch together, turned into actions through the player's own bindings. */
+import type { Options } from './game/options.ts';
+import { ACTIONS, type Action, type Code, type Side } from './input/actions.ts';
+import { capturing } from './input/capture.ts';
+import { Buttons, KeyTurn } from './input/keyboard.ts';
+import { MENU_CODES, MenuPad } from './input/menu.ts';
+import { MouseStick } from './input/mouse.ts';
+import { clamp, Pad } from './input/pad.ts';
+import { Touch } from './input/touch.ts';
 import type { Controls } from './pigeon/flight.ts';
 
-export type Device = 'keys' | 'pad' | 'touch';
+export type Device = 'keys' | 'mouse' | 'pad' | 'touch';
 
-/** Part 3 listens for this key to drop, so every other device presses it too. */
-const DROP = 'KeyE';
-const pressDrop = (down: boolean) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code: DROP, key: 'e', bubbles: true }));
-
-const clamp = (v: number) => Math.min(1, Math.max(-1, v));
-
-/** Ignores the wobble around the middle of a stick, then runs smoothly from 0 to 1. */
-export function deadZone(v: number, dead = 0.16): number {
-  const size = Math.abs(v);
-  return size <= dead ? 0 : Math.sign(v) * Math.min(1, (size - dead) / (1 - dead));
+export interface InputHooks {
+  /** Settings as they are now. */
+  options(): Options;
+  /** Steering counts only then; otherwise the gamepad walks through the menus. */
+  flying(): boolean;
+  /** Actions that happen once per press. Outside the flight only `pause` and `mute` arrive. */
+  press(action: Action): void;
+  /** How long the restart button has been held, 0 to 1, and 0 when it is let go. */
+  holding(action: 'restart', share: number): void;
 }
 
-export interface PadState extends Controls { drop: boolean; restart: boolean; active: boolean }
+export type Steer = Controls & { land: boolean; lookBack: boolean };
 
-/** Standard layout: left stick or cross steers, A flaps, B or right trigger dives, X or right bumper drops, Back restarts. */
-export function readPad(pad: Pick<Gamepad, 'axes' | 'buttons'>): PadState {
-  const on = (...ids: number[]) => ids.some((id) => pad.buttons[id]?.pressed || (pad.buttons[id]?.value ?? 0) > 0.35);
-  const cross = (plus: number, minus: number) => (on(plus) ? 1 : 0) - (on(minus) ? 1 : 0);
-  const state = {
-    turn: clamp(deadZone(pad.axes[0] ?? 0) + cross(15, 14)), climb: clamp(-deadZone(pad.axes[1] ?? 0) + cross(12, 13)),
-    flap: on(0), dive: on(1, 7), drop: on(2, 5), restart: on(8),
-  };
-  return { ...state, active: state.turn !== 0 || state.climb !== 0 || state.flap || state.dive || state.drop || state.restart };
-}
+const ONCE: readonly Action[] = ['drop', 'coo', 'centre', 'pause', 'mute'];
+const HOLD_MS = 600;
 
-/** Keyboard, gamepad and touch together. Whichever was used last is in `<html data-input>`. */
+/** Whichever device was used last is in `<html data-input>`. */
 export class Input {
-  private readonly down = new Set<string>();
-  /** Pressed since the last read, so a tap shorter than one frame still counts. */
-  private readonly tapped = new Set<string>();
-  private readonly stick = { turn: 0, climb: 0 };
-  private padDrop = false; private padRestart = false;
-  private touch: HTMLElement | null = null;
-  private readonly onReset: () => void;
   device: Device = 'keys';
+  private readonly hooks: InputHooks;
+  private readonly buttons = new Buttons(); private readonly keyTurn = new KeyTurn();
+  private readonly pad = new Pad(); private readonly menu = new MenuPad();
+  private readonly mouse: MouseStick;
+  private touch: Touch | null = null;
+  private readonly toggled = { dive: false, flap: false };
+  private held = 0; private restarted = false;
+  private now = 0; private lastRead = 0;
+  private flew = false; private captured = false; private byMouse = true;
+  private arranged: Options | null = null;
 
-  constructor(onReset: () => void) {
-    this.onReset = onReset;
-    addEventListener('keydown', (event) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.isTrusted) this.use('keys');
-      if (event.code === 'Space' || event.code.startsWith('Arrow')) event.preventDefault();
-      if (event.code === 'KeyR' && !event.repeat) onReset();
-      this.press(event.code);
+  constructor(hooks: InputHooks) {
+    this.hooks = hooks;
+    this.mouse = new MouseStick(() => { if (hooks.flying() && hooks.options().mouseSteer) hooks.press('pause'); });
+    addEventListener('keydown', (event) => this.keyDown(event));
+    addEventListener('keyup', (event) => this.buttons.lift(event.code));
+    addEventListener('blur', () => this.release());
+    // Several mouse buttons at once arrive only as mouse events, but those also follow a touch.
+    addEventListener('pointerdown', (event) => {
+      this.byMouse = event.pointerType === 'mouse';
+      if (event.pointerType === 'touch') this.use('touch'); else if (this.byMouse) this.use('mouse');
+    }, { capture: true });
+    addEventListener('mousedown', (event) => this.mouseDown(event));
+    addEventListener('mouseup', (event) => this.buttons.lift(`Mouse${event.button}`));
+    addEventListener('mousemove', (event) => {
+      if (!this.mouse.locked || !hooks.flying()) return;
+      this.mouse.move(event.movementX, event.movementY, hooks.options().mouseSpeed);
+      this.use('mouse');
     });
-    addEventListener('keyup', (event) => this.down.delete(event.code));
-    addEventListener('blur', () => { this.down.clear(); this.stick.turn = this.stick.climb = 0; });
-    addEventListener('pointerdown', (event) => { if (event.pointerType === 'touch') this.use('touch'); }, { capture: true });
+    addEventListener('contextmenu', (event) => { if (this.onPicture(event) && (this.bound('Mouse2', 'keys').length || hooks.options().mouseSteer)) event.preventDefault(); });
     if (matchMedia('(hover: none) and (pointer: coarse)').matches) this.use('touch');
   }
 
-  /** Call once per simulated frame: reading uses up the taps. */
-  read(): Controls {
-    const held = (...codes: string[]) => (codes.some((code) => this.down.has(code) || this.tapped.has(code)) ? 1 : 0);
-    const pad = this.pollPad();
-    const controls = {
-      turn: clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + this.stick.turn + (pad?.turn ?? 0)),
-      climb: clamp(held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + this.stick.climb + (pad?.climb ?? 0)),
-      flap: held('Space', 'TouchFlap') === 1 || !!pad?.flap,
-      dive: held('ShiftLeft', 'ShiftRight', 'TouchDive') === 1 || !!pad?.dive,
-    };
-    this.tapped.clear();
-    return controls;
+  /** Call every drawn frame, also in menus and in the pause. `now` is in milliseconds. */
+  frame(now: number): void {
+    const dt = clamp((now - this.now) / 1000, 0.1), flying = this.hooks.flying(), options = this.hooks.options();
+    this.now = now;
+    if (options !== this.arranged) { this.arranged = options; this.touch?.arrange(options); }
+    if (capturing()) { this.captured = true; return; }
+
+    const pressed = this.pad.poll();
+    // Whatever is held while a menu opens or closes belongs to the other side and stays silent until let go.
+    if (flying !== this.flew || this.captured) { this.flew = flying; this.captured = false; this.release(); pressed.length = 0; }
+    if (this.pad.active(options.deadZone)) this.use('pad');
+    this.mouse.frame(dt);
+    if (!flying) this.mouse.unlock();
+
+    const inMenu = !flying || MenuPad.dialog() !== null;
+    for (const code of pressed) if (!inMenu || !MENU_CODES.includes(code)) this.begin(code, 'pad');
+    if (inMenu) this.menu.frame(this.pad, pressed, now); else this.menu.release();
+    this.holdRestart(now, flying && options.restartHold);
   }
 
-  private press(code: string) { this.down.add(code); this.tapped.add(code); }
+  /** Call once per simulated frame: reading uses up the taps. */
+  read(): Steer {
+    const options = this.hooks.options(), { invertClimb, invertTurn } = options, dt = clamp((this.now - this.lastRead) / 1000, 0.1);
+    this.lastRead = this.now;
+    const direction = (inverted: boolean) => (inverted ? -1 : 1);
+    const key = (action: Action) => this.strength(action, 'keys', (code) => this.buttons.value(code));
+    const stick = (action: Action) => this.strength(action, 'pad', (code) => this.pad.steer(code, options.deadZone, options.stickSpeed));
+    const on = (action: Action, touched = 0) => key(action) + this.strength(action, 'pad', (code) => this.pad.value(code)) + touched > 0;
+    const { mouse, touch } = this;
+
+    const turn = this.keyTurn.step((key('turnRight') - key('turnLeft')) * direction(invertTurn.keys), options.keyTurn, dt)
+      + (stick('turnRight') - stick('turnLeft')) * direction(invertTurn.pad)
+      + mouse.turn * direction(invertTurn.mouse) + (touch?.turn ?? 0) * direction(invertTurn.touch);
+    const climb = (key('climb') - key('descend')) * direction(invertClimb.keys)
+      + (stick('climb') - stick('descend')) * direction(invertClimb.pad)
+      + mouse.climb * direction(invertClimb.mouse) + (touch?.climb ?? 0) * direction(invertClimb.touch);
+    const steer: Steer = {
+      // Only sharp keys go past 1, for a steeper bank than a stick gives.
+      turn: clamp(turn, options.keyTurn === 'sharp' ? 1.25 : 1), climb: clamp(climb),
+      flap: options.flapToggle ? this.toggled.flap : on('flap', touch?.value('flap')),
+      dive: options.diveToggle ? this.toggled.dive : on('dive', touch?.value('dive')),
+      land: on('land'), lookBack: on('lookBack'),
+    };
+    this.buttons.read(); this.pad.read(); touch?.read();
+    return this.hooks.flying() ? steer : { turn: 0, climb: 0, flap: false, dive: false, land: false, lookBack: false };
+  }
+
+  /** Forgets everything held. Buttons still down count again only after they are let go. */
+  release(): void {
+    this.buttons.release(); this.keyTurn.release(); this.pad.release(); this.mouse.release(); this.touch?.release();
+    this.toggled.dive = this.toggled.flap = false;
+  }
+
+  /** Call from the click that starts or continues a flight; browsers allow it only then. */
+  lockMouse(): void { if (this.hooks.options().mouseSteer && this.device !== 'touch') this.mouse.lock(); }
+
+  private keyDown(event: KeyboardEvent) {
+    if (capturing() || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (this.device !== 'keys') this.use('keys');
+    const flying = this.hooks.flying();
+    if (event.code === 'Escape') {
+      if (!flying || event.repeat) return;
+      event.preventDefault(); // the same Escape would close the dialog it has just opened
+      this.hooks.press('pause');
+      return;
+    }
+    if (flying && this.bound(event.code, 'keys').length) event.preventDefault();
+    // A repeat of a key that was down before the flight must not steer.
+    if (event.repeat) return;
+    this.buttons.press(event.code);
+    this.begin(event.code, 'keys');
+  }
+
+  private mouseDown(event: MouseEvent) {
+    if (capturing() || !this.byMouse || !this.onPicture(event) || !this.hooks.flying()) return;
+    const code = `Mouse${event.button}`;
+    if (this.hooks.options().mouseSteer && !this.mouse.locked) { event.preventDefault(); this.lockMouse(); return; }
+    if (event.button > 0 && this.bound(code, 'keys').length) event.preventDefault();
+    this.buttons.press(code);
+    this.begin(code, 'keys');
+  }
+
+  private onPicture(event: Event): boolean { return this.hooks.flying() && (event.target as Element | null)?.id === 'view'; }
+
+  /** A button went down: do what happens once, and flip what is switched on and off. */
+  private begin(code: Code, side: Side) { for (const action of this.bound(code, side)) this.act(action); }
+  private act(action: Action) {
+    const { hooks } = this, options = hooks.options(), flying = hooks.flying();
+    if (ONCE.includes(action)) { if (flying || action === 'pause' || action === 'mute') hooks.press(action); }
+    else if (!flying) return;
+    else if (action === 'restart') { if (!options.restartHold) hooks.press('restart'); }
+    else if ((action === 'dive' && options.diveToggle) || (action === 'flap' && options.flapToggle)) this.toggled[action] = !this.toggled[action];
+  }
+
+  private holdRestart(now: number, wanted: boolean) {
+    const { keys, pad } = this.hooks.options().bindings.restart;
+    const down = wanted && (keys.some((code) => code !== null && this.buttons.held(code)) || pad.some((code) => code !== null && this.pad.held(code)));
+    if (!down) {
+      if (this.held && !this.restarted) this.hooks.holding('restart', 0);
+      this.held = 0; this.restarted = false;
+      return;
+    }
+    if (this.restarted) return;
+    this.held ||= now;
+    const share = Math.min(1, (now - this.held) / HOLD_MS);
+    this.hooks.holding('restart', share);
+    if (share < 1) return;
+    this.restarted = true;
+    this.hooks.holding('restart', 0);
+    this.hooks.press('restart');
+  }
+
+  private bound(code: Code, side: Side): Action[] {
+    const { bindings } = this.hooks.options(), same = (one: Code | null) => one === code || (one?.startsWith('Shift') === true && code.startsWith('Shift'));
+    return ACTIONS.filter((action) => bindings[action][side].some(same));
+  }
+
+  private strength(action: Action, side: Side, value: (code: Code) => number): number {
+    return Math.max(...this.hooks.options().bindings[action][side].map((code) => (code === null ? 0 : value(code))));
+  }
 
   private use(device: Device) {
-    if (device === 'touch') this.touch ??= this.buildTouch();
+    if (device === 'touch' && !this.touch) {
+      this.touch = new Touch((name) => this.act(name));
+      this.touch.arrange(this.hooks.options());
+    }
     if (this.device === device) return;
     this.device = device;
     document.documentElement.dataset.input = device;
-    if (this.touch) this.touch.hidden = device !== 'touch';
-  }
-
-  private pollPad(): PadState | null {
-    const pad = navigator.getGamepads?.().find((one) => one?.connected && one.mapping === 'standard') ?? navigator.getGamepads?.().find((one) => one?.connected);
-    if (!pad) {
-      if (this.padDrop) pressDrop(this.padDrop = false);
-      return null;
-    }
-    const state = readPad(pad);
-    if (state.active) this.use('pad');
-    if (state.drop !== this.padDrop) pressDrop(this.padDrop = state.drop);
-    if (state.restart && !this.padRestart) this.onReset();
-    this.padRestart = state.restart;
-    return state;
-  }
-
-  /** A stick wherever the left thumb lands, and three buttons under the right one. */
-  private buildTouch(): HTMLElement {
-    const style = document.createElement('style');
-    style.textContent = TOUCH_STYLE;
-    document.head.append(style);
-    const root = document.createElement('div');
-    root.id = 'touch';
-    root.innerHTML = `<div class="area"><div class="ring"><div class="knob"></div></div></div>
-      <div class="buttons"><button data-press="drop" aria-label="Pustit bobek">💩</button><button data-press="TouchDive">střemhlav</button><button data-press="TouchFlap">mávat</button></div>`;
-    document.body.append(root);
-
-    const area = root.querySelector<HTMLElement>('.area')!, ring = root.querySelector<HTMLElement>('.ring')!, knob = root.querySelector<HTMLElement>('.knob')!;
-    // Touches on the controls must not reach the game as mouse clicks, which would drop.
-    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'touchstart', 'touchend', 'contextmenu']) root.addEventListener(type, (event) => {
-      event.stopPropagation(); if (event.cancelable && type !== 'pointerdown') event.preventDefault();
-    }, { passive: false });
-
-    const REACH = 52;
-    let finger = -1, startX = 0, startY = 0;
-    const move = (x: number, y: number) => {
-      const dx = x - startX, dy = y - startY, far = Math.max(1, Math.hypot(dx, dy) / REACH);
-      this.stick.turn = deadZone(dx / far / REACH, 0.12); this.stick.climb = -deadZone(dy / far / REACH, 0.12);
-      knob.style.transform = `translate(${dx / far}px, ${dy / far}px)`;
-    };
-    area.addEventListener('pointerdown', (event) => {
-      if (finger !== -1) return;
-      finger = event.pointerId; startX = event.clientX; startY = event.clientY;
-      area.setPointerCapture(finger);
-      const box = area.getBoundingClientRect();
-      ring.style.left = `${startX - box.left}px`; ring.style.top = `${startY - box.top}px`;
-      ring.classList.add('held'); move(startX, startY);
-    });
-    area.addEventListener('pointermove', (event) => { if (event.pointerId === finger) move(event.clientX, event.clientY); });
-    const release = (event: PointerEvent) => {
-      if (event.pointerId !== finger) return;
-      finger = -1; this.stick.turn = this.stick.climb = 0;
-      ring.classList.remove('held'); ring.style.left = ring.style.top = knob.style.transform = '';
-    };
-    area.addEventListener('pointerup', release); area.addEventListener('pointercancel', release);
-
-    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-press]')) {
-      const code = button.dataset.press!;
-      const set = (down: boolean) => {
-        button.classList.toggle('held', down);
-        if (code === 'drop') pressDrop(down); else if (down) this.press(code); else this.down.delete(code);
-      };
-      button.addEventListener('pointerdown', (event) => { button.setPointerCapture(event.pointerId); set(true); });
-      button.addEventListener('pointerup', () => set(false)); button.addEventListener('pointercancel', () => set(false));
-    }
-    return root;
+    if (this.touch) this.touch.visible = device === 'touch';
   }
 }
-
-const TOUCH_STYLE = `
-#touch { position: fixed; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-#touch[hidden] { display: none; }
-#touch .area { position: absolute; left: 0; bottom: 0; width: 48%; height: 62%; pointer-events: auto; touch-action: none; }
-#touch .ring { position: absolute; left: max(92px, calc(env(safe-area-inset-left) + 92px)); top: calc(100% - 118px); width: 112px; height: 112px; margin: -56px; border-radius: 50%; border: 2px solid #fff6; background: #2b213033; opacity: 0.7; pointer-events: none; }
-#touch .ring.held { opacity: 1; }
-#touch .knob { width: 48px; height: 48px; margin: 32px; border-radius: 50%; background: #fff4e2cc; }
-#touch .buttons { position: absolute; right: calc(env(safe-area-inset-right) + 18px); bottom: 84px; width: 196px; height: 176px; }
-#touch button { position: absolute; border: 2px solid #fff6; border-radius: 50%; background: #2b213080; color: #fff4e2; font: 600 13px/1 system-ui, sans-serif; pointer-events: auto; touch-action: none; }
-#touch button.held { background: #e07a3ccc; }
-#touch [data-press=TouchFlap] { right: 0; bottom: 0; width: 98px; height: 98px; font-size: 16px; }
-#touch [data-press=TouchDive] { right: 108px; bottom: 4px; width: 80px; height: 80px; }
-#touch [data-press=drop] { right: 68px; bottom: 98px; width: 70px; height: 70px; font-size: 26px; }
-html[data-input=touch] #help { display: none; }`;
