@@ -3,10 +3,11 @@
  * photographed mesh; what is assumed is said in SOURCES-landmarks.md. Frame: u runs along the bridge to the east, v to the south.
  */
 import type { Build, Vec3 } from './types.ts';
-import { Mason, arch, away, cutRect, grow, inset, ngon, on, over, photograph, place, rect, side, square, stonePatch, type Hole, type Look, type P2, type Painter, type Plane, type RGB } from './masonry.ts';
+import { Mason, agedPatch, arch, away, cutRect, grow, inset, ngon, on, over, photograph, place, rect, side, square, stonePatch, toWorld, type Hole, type Look, type P2, type Painter, type Plane, type RGB } from './masonry.ts';
 
 export const TOWER = { at: [-10, 37] as P2, angle: (15.6 * Math.PI) / 180 };
-const STONE: RGB = [102, 91, 77], SLATE: RGB = [84, 86, 90], LEAD: RGB = [138, 142, 142], GOLD: RGB = [176, 138, 66], DARK: RGB = [36, 33, 30];
+/** The town side is far lighter in the photo than the three others, even without its sun. */
+const STONE: RGB = [54, 51, 47], TOWN: RGB = [112, 106, 96], CARVED: RGB = [124, 117, 105], SLATE: RGB = [47, 56, 69], LEAD: RGB = [84, 90, 96], IRON: RGB = [44, 44, 46], GOLD: RGB = [150, 112, 50], DARK: RGB = [20, 19, 18];
 /** Middle of the passage and half its width inside; floor, start and point of the arch. */
 const PASS = { v: -0.1, half: 3.45, spring: 14.6, outer: 4.05, rise: 5.45 };
 /** Floors of the three stages. Each stands back a little: the measured body narrows by 0.2 to 0.3 m on its way up. */
@@ -20,16 +21,18 @@ const floorAt = (u: number) => { let y = FLOOR[0][1]; for (let i = 1; i < FLOOR.
 
 export const build: Build = async (site, out) => {
   if (!site.wanted(...TOWER.at)) return;
-  // Weathering of each side, blurred so far that no window of the photo is left in it.
-  const look = async (face: 'W' | 'E' | 'N' | 'S', at: number, a0: number, a1: number) => { const s = await photograph(site.photo, TOWER, side(face, at), a0, a1, 9, 40.5, 0.2, 5, 1.6); return { patch: stonePatch(s, STONE, { soft: 0.35, keep: 1.35, low: 0.3, high: 1.7, hide: (a, _y, d) => d < (Math.abs(a) > 5.8 ? -5 : -2) }), uv: place(s) }; };
+  // Every side: courses of stone darkened by rain and soot, with the larger light and dark places of the photo underneath.
+  const age = { ledges: [14, STAGE[0], STAGE[1], 35, 36.7, TOP], blocks: 0.2, dirt: 0.6, rain: 0.75, course: 0.36 };
+  const look = async (face: 'W' | 'E' | 'N' | 'S', at: number, a0: number, a1: number) => { const s = await photograph(site.photo, TOWER, side(face, at), a0, a1, 9, 40.5, 0.1, 5, 1.6); return { patch: stonePatch(s, face === 'E' ? TOWN : STONE, { age: { ...age, seed: face.charCodeAt(0) }, soft: 0.3, flat: 5, keep: 0.55, low: 0.45, high: 1.45, hide: (a, _y, d) => d < (Math.abs(a) > 5.8 ? -5 : -2) }), uv: place(s) }; };
   const sides = { W: await look('W', -5.5, -6.5, 9), E: await look('E', 5.4, -9, 6.5), N: await look('N', -5.8, -6.5, 6.5), S: await look('S', 5.5, -6.5, 6.5), turret: await look('S', TURRET[0][1], -2.4, 2.8) };
+  const slates = agedPatch(-9, 9, 36, 56, 0.08, SLATE, { ledges: [], blocks: 0.16, dirt: 0, rain: 0.5, course: 0.26, seed: 7 });
   const paint: Painter = (kind, p, n) => {
-    if (kind === 'slate') return { tint: SLATE };
+    if (kind === 'slate') return slates.along(n);
     if (kind === 'metal') return { tint: LEAD };
     if (kind === 'cobble') return { tint: [116, 110, 102] };
     return Math.abs(n[0]) >= Math.abs(n[2]) ? (n[0] > 0 ? sides.E : sides.W) : n[2] > 0 ? (p[2] > 6.5 ? sides.turret : sides.S) : sides.N;
   };
-  const m = new Mason(out, TOWER, paint), stone: Look = { kind: 'darkstone' }, pale: Look = { kind: 'sandstone', tint: [116, 104, 88] }, dark: Look = { kind: 'darkstone', tint: DARK, open: 90 }, slate: Look = { kind: 'slate' }, lead: Look = { kind: 'metal' }, gold: Look = { kind: 'metal', tint: GOLD };
+  const m = new Mason(out, TOWER, paint), stone: Look = { kind: 'darkstone' }, pale: Look = { kind: 'sandstone', tint: CARVED }, dark: Look = { kind: 'darkstone', tint: DARK, open: 90 }, slate: Look = { kind: 'slate' }, lead: Look = { kind: 'metal' }, gold: Look = { kind: 'metal', tint: GOLD };
 
   // Stage 1 with the gate. The arch steps back in several orders towards the bridge and more towards the town.
   const [low, mid, high] = BODY, W1 = side('W', low[0][0]), E1 = side('E', low[1][0]), N1 = side('N', low[2][1]), S1 = side('S', low[0][1]);
@@ -48,7 +51,7 @@ export const build: Build = async (site, out) => {
   const uW = low[0][0] - inW.d, uE = low[1][0] + inE.d, ring = inW.hole.ring, vault = ring.slice(1).concat([ring[0]]), parts = 8, shade = (p: Vec3) => { const t = Math.min(p[0] - uW, uE - p[0]) / (uE - uW); return 150 - 85 * Math.min(1, t * 2.4); };
   for (let k = 0; k < parts; k++) { const a = uW + ((uE - uW) * k) / parts, b = uW + ((uE - uW) * (k + 1)) / parts, y = (v: P2, u: number) => (v[1] < 12 ? floorAt(u) - 0.05 : v[1]); m.rings(vault.map((q): Vec3 => [a, y(q, a), q[0]]), vault.map((q): Vec3 => [b, y(q, b), q[0]]), { ...stone, open: shade }, false); }
   const bow = ring.slice(2), onVault = (s: number, u: number): [Vec3, Vec3] => { const t = Math.max(0, Math.min(bow.length - 1.001, s * (bow.length - 1))), i = Math.floor(t), f = t - i, a = bow[i], b = bow[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [[u, a[1] + (b[1] - a[1]) * f, a[0] + (b[0] - a[0]) * f], [0, (b[0] - a[0]) / l, -(b[1] - a[1]) / l]]; };
-  const rib = (from: [number, number], to: [number, number], width: number, thick: number) => { const n = 10, pts = Array.from({ length: n + 1 }, (_, i) => onVault(from[0] + ((to[0] - from[0]) * i) / n, uW + (uE - uW) * (from[1] + ((to[1] - from[1]) * i) / n))); m.rib(pts.map((p) => p[0]), pts.map((p) => p[1]), width, thick, { ...pale, tint: [98, 88, 75], open: shade }); };
+  const rib = (from: [number, number], to: [number, number], width: number, thick: number) => { const n = 10, pts = Array.from({ length: n + 1 }, (_, i) => onVault(from[0] + ((to[0] - from[0]) * i) / n, uW + (uE - uW) * (from[1] + ((to[1] - from[1]) * i) / n))); m.rib(pts.map((p) => p[0]), pts.map((p) => p[1]), width, thick, { ...pale, tint: [62, 57, 50], open: shade }); };
   for (const u of [0.02, 0.5, 0.98]) rib([0, u], [1, u], 0.3, 0.22);
   for (const [a, b] of [[0.02, 0.5], [0.5, 0.98]]) { const c = (a + b) / 2; for (const [p, q] of [[a, b], [b, a]]) rib([0, p], [1, q], 0.2, 0.16); for (const [p, q] of [[a, c], [b, c]]) { rib([0.25, c], [0.5, p], 0.16, 0.13); rib([0.75, q], [0.5, p], 0.16, 0.13); } }
   rib([0.5, 0.02], [0.5, 0.98], 0.18, 0.15);
@@ -103,7 +106,7 @@ export const build: Build = async (site, out) => {
   for (let i = 0; i < 8; i++) { const pts = roof.slice(1).map(({ path, y }): Vec3 => [path[i][0], y, path[i][1]]), n = pts.map((p): Vec3 => { const x = p[0] + 0.1, z = p[2] + 0.1, l = Math.hypot(x, z) || 1; return [(x / l) * 0.97, 0.24, (z / l) * 0.97]; }); m.rib(pts, n, 0.16, 0.05, lead); }
   m.rib([[-0.1, 52, 1.8], [-0.1, 52, -1.9]], [[0, 1, 0], [0, 1, 0]], 0.34, 0.12, lead);
   for (const s of [1, -1]) { const p = side(s > 0 ? 'E' : 'W', s > 0 ? 1.3 : -1.5), a = s > 0 ? -0.2 : 0.2; const h = square(a, 0.3, 47.1, 47.8); m.rings(h.ring.map((q) => on(p, q[0], q[1], -0.7)), h.ring.map((q) => on(p, q[0], q[1], 0.12)), lead); m.fill(p, h, 0.12, { ...dark, open: 160 }); }
-  for (const v of [1.4, -1.6]) { m.finial(-0.1, v, 52.1, 3.1, 0.2, gold); m.face([[-0.1, 53.9, v], [-0.1, 53.9, v + 0.75], [-0.1, 54.3, v + 0.75], [-0.1, 54.3, v]], gold); m.face([[-0.1, 53.9, v + 0.75], [-0.1, 53.9, v], [-0.1, 54.3, v], [-0.1, 54.3, v + 0.75]], gold); }
+  for (const v of [1.4, -1.6]) { m.finial(-0.1, v, 52.1, 3.1, 0.2, gold); m.face([[-0.1, 53.9, v], [-0.1, 53.9, v + 0.75], [-0.1, 54.3, v + 0.75], [-0.1, 54.3, v]], { kind: 'metal', tint: IRON }); m.face([[-0.1, 53.9, v + 0.75], [-0.1, 53.9, v], [-0.1, 54.3, v], [-0.1, 54.3, v + 0.75]], { kind: 'metal', tint: IRON }); }
 
   // Stair turret on the south side, on the pier.
   const shaft = 37.15, T = side('S', TURRET[0][1]);
@@ -123,9 +126,10 @@ export const build: Build = async (site, out) => {
   for (const path of [BODY[0], TURRET]) { over(TOWER, path, 1.7, 0.5, (x, z) => out.cut(x, z, 12.75, 58)); over(TOWER, path, 3, 0.5, (x, z) => out.cut(x, z, 27, 58)); }
   over(TOWER, rect(-5.8, 5.7, PASS.v - PASS.half, PASS.v + PASS.half), 0, 0.5, (x, z) => out.cut(x, z, 9.8, 58));
 
-  // One height per square metre: the passage keeps its floor, so that one can fly through; the roof above it cannot be stood on.
+  // Heights are those of the top everywhere; the gate lets the pigeon pass below the arch, see src/city/near/gates.ts.
+  const [gx, gz] = toWorld(TOWER, -0.05, PASS.v), point = PASS.spring + PASS.rise;
+  out.gate({ x: gx, z: gz, angle: TOWER.angle, length: 11.9, top: point + 0.45, bottom: point });
   over(TOWER, BODY[0], 0.45, 1, (x, z, u, v) => {
-    if (Math.abs(v - PASS.v) < PASS.half + 0.35) return out.stand(x, z, floorAt(u));
     const a = Math.abs(u + 0.1), b = Math.abs(v + 0.1); out.stand(x, z, a > 4.6 && b > 4.6 ? 40.5 : a > 4.95 || b > 5.05 ? TOP : GALLERY);
   });
   over(TOWER, rect(TURRET[0][0], TURRET[1][0], 5.9, TURRET[0][1]), 0.3, 1, (x, z, u, v) => out.stand(x, z, 40 + Math.max(0, 1 - away([[0.05, 6.8], [0.25, 6.8], [0.25, 6.9]], u, v) / 1.8) * 5));

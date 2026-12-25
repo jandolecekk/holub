@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Surface } from '../src/city/near/format.ts';
+import type { NearIndex, Surface } from '../src/city/near/format.ts';
 import { CLAIMS } from '../scripts/near/claims.ts';
 import { arch, inset, toLocal, toWorld } from '../scripts/near/masonry.ts';
 import { TOWER, build as buildTower } from '../scripts/near/tower.ts';
@@ -13,13 +13,14 @@ const photo: Photo = {
   triangles: async () => new Float32Array(),
 };
 const run = async (build: Build) => {
-  const surfaces: (Omit<Surface, 'page'> & { picture: boolean })[] = [], cuts = new Map<string, [number, number]>(), stands: Vec3[] = [];
+  const surfaces: (Omit<Surface, 'page'> & { picture: boolean })[] = [], cuts = new Map<string, [number, number]>(), stands: Vec3[] = [], gates: NonNullable<NearIndex['gates']> = [];
   await build({ photo, wanted: () => true } as unknown as Site, {
     add: (s, patch) => { surfaces.push({ ...s, picture: !!patch }); if (patch) assert.ok(patch.w <= 1016 && patch.h <= 1016 && patch.rgb.length === patch.w * patch.h * 3); },
     cut: (x, z, a, b) => { const k = `${Math.floor(x * 2)},${Math.floor(z * 2)}`, old = cuts.get(k); cuts.set(k, old ? [Math.min(old[0], a), Math.max(old[1], b)] : [a, b]); },
     stand: (x, z, y) => { stands.push([x, y, z]); },
+    gate: (g) => { gates.push(g); },
   });
-  return { surfaces, cuts, stands };
+  return { surfaces, cuts, stands, gates };
 };
 const tower = await run(buildTower), tyn = await run(buildTyn);
 
@@ -64,7 +65,10 @@ test('one can fly through the gate of the bridge tower, and only there', () => {
   const ray = (v: number, y: number) => { const a = toWorld(TOWER, -20, v), b = toWorld(TOWER, 20, v); return hit(tower.surfaces, [a[0], y, a[1]], [b[0], y, b[1]]).at < 1; };
   for (const v of [-2.8, -1.5, 0, 1.5, 2.6]) for (const y of [11.6, 13, 14.5]) assert.ok(!ray(v, y), `something stands in the passage at ${v}, ${y}`);
   assert.ok(!ray(0, 18.5)); assert.ok(ray(0, 21)); assert.ok(ray(-4.6, 13)); assert.ok(ray(4.6, 13));
-  for (const [x, y, z] of tower.stands) { const [u, v] = toLocal(TOWER, x, z); if (Math.abs(v + 0.1) < 3.4 && Math.abs(u) < 5.4) assert.ok(y > 10.4 && y < 11.4, `floor at ${y}`); }
+  assert.equal(tower.gates.length, 1); assert.equal(tyn.gates.length, 0);
+  const [g] = tower.gates; assert.ok(g.top - g.bottom <= 0.5 && g.bottom > 19 && Math.hypot(g.x - TOWER.at[0], g.z - TOWER.at[1]) < 1);
+  let over = 0; for (const [x, y, z] of tower.stands) { const [u, v] = toLocal(TOWER, x, z); if (Math.abs(v + 0.1) < 3.4 && Math.abs(u) < 5.4) { over++; assert.ok(y > 37, `roof at ${y}`); } }
+  assert.ok(over > 50);
 });
 
 test('the photo gives way over all that is rebuilt', () => {

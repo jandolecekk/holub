@@ -4,10 +4,10 @@
  * Frame: u runs along the nave to the east, v to the south.
  */
 import type { Build, Vec3 } from './types.ts';
-import { Mason, arch, away, cutRect, grow, inset, ngon, on, over, photograph, place, plane, rect, side, square, stonePatch, type Hole, type Look, type P2, type Paint, type Painter, type Plane, type RGB, type Side } from './masonry.ts';
+import { Mason, agedPatch, arch, away, cutRect, grow, inset, ngon, on, over, photograph, place, plane, rect, side, square, stonePatch, type Hole, type Look, type P2, type Paint, type Painter, type Plane, type RGB, type Side } from './masonry.ts';
 
 export const TYN = { at: [620, -130] as P2, angle: (-18 * Math.PI) / 180 };
-const WALL: RGB = [142, 133, 117], DARK: RGB = [82, 77, 71], TRIM: RGB = [112, 104, 91], SLATE: RGB = [72, 76, 82], TILE: RGB = [166, 92, 60], LEAD: RGB = [120, 124, 124], GOLD: RGB = [184, 142, 62], GLASS: RGB = [44, 48, 54];
+const WALL: RGB = [79, 78, 75], CLEAN: RGB = [102, 98, 90], BARE: RGB = [74, 71, 66], DARK: RGB = [54, 51, 48], TRIM: RGB = [78, 73, 66], SLATE: RGB = [42, 50, 62], TILE: RGB = [150, 84, 56], LEAD: RGB = [80, 85, 90], GOLD: RGB = [150, 112, 50], GLASS: RGB = [30, 34, 40];
 const FRONT = -5.2, BACK = 3.7, NORTH = -13.6, SOUTH = 16, DECK = 43.9, FOOT = 8, MID = 0.95;
 
 interface Tower { u0: number; u1: number; v0: number; v1: number; mid: P2; half: P2; tip: number; top: number; rail: number; corners: P2[] }
@@ -33,26 +33,31 @@ export const build: Build = async (site, out) => {
   for (const u of BAYS) { see('S', 7.2, high(u)); see('N', -5.2, high(-u)); see('S', 15.6, deep(u)); see('N', -14.2, deep(-u)); }
 
   // What the photo shows of the walls, straight on, one picture for each plane.
+  const age = { ledges: [29.4, 37.3, 41.8, 47.3, 57.2], blocks: 0.09, dirt: 0.6, rain: 0.5 }, bare = agedPatch(-17, 54, 8, 62, 0.15, BARE, { ...age, blocks: 0.17, ledges: [26.4, ...age.ledges] }), grim = agedPatch(-17, 19, 41, 62, 0.1, DARK, { ledges: [DECK, 45, 58.1, 60.1, 60.6], blocks: 0.18, dirt: 0.5, rain: 0.8, seed: 3 });
+  const slates = agedPatch(-17, 19, 57, 85, 0.1, SLATE, { ledges: [], blocks: 0.17, dirt: 0, rain: 0.5, course: 0.3, seed: 5 }), tiles = agedPatch(-8, 54, 25, 52, 0.14, TILE, { ledges: [], blocks: 0.12, dirt: 0, rain: 0.35, course: 0.28, seed: 9 });
   const pictures: { face: string; at: number; a0: number; a1: number; y0: number; y1: number; paint: Paint }[] = [];
   const shoot = async (face: 'W' | 'E' | 'N' | 'S', at: number, a0: number, a1: number, y0: number, y1: number, texel: number) => {
     const s: Side = await photograph(site.photo, TYN, side(face, at), a0, a1, y0, y1, texel, 1.6, 2.6), mine = windows.filter((w) => w.face === face && Math.abs(w.at - at) < 0.4).map((w) => grow(w.hole.ring.map(([a, y]): P2 => [a, -y]), 0.01));
-    const patch = stonePatch(s, WALL, { soft: 0, flat: 7, low: 0.32, high: 1.35, hide: (a, y, d) => Math.abs(d) > 1.1 || mine.some((ring) => away(ring, a, -y) < 0.4) });
+    const patch = stonePatch(s, face === 'W' ? WALL : CLEAN, { age, soft: 0, flat: 7, low: 0.16, high: 1.75, hide: (a, y, d) => Math.abs(d) > 1.1 || mine.some((ring) => away(ring, a, -y) < 0.4) });
     pictures.push({ face, at, a0, a1, y0, y1, paint: { patch, uv: place(s) } });
   };
   await shoot('W', FRONT, -14, 16.4, 12, 61, 0.1);
   await shoot('N', NORTH, -4.1, 5.6, 14, 61, 0.12); await shoot('S', SOUTH, -5.6, 4.1, 22, 61, 0.12);
   await shoot('E', BACK, -16.2, 13.8, 27, 60, 0.12); await shoot('S', TOWERS[0].v1, -5.4, 4, 44, 60, 0.12); await shoot('N', TOWERS[1].v0, -4, 5.4, 44, 60, 0.12);
   await shoot('S', 7.2, 3.6, 44.8, 31, 41.5, 0.12); await shoot('N', -5.2, -44.8, -3.6, 31, 41.5, 0.12); await shoot('S', 15.6, 3.6, 42.5, 12, 26.6, 0.14); await shoot('N', -14.2, -42.5, -3.6, 12, 26.6, 0.14);
-  const flat: Record<string, RGB> = { slate: SLATE, metal: LEAD, rooftile: TILE, glass: GLASS, copper: [104, 128, 112], darkstone: DARK }, plain: Paint = { tint: WALL };
+  const flat: Record<string, RGB> = { slate: SLATE, metal: LEAD, rooftile: TILE, glass: GLASS, copper: [104, 128, 112], darkstone: DARK }, plain: Paint = { tint: BARE };
   const paint: Painter = (kind, p, n) => {
+    if (kind === 'slate') return slates.along(n);
+    if (kind === 'rooftile') return tiles.along(n);
+    if (kind === 'darkstone' && Math.abs(n[1]) < 0.8) return grim.along(n);
     if (flat[kind]) return { tint: flat[kind] };
     if (Math.abs(n[1]) > 0.8) return plain;
     const along = Math.abs(n[0]) >= Math.abs(n[2]), face = along ? (n[0] > 0 ? 'E' : 'W') : n[2] > 0 ? 'S' : 'N', at = along ? p[0] : p[2], a = face === 'W' ? p[2] : face === 'E' ? -p[2] : face === 'N' ? -p[0] : p[0];
-    if (Math.max(Math.abs(n[0]), Math.abs(n[2])) < 0.85) return plain;
-    let best: Paint = plain, least = 3; for (const s of pictures) if (s.face === face && a > s.a0 && a < s.a1 && p[1] > s.y0 && p[1] < s.y1 && Math.abs(s.at - at) < least) { least = Math.abs(s.at - at); best = s.paint; }
+    if (Math.max(Math.abs(n[0]), Math.abs(n[2])) < 0.85) return bare.along(n);
+    let best: Paint = bare.along(n), least = 3; for (const s of pictures) if (s.face === face && a > s.a0 && a < s.a1 && p[1] > s.y0 && p[1] < s.y1 && Math.abs(s.at - at) < least) { least = Math.abs(s.at - at); best = s.paint; }
     return best;
   };
-  const m = new Mason(out, TYN, paint), stone: Look = { kind: 'sandstone' }, trim: Look = { kind: 'sandstone', tint: TRIM }, dark: Look = { kind: 'darkstone' }, slate: Look = { kind: 'slate' }, tile: Look = { kind: 'rooftile' }, lead: Look = { kind: 'metal' }, gold: Look = { kind: 'metal', tint: GOLD }, glass: Look = { kind: 'glass', open: 130 }, black: Look = { kind: 'wood', tint: [46, 40, 35], open: 95 };
+  const m = new Mason(out, TYN, paint), stone: Look = { kind: 'sandstone' }, trim: Look = { kind: 'sandstone', tint: TRIM }, dark: Look = { kind: 'darkstone' }, slate: Look = { kind: 'slate' }, tile: Look = { kind: 'rooftile' }, lead: Look = { kind: 'metal' }, gold: Look = { kind: 'metal', tint: GOLD }, glass: Look = { kind: 'glass', open: 130 }, black: Look = { kind: 'wood', tint: [30, 27, 25], open: 95 };
   const from = (p: Plane, d: number): Plane => ({ ...p, o: on(p, 0, 0, d) });
   /** Buttress in steps that get thinner upwards, each with a slope on top. */
   const buttress = (p: Plane, a: number, half: number, y0: number, stages: [top: number, depth: number][], look = stone) => {
@@ -92,8 +97,8 @@ export const build: Build = async (site, out) => {
   for (const [d, tip, y0] of [[1.05, 57.9, 54.2], [2.15, 56.1, 50.9], [3.5, 54, 47.4]]) for (const s of [-1, 1]) m.pinnacle(-4.68, MID + s * d, 0.3, y0 - 0.8, tip - 2.1, tip, dark);
   m.pinnacle(-4.68, MID, 0.3, 57.4, 58.6, 60.9, dark); m.course([[-5, TOWERS[0].v1], [-5, TOWERS[1].v0]], 44.95, 0.15, 0.28, dark, false);
   const ring = (r: number) => Array.from({ length: 16 }, (_, i): P2 => [MID + r * Math.cos((i * Math.PI) / 8), 52.4 + r * 1.15 * Math.sin((i * Math.PI) / 8)]);
-  m.face(ring(0.95).map((p) => on(G, p[0], p[1], 0.06)), { ...dark, tint: [120, 96, 52] }); m.rings(ring(1.05).map((p) => on(G, p[0], p[1], 0.02)), ring(0.95).map((p) => on(G, p[0], p[1], 0.13)), gold);
-  { const at = on(G, MID, 0, 0.16); m.prism(ngon(at[0], at[2], 0.32, 6), 50.75, 51.1, trim); m.figure(at[0], at[2], 51.1, 2.5, { kind: 'sandstone', tint: [176, 156, 112] }); }
+  m.face(ring(0.95).map((p) => on(G, p[0], p[1], 0.06)), { ...dark, tint: [84, 68, 40] }); m.rings(ring(1.0).map((p) => on(G, p[0], p[1], 0.02)), ring(0.95).map((p) => on(G, p[0], p[1], 0.13)), gold);
+  { const at = on(G, MID, 0, 0.16); m.prism(ngon(at[0], at[2], 0.32, 6), 50.75, 51.1, trim); m.figure(at[0], at[2], 51.1, 2.5, { kind: 'sandstone', tint: [128, 112, 82] }); }
 
   // The towers above the walk.
   TOWERS.forEach((t, i) => {
@@ -115,7 +120,7 @@ export const build: Build = async (site, out) => {
     const [u, v] = t.mid, [hu, hv] = t.half, foot = cutRect(u, v, hu, hv, hu * 0.6);
     m.loft([{ path: cutRect(u, v, hu + 0.85, hv + 0.8, 0.45), y: 58.7 }, { path: cutRect(u, v, hu + 0.62, hv + 0.6, 0.55), y: 60 }, { path: foot, y: 63 }], slate, false); m.cone(foot, 63.12, [u, t.tip, v], slate, 0);
     const s = 1 - 6 / (t.tip - 63);
-    for (const [du, dv] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { m.turret(u + du * 2.62, v + dv * 2.76, 0.66, { foot: 65.3, shaft: 66.9, eaves: 70.3, tip: 76.2, top: 77.5 }, { ...slate, tint: [78, 80, 84] }, slate, gold, 6); const a: P2 = [u + du * 2.62, v + dv * 2.76], b: P2 = [u + du * hu * s * 0.7, v + dv * hv * s * 0.7]; m.saddle(a, b, 0.42, 69.4, 70.4, slate); }
+    for (const [du, dv] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { m.turret(u + du * 2.62, v + dv * 2.76, 0.66, { foot: 65.3, shaft: 66.9, eaves: 70.3, tip: 76.2, top: 77.5 }, slate, slate, gold, 6); const a: P2 = [u + du * 2.62, v + dv * 2.76], b: P2 = [u + du * hu * s * 0.7, v + dv * hv * s * 0.7]; m.saddle(a, b, 0.42, 69.4, 70.4, slate); }
     m.finial(u, v, t.tip - 0.25, t.top - t.tip + 0.25, 0.3, gold);
   });
 

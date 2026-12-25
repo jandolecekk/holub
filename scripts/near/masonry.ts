@@ -202,11 +202,11 @@ export class Mason {
     this.rings(path.map(([u, v]): Vec3 => [u, y - 0.12, v]), low, { ...look, open: 120 }); this.rings(low, one, look);
     for (let i = 0; i < path.length; i++) this.tri(one[i], one[(i + 1) % path.length], tip, look);
   }
-  /** Pole with a ball on top of a spire. */
-  finial(u: number, v: number, y: number, high: number, ball: number, look: Look) {
-    const thin = ball * 0.28, mid = y + high * 0.45;
+  /** Pole of dark iron with a small ball, which alone has the given look. */
+  finial(u: number, v: number, y: number, high: number, ball: number, gilt: Look) {
+    ball *= 0.75; const look: Look = { kind: 'metal', tint: [44, 44, 46] }, thin = ball * 0.3, mid = y + high * 0.45;
     this.loft([{ path: ngon(u, v, thin * 1.6, 4), y: y - 0.3 }, { path: ngon(u, v, thin, 4), y: mid - ball }], look, false);
-    this.loft([[thin, -1], [ball * 0.85, -0.5], [ball, 0], [ball * 0.85, 0.5], [thin, 1]].map(([r, t]) => ({ path: ngon(u, v, r, 6), y: mid + ball * t })), look, false);
+    this.loft([[thin, -1], [ball * 0.85, -0.5], [ball, 0], [ball * 0.85, 0.5], [thin, 1]].map(([r, t]) => ({ path: ngon(u, v, r, 6), y: mid + ball * t })), gilt, false);
     this.cone(ngon(u, v, thin, 4), mid + ball, [u, y + high, v], look, 0);
   }
   /** Small turret: corbel, shaft with dark slits, eaves, spire. */
@@ -216,7 +216,7 @@ export class Mason {
     const tall = y.eaves - y.shaft;
     for (let i = 0; i < sides; i++) {
       const p = plane(path[i], path[(i + 1) % sides]), w = Math.hypot(path[(i + 1) % sides][0] - path[i][0], path[(i + 1) % sides][1] - path[i][1]), slit = arch(w / 2, w * 0.27, y.shaft + tall * 0.3, y.shaft + tall * 0.68, w * 0.4, 2);
-      if (tall > 1 && w > 0.4) { this.wall(p, 0, w, y.shaft + 0.08, y.eaves, [slit], stone); const s = this.splay(p, slit, [[0.1, 0]], stone); this.fill(p, s.hole, s.d, { kind: stone.kind, tint: [38, 35, 32], open: 90 }); } else this.wall(p, 0, w, y.shaft + 0.08, y.eaves, [], stone);
+      if (tall > 1 && w > 0.4) { this.wall(p, 0, w, y.shaft + 0.08, y.eaves, [slit], stone); const s = this.splay(p, slit, [[0.1, 0]], stone); this.fill(p, s.hole, s.d, { kind: stone.kind, tint: [24, 22, 21], open: 90 }); } else this.wall(p, 0, w, y.shaft + 0.08, y.eaves, [], stone);
     }
     this.course(path, y.eaves - 0.18, 0.1, 0.2, stone);
     this.cone(path, y.eaves, [u, y.tip, v], roof, 0.12);
@@ -299,11 +299,37 @@ export function blur(data: Float32Array, w: number, h: number, r: number): Float
 export const toLinear = (v: number) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
 export const toBytes = (v: number) => Math.round(255 * Math.max(0, Math.min(1, v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)));
 
+/** Fixed noise: the same place always gives the same number, 0 to 1. */
+const chance = (a: number, b: number, seed: number) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(seed, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); h = Math.imul(h ^ (h >>> 16), 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+function noise(x: number, y: number, seed: number) { const i = Math.floor(x), j = Math.floor(y), s = (t: number) => t * t * (3 - 2 * t), a = s(x - i), b = s(y - j); return (chance(i, j, seed) * (1 - a) + chance(i + 1, j, seed) * a) * (1 - b) + (chance(i, j + 1, seed) * (1 - a) + chance(i + 1, j + 1, seed) * a) * b; }
+
+/** What time does to a wall. Shares are 0 to 1; `ledges` are heights that water runs down from and soot gathers under. */
+export interface Age { ledges: number[]; /** Difference between blocks. */ blocks: number; /** Dirt under ledges. */ dirt: number; /** Fine upright streaks and slow clouds. */ rain: number; /** Height of a course of stones. */ course?: number; seed?: number }
+export function aged(a: number, y: number, texel: number, { ledges, blocks, dirt, rain, course = 0.4, seed = 1 }: Age): number {
+  const row = Math.floor(y / course), long = course * (1.6 + 1.1 * chance(row, 0, seed)), at = a / long + chance(row, 1, seed), stone = chance(row, Math.floor(at), seed + 2), fine = y - row * course < texel || (at - Math.floor(at)) * long < texel;
+  let t = Math.exp((stone - 0.5) * 2 * blocks) * (stone > 0.95 ? 1 + blocks * 1.6 : 1) * (fine ? 1 - blocks * 0.4 : 1);
+  t *= Math.exp((noise(a * 4.5, y * 0.35, seed + 3) - 0.5) * 1.1 * rain + (noise(a * 0.45, y * 0.22, seed + 4) - 0.5) * 1.2 * rain);
+  let worst = 0;
+  for (const l of ledges) {
+    const d = l - y; if (d < 0 || d > 5) continue;
+    const n = noise(a * 2.6, l, seed + 5) * 0.6 + noise(a * 0.8, l, seed + 6) * 0.4, reach = 0.5 + 6.5 * n * n;
+    worst = Math.max(worst, Math.max(0, 1 - d / reach) * (0.45 + 0.55 * n), d < 0.45 ? 0.75 - d : 0);
+  }
+  return t * (1 - Math.min(0.85, worst * dirt));
+}
+/** Aged stone, slate or tiles where the photo shows nothing useful. One picture serves all sides: across is u or v, whichever runs along the face. */
+export function agedPatch(a0: number, a1: number, y0: number, y1: number, texel: number, mean: RGB, age: Age): { patch: Patch; uv(p: Vec3): P2; along(n: Vec3): Paint } {
+  const w = Math.round((a1 - a0) / texel), h = Math.round((y1 - y0) / texel), rgb = new Uint8Array(w * h * 3), base = mean.map(toLinear);
+  for (let i = 0; i < w * h; i++) { const t = aged(a0 + ((i % w) + 0.5) * texel, y1 - (Math.floor(i / w) + 0.5) * texel, texel, age); for (let k = 0; k < 3; k++) rgb[i * 3 + k] = toBytes(base[k] * t); }
+  const patch = { w, h, rgb }, by = (k: 0 | 2) => ({ patch, uv: (p: Vec3): P2 => [(p[k] - a0) / (a1 - a0), (y1 - p[1]) / (y1 - y0)] }), u = by(0), v = by(2);
+  return { ...u, along: (n) => (Math.abs(n[0]) > Math.abs(n[2]) ? v : u) };
+}
+
 /**
  * Colour of a stone wall without the light of that day. Each side was lit evenly, by sun or by sky, so its own middle brightness
  * stands for the `mean` colour. Slow changes over `flat` metres are light and mostly go; `soft` is the smallest detail kept, in metres.
  */
-export function stonePatch(side: Side, mean: RGB, { soft = 0, flat = 0, keep = 1, low = 0.35, high = 1.7, hide = () => false }: { soft?: number; flat?: number; keep?: number; low?: number; high?: number; hide?(a: number, y: number, depth: number): boolean }): Patch {
+export function stonePatch(side: Side, mean: RGB, { soft = 0, flat = 0, keep = 1, low = 0.35, high = 1.7, hide = () => false, age }: { age?: Age; soft?: number; flat?: number; keep?: number; low?: number; high?: number; hide?(a: number, y: number, depth: number): boolean }): Patch {
   const { shot: { w, h, rgb, depth, known }, a0, y1, texel } = side, light = new Float32Array(w * h * 3), good = new Uint8Array(w * h), grey: number[] = [];
   for (let i = 0; i < w * h; i++) if (known[i] && !hide(a0 + ((i % w) + 0.5) * texel, y1 - (Math.floor(i / w) + 0.5) * texel, depth[i])) { good[i] = 1; for (let k = 0; k < 3; k++) light[i * 3 + k] = toLinear(rgb[i * 3 + k]); grey.push(light[i * 3] * 0.3 + light[i * 3 + 1] * 0.6 + light[i * 3 + 2] * 0.1); }
   if (!grey.length) return { w: 1, h: 1, rgb: Uint8Array.from(mean) };
@@ -311,10 +337,10 @@ export function stonePatch(side: Side, mean: RGB, { soft = 0, flat = 0, keep = 1
   const usual = grey[grey.length >> 1], sum = [0, 0, 0]; for (let i = 0; i < w * h; i++) if (good[i]) for (let k = 0; k < 3; k++) sum[k] += light[i * 3 + k];
   let tone = new Float32Array(w * h); for (let i = 0; i < w * h; i++) tone[i] = Math.log(Math.max(0.05, (light[i * 3] * 0.3 + light[i * 3 + 1] * 0.6 + light[i * 3 + 2] * 0.1) / usual));
   if (soft) tone = Float32Array.from(blur(tone, w, h, Math.max(1, Math.round(soft / texel / 2))));
-  if (flat) { const slow = blur(tone, w, h, Math.round(flat / texel / 2)); for (let i = 0; i < tone.length; i++) tone[i] -= slow[i] * 0.7; }
+  if (flat) { const slow = blur(tone, w, h, Math.round(flat / texel / 2)); for (let i = 0; i < tone.length; i++) tone[i] -= slow[i] * 0.45; }
   const out = new Uint8Array(w * h * 3), all = sum[0] + sum[1] + sum[2];
   for (let i = 0; i < w * h; i++) {
-    const t = Math.max(low, Math.min(high, Math.exp(tone[i] * keep))), own = light[i * 3] + light[i * 3 + 1] + light[i * 3 + 2] + 1e-4;
+    const t = Math.max(low, Math.min(high, Math.exp(tone[i] * keep))) * (age ? aged(a0 + ((i % w) + 0.5) * texel, y1 - (Math.floor(i / w) + 0.5) * texel, texel, age) : 1), own = light[i * 3] + light[i * 3 + 1] + light[i * 3 + 2] + 1e-4;
     // A little of the photo's own hue against the usual hue of this side.
     for (let k = 0; k < 3; k++) out[i * 3 + k] = toBytes(toLinear(mean[k]) * t * Math.max(0.85, Math.min(1.15, ((light[i * 3 + k] / own) * all) / sum[k])));
   }

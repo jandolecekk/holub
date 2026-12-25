@@ -20,6 +20,6 @@ Heights are game metres. Sections were read about to 0.1 or 0.2 m, thin parts su
 
 ## Assumed
 
-- **Both:** colours of stone, slate, lead and gilding (the photo gives only the pattern of light and dark on the walls), depth of niches and reveals, profiles of mouldings, thickness of walls and parapets.
+- **Both:** colours of stone, slate, lead and gilding, chosen so that in the evening light the walls come close to the darkness of the photographed mesh (the photo gives the larger pattern of light and dark on the walls); the fine weathering (courses, single blocks, streaks under ledges, rows of slate) is made by fixed noise, depth of niches and reveals, profiles of mouldings, thickness of walls and parapets.
 - **Bridge tower:** pattern of ribs in the vault, number of small consoles, blank shields, figures without likeness, both vanes alike (the mesh keeps only the southern one), equal corner spires (the mesh has them between 42 and 45 m), height of the gallery floor (between 37 and 38 m).
 - **Tyn:** window tracery, panels in the gable, sunk panels of the galleries, belfry windows on the east side, windows of the aisles where houses hide them, both aisles alike (the real north aisle is lower and has a flat roof at its east end), windows of the apse all alike.
