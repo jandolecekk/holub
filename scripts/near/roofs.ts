@@ -1,0 +1,84 @@
+/** Clean roofs in the planes of the simple model, painted from straight above each plane. Chimneys and dormers stay photographed. */
+import type { Kind } from '../../src/city/near/format.ts';
+import { encode, evenOut, fillHoles, gainAt, linear, luma } from './colour.ts';
+import { at, over, type Face, type Roofs } from './plan.ts';
+import { Mesh } from './solid.ts';
+import type { Out, Site, Vec3 } from './types.ts';
+import { wallLight, type Picture } from './windows.ts';
+
+const TEXEL = 0.09, PART = 22, HIGH = 0.7;
+
+/** Returns false when the photo does not show this roof, or something else than the model has. */
+export async function buildRoof(site: Site, out: Out, f: Face, roofs: Roofs): Promise<boolean> {
+  const wide = f.u1 - f.u0, tall = f.v1 - f.v0, W = Math.max(1, Math.ceil(wide / PART)), H = Math.max(1, Math.ceil(tall / PART));
+  // First a quick look whether photo and model agree, over the whole plane.
+  const quick = await site.photo.look({ origin: at(f, f.u0, f.v0), right: f.right, up: f.up, n: f.n, width: wide, height: tall, texel: Math.max(0.2, Math.max(wide, tall) / 400), behind: 1.2, before: 4 }), inner = new Uint8Array(quick.w * quick.h);
+  const flat = Float32Array.from({ length: f.shape.length * 1.5 }, (_, i) => (i % 3 === 0 ? f.shape[(i / 3) * 2] - f.u0 : i % 3 === 1 ? 0 : f.shape[((i - 2) / 3) * 2 + 1] - f.v0)), cell = wide / quick.w;
+  for (let t = 0; t < flat.length; t += 9) over(flat, t, 0, 0, cell, quick.w, quick.h, (i) => { inner[(quick.h - 1 - Math.floor(i / quick.w)) * quick.w + (i % quick.w)] = 1; });
+  let all = 0, close = 0; const offsets: number[] = [];
+  for (let i = 0; i < inner.length; i++) if (inner[i]) { all++; if (quick.known[i] && Math.abs(quick.depth[i]) < 0.7) { close++; offsets.push(quick.depth[i]); } }
+  if (!all || close / all < 0.4) return false;
+  offsets.sort((a, b) => a - b);
+  // Domes bulge over the flat sides of the model: there the band has to be thicker. Chimneys never cover a tenth of a roof.
+  const over_: number[] = []; for (let i = 0; i < inner.length; i++) if (inner[i] && quick.known[i]) over_.push(quick.depth[i]);
+  over_.sort((a, b) => a - b); const bulge = over_[Math.floor(over_.length * 0.9)], high = bulge < 1.7 ? Math.max(HIGH, bulge + 0.3) : HIGH, off = Math.max(-0.4, Math.min(0.4, offsets[offsets.length >> 1]));
+
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const u0 = f.u0 + (wide * i) / W, u1 = f.u0 + (wide * (i + 1)) / W, v0 = f.v0 + (tall * j) / H, v1 = f.v0 + (tall * (j + 1)) / H, shapes = clip(f.shape, u0, v0, u1, v1);
+    if (!shapes.length) continue;
+    const texel = Math.max(TEXEL, (u1 - u0) / 1000, (v1 - v0) / 1000), shot = await site.photo.look({ origin: at(f, u0, v0), right: f.right, up: f.up, n: f.n, width: u1 - u0, height: v1 - v0, texel, behind: 0.8 - off, before: 0.55 + off }), n = shot.w * shot.h;
+    const light = new Float32Array(n), p: Picture = { w: shot.w, h: shot.h, texel, light, known: shot.known };
+    for (let k = 0; k < n; k++) light[k] = (shot.rgb[k * 3] * 0.25 + shot.rgb[k * 3 + 1] * 0.6 + shot.rgb[k * 3 + 2] * 0.15) / 255;
+    const e = evenOut(p, shot.rgb, wallLight(p), f.n), paint = new Float32Array(n * 3), weight = Uint8Array.from(shot.known), g: Vec3 = [1, 1, 1], limit = luma(e.wall);
+    for (let k = 0; k < n; k++) {
+      if (!weight[k]) continue;
+      gainAt(e, ((k % shot.w) + 0.5) / shot.w, (Math.floor(k / shot.w) + 0.5) / shot.h, g);
+      for (let c = 0; c < 3; c++) paint[k * 3 + c] = linear[shot.rgb[k * 3 + c]] * g[c];
+      const l = luma([paint[k * 3], paint[k * 3 + 1], paint[k * 3 + 2]]);
+      // Sheet metal in the sun, skylights and dark gaps under dormers.
+      if (l > limit * 2.2 || l < limit * 0.3) weight[k] = 0;
+    }
+    fillHoles(paint, weight, shot.w, shot.h);
+    const mesh = new Mesh(kindOf(e.wall, f.n[1])), white: Vec3 = [1, 1, 1];
+    for (const s of shapes) for (let k = 1; k + 1 < s.length; k++) { const q = [s[0], s[k], s[k + 1]].map(([u, v]) => mesh.point(at(f, u, v), f.n, white, 255, [(u - u0) / (u1 - u0), 1 - (v - v0) / (v1 - v0)])); mesh.triangle(q[0], q[1], q[2]); }
+    mesh.hand(out, { w: shot.w, h: shot.h, rgb: Uint8Array.from(paint, encode) });
+  }
+
+  // The photo goes in a band around the plane. Where a chimney or dormer stands on it, it only goes below, so nothing floats.
+  const p = Float32Array.from({ length: f.shape.length * 1.5 }, () => 0);
+  for (let i = 0; i < f.shape.length / 2; i++) p.set(at(f, f.shape[i * 2], f.shape[i * 2 + 1]), i * 3);
+  for (let t = 0; t < p.length; t += 9) over(p, t, roofs.x0, roofs.z0, roofs.cell, roofs.columns, roofs.rows, (i, y) => {
+    if (y < roofs.data[i] - 0.4) return;
+    const x = roofs.x0 + ((i % roofs.columns) + 0.5) * roofs.cell, z = roofs.z0 + (Math.floor(i / roofs.columns) + 0.5) * roofs.cell;
+    let most = -9;
+    for (const [a, b] of [[0, 0], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]]) {
+      const q: Vec3 = [x + a, y, z + b], u = q[0] * f.right[0] + q[1] * f.right[1] + q[2] * f.right[2] - f.u0, v = q[0] * f.up[0] + q[1] * f.up[1] + q[2] * f.up[2] - f.v0, c = Math.floor((u / wide) * quick.w), r = quick.h - 1 - Math.floor((v / tall) * quick.h);
+      if (c >= 0 && r >= 0 && c < quick.w && r < quick.h && quick.known[r * quick.w + c]) most = Math.max(most, quick.depth[r * quick.w + c]);
+    }
+    const thick = Math.min(2.5, high / Math.max(0.25, f.n[1]));
+    out.cut(x, z, y - thick - 0.4, most > high ? y + 0.12 : y + thick);
+    if (most <= high) out.stand(x, z, y);
+  });
+  return true;
+}
+
+function kindOf(c: Vec3, up: number): Kind {
+  if (c[1] > c[0] * 1.12 && c[1] > 0.12) return 'copper';
+  if (c[0] > c[2] * 1.7 && c[0] > c[1] * 1.22) return 'rooftile';
+  return up > 0.985 || luma(c) > 0.3 ? 'metal' : 'slate';
+}
+
+/** Parts of the triangles inside a rectangle, as rounds of corners. */
+function clip(shape: Float32Array, u0: number, v0: number, u1: number, v1: number): [number, number][][] {
+  const out: [number, number][][] = [];
+  for (let t = 0; t < shape.length; t += 6) {
+    let s: [number, number][] = [[shape[t], shape[t + 1]], [shape[t + 2], shape[t + 3]], [shape[t + 4], shape[t + 5]]];
+    for (const [k, edge, sign] of [[0, u0, 1], [0, u1, -1], [1, v0, 1], [1, v1, -1]] as const) {
+      const next: [number, number][] = [];
+      s.forEach((a, i) => { const b = s[(i + 1) % s.length], da = (a[k] - edge) * sign, db = (b[k] - edge) * sign; if (da >= 0) next.push(a); if (da >= 0 !== db >= 0) { const f = da / (da - db); next.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); } });
+      s = next; if (s.length < 3) break;
+    }
+    if (s.length >= 3) out.push(s);
+  }
+  return out;
+}
