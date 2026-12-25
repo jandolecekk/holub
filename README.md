@@ -4,6 +4,8 @@ You are a pigeon over the real centre of Prague at sunset. You have three minute
 
 **[Play in the browser](https://jandolecekk.github.io/holub/)** The start downloads about 36 MB and the flight more, so use Wi-Fi.
 
+> **This is a fun project, just for testing things out.** Please do not take it seriously. Things break, half of Prague looks melted, and the main character is a pigeon with digestive problems.
+
 ![A pigeon seen from behind, gliding along Charles Bridge towards the setting sun, with people walking below](docs/media/flight.jpg)
 
 *A frame from the game, 25 December 2026. Datový podklad © IPR Praha, CC BY 4.0, modified. Map © OpenStreetMap contributors.*
