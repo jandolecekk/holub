@@ -274,6 +274,11 @@ export class People {
     if (p.splatLeft > 0) this.props.put('splat', held(HEAD, false).multiply(shift.makeTranslation(0, this.mesh.cast.bodies[p.body].tall - joints[HEAD][1] - 0.115, -0.02)));
   }
 
+  /** Where calm people will be in a moment. */
+  *soon(seconds: number): Generator<{ x: number; z: number }> {
+    for (const p of this.near) if (!p.hidden && p.mood === 'calm') { const steps = this.pace(p) * seconds; yield { x: p.x + Math.sin(p.home) * steps, z: p.z - Math.cos(p.home) * steps }; }
+  }
+
   /** How fast someone is walking right now. */
   pace(p: Person): number { return p.walk && p.motion !== 'run' && p.mood === 'calm' && p.walk.pause <= 0 && !(p.party && p.party.pause > 0) ? p.walk.speed : 0; }
 

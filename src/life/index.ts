@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { emit, type FoodKind, type GameEvents, type TargetKind } from '../game/events.ts';
 import type { GameContext, GameSystem } from '../systems.ts';
-import { bend, choose, Launch, type Aim } from './aiming.ts';
+import { ahead, bend, choose, Launch, type Aim } from './aiming.ts';
 import { fall, predict, type Body, type Contact, type Segment } from './ballistics.ts';
 import { Bubbles } from './bubbles.ts';
 import { Cars, type Car } from './cars.ts';
@@ -47,6 +47,10 @@ let landingMark = true;
 /** Turns the mark on the ground on or off, for settings and for the title screen. */
 export function setLandingMark(on: boolean): void { landingMark = on; }
 
+let current: Life | null = null;
+/** The nearest person in a narrow fan ahead, at the place where they will be in 1.5 s. Null when nobody is there or nothing is loaded yet. */
+export function targetAhead(x: number, z: number, yaw: number, reach: number): { x: number; z: number } | null { return current?.ahead(x, z, yaw, reach) ?? null; }
+
 interface Falling extends Body { filmed: boolean; age: number; /** Where it is heading. */ goal: Contact | null }
 
 type Found =
@@ -61,7 +65,7 @@ type Found =
 export function createLife(context: GameContext): GameSystem {
   let life: Life | null = null;
   const data = `${import.meta.env.BASE_URL}data/`;
-  const ready = Promise.all([loadRoutes(data), loadCast(data), loadModels(data)]).then(([routes, cast, models]) => { life = new Life(context, routes, cast, models); }).catch((error) => console.error('The city stays empty', error));
+  const ready = Promise.all([loadRoutes(data), loadCast(data), loadModels(data)]).then(([routes, cast, models]) => { life = current = new Life(context, routes, cast, models); }).catch((error) => console.error('The city stays empty', error));
   return { ready, update: (dt) => life?.update(dt) };
 }
 
@@ -149,6 +153,8 @@ class Life {
     this.bubbles.face(f);
     this.mark.group.visible = marked;
   }
+
+  ahead(x: number, z: number, yaw: number, reach: number) { return ahead(x, z, yaw, reach, this.people.soon(1.5)); }
 
   /** What a driver sees on the road ahead. */
   private readonly inTheWay = (x: number, z: number, radius: number): 'person' | 'tram' | null => {

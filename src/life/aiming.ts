@@ -54,3 +54,18 @@ export function choose<T>(b: Body, targets: Iterable<Aim<T>>, held: T | null = n
 export function bend<T>(b: Body, { aim, seconds }: { aim: Aim<T>; seconds: number }): Body {
   return { ...b, vx: (aim.x + aim.vx * seconds - b.x) / seconds, vz: (aim.z + aim.vz * seconds - b.z) / seconds };
 }
+
+/** Half the angle of the fan in which `ahead` looks, about 20 degrees. */
+const FAN = 0.35;
+
+/** The nearest of the spots in a narrow fan in front. Yaw 0 looks north, positive turns right. */
+export function ahead(x: number, z: number, yaw: number, reach: number, spots: Iterable<{ x: number; z: number }>): { x: number; z: number } | null {
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  let best: { x: number; z: number } | null = null, nearest = reach;
+  for (const spot of spots) {
+    const dx = spot.x - x, dz = spot.z - z, front = dx * sin - dz * cos, side = dx * cos + dz * sin, d = Math.hypot(dx, dz);
+    if (front <= 0 || Math.abs(side) > front * Math.tan(FAN) || d > nearest) continue;
+    best = { x: spot.x, z: spot.z }; nearest = d;
+  }
+  return best;
+}

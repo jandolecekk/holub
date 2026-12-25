@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { startFlight } from '../src/pigeon/flight.ts';
-import { bend, choose, Launch, secondsTo, type Aim } from '../src/life/aiming.ts';
+import { ahead, bend, choose, Launch, secondsTo, type Aim } from '../src/life/aiming.ts';
 import { fall, type Body } from '../src/life/ballistics.ts';
 
 const body: Body = { x: 0, y: 30, z: 0, vx: 0, vy: 0, vz: -14 };
@@ -38,4 +38,10 @@ test('wing beats hardly move the launch', () => {
     if (i > 60) { low = Math.min(low, far); high = Math.max(high, far); }
   }
   assert.ok(high - low < 3, `${high - low} m`);
+});
+test('finds the nearest person in a narrow fan ahead', () => {
+  const near = { x: 1, z: -20 }, far = { x: 0, z: -40 }, behind = { x: 0, z: 5 }, aside = { x: 15, z: -15 };
+  assert.deepEqual(ahead(0, 0, 0, 60, [far, behind, aside, near]), near);
+  assert.deepEqual(ahead(0, 0, Math.PI / 4, 60, [far, aside]), aside); // facing north-east
+  assert.equal(ahead(0, 0, 0, 10, [near, behind, aside]), null);
 });
