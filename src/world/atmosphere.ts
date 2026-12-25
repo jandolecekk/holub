@@ -45,11 +45,21 @@ const lightGlsl = `
     vec2 uv = (p.xz - uShadeArea.xy) * uShadeArea.zw;
     return abs(uv.x - 0.5) < 0.499 && abs(uv.y - 0.5) < 0.499 ? textureLod(uShade, uv, 0.0) : vec4(-1000.0, 0.85, 0.95, 1.0);
   }
-  /** Light arriving from everywhere but the sun: the open part of the sky, and what houses and pavement send back. */
-  vec3 softLight(vec3 p, vec3 d) {
-    vec4 s = shadeAt(p + d * vec3(3.0, 0.0, 3.0));
-    float open = mix(s.g, s.b, 0.35);
+  /**
+   * The evening light of the whole town, without the sun: multiply it by the reflectance of the surface.
+   * world: place in metres. facing: normal in world space, length 1. open: how much of the sky reaches the spot, 0 to 1,
+   * or below 0 to read it from the map of the town, which is what every other surface does.
+   */
+  vec3 eveningLight(vec3 world, vec3 facing, float open) {
+    vec3 d = facing;
+    if (open < 0.0) { vec4 s = shadeAt(world + d * vec3(3.0, 0.0, 3.0)); open = mix(s.g, s.b, 0.35); }
     return skyLight(d) * open + vec3(0.150, 0.125, 0.105) * (1.0 - open) + vec3(0.085, 0.074, 0.062) * (0.5 - 0.5 * d.y);
+  }
+  /** What glass and metal mirror in a direction: the evening sky without its clouds, and the street where houses stand in the way. */
+  vec3 eveningMirror(vec3 way, float open) {
+    vec3 sky = mix(horizonColor(towardsSun(way)), skyLight(normalize(way)) * 1.15, smoothstep(0.0, 0.35, way.y));
+    float edge = 0.45 * (1.0 - open);
+    return mix(vec3(0.090, 0.075, 0.065), sky, smoothstep(edge - 0.08, edge + 0.12, way.y));
   }
   /** Sunlight far away, where the shadow map does not reach: 0 in shadow, 1 in the sun. */
   float farSun(vec3 p) {
@@ -126,8 +136,10 @@ export function installAtmosphere() {
   chunk.lights_pars_begin += `\n${lightGlsl}`;
   swap('lights_fragment_begin', 'vDirectionalShadowCoord[ i ] ) : 1.0;', 'vDirectionalShadowCoord[ i ] ) : 1.0;\n#ifdef USE_FOG\n directLight.color *= farSun(cameraPosition + vHaze);\n#endif');
   // Sky light from the formula instead of the environment picture: cheaper, and it knows narrow streets.
-  swap('lights_fragment_maps', 'irradiance += getIBLIrradiance( geometryNormal );', `#ifdef USE_FOG
-    irradiance += softLight(cameraPosition + vHaze, normalize((vec4(geometryNormal, 0.0) * viewMatrix).xyz)) * PI;
+  // A material that calls eveningLight() itself defines EVENING_BY_HAND, or it would get the light twice.
+  swap('lights_fragment_maps', 'irradiance += getIBLIrradiance( geometryNormal );', `#if defined(EVENING_BY_HAND)
+  #elif defined(USE_FOG)
+    irradiance += eveningLight(cameraPosition + vHaze, normalize((vec4(geometryNormal, 0.0) * viewMatrix).xyz), -1.0) * PI;
   #else
     irradiance += getIBLIrradiance( geometryNormal );
   #endif`);
