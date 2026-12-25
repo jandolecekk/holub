@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Evening light from a real sky, shadows over the whole town, a river with foam and glitter
+- The city streams in smaller, cheaper steps and fades between levels; the gap in the hill is closed
+- A menu in one unbroken shot above Charles Bridge, ten tasks as newspaper ads, seven pigeons, a daily edition, an archive and challenge links
+- The first flight leads over people, and the clock starts with the first hit
+- Varied people and groups, driving cars, trams with stops and wires, flocks of pigeons
 - Light: warm golden hour under real clouds, shadows across the whole town, contact shadows, a glow around the sun
 - River: glitter, ripples and foam that follow the current, stone banks instead of a bare slope
 - Pigeon: soft layered feathers, light through the wings, uneven wing beat, folded wings in a dive, eight plumages ready for later
