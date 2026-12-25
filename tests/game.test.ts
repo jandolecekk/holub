@@ -92,18 +92,34 @@ test('the top hit is the one worth most', () => {
   assert.equal(topHit(round.hits)!.kind, 'wedding');
 });
 
+const shelf = (raw?: string) => {
+  const data = new Map<string, string>(raw === undefined ? [] : [['holub', raw]]);
+  return { data, store: () => ({ getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); }, removeItem: (k: string) => { data.delete(k); } }) };
+};
 test('best score and settings survive a reload', () => {
-  const data = new Map<string, string>(), store = () => ({ getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); } });
-  const memory = new Memory(store);
+  const { data, store } = shelf(), memory = new Memory(store);
   assert.ok(memory.record(500)); assert.ok(!memory.record(400));
-  memory.save({ volume: 0.2, quality: 'low' });
-  assert.deepEqual({ ...new Memory(store).saved }, { best: 500, volume: 0.2, muted: false, quality: 'low', learned: [] });
+  memory.save({ options: { ...memory.saved.options, volume: 0.2, quality: 'low' } });
+  const again = new Memory(store).saved;
+  assert.deepEqual([again.best, again.options.volume, again.options.quality], [500, 0.2, 'low']);
+  assert.equal(JSON.parse(data.get('holub')!).version, 2);
+});
+test('settings from version 0.1.0 are carried over', () => {
+  const { store } = shelf('{"best":4350,"volume":0.35,"muted":true,"quality":"high","learned":["flap","turn"]}');
+  const { best, learned, options } = new Memory(store).saved;
+  assert.deepEqual([best, learned, options.volume, options.muted, options.quality, options.preset], [4350, ['flap', 'turn'], 0.35, true, 'high', 'classic']);
+  assert.equal(new Memory(shelf().store).saved.options.quality, 'auto');
+});
+test('deleting everything leaves nothing behind', () => {
+  const { data, store } = shelf(), memory = new Memory(store);
+  memory.record(500); memory.wipe();
+  assert.equal(data.size, 0); assert.equal(memory.saved.best, 0); assert.deepEqual(memory.saved, new Memory(store).saved);
 });
 test('blocked or damaged storage does not break the game', () => {
   const blocked = new Memory(() => { throw new Error('blocked'); });
-  assert.ok(blocked.record(300)); assert.equal(blocked.saved.best, 300);
-  for (const raw of ['{', '5', '{"best":"x","volume":9,"quality":"ultra","learned":3}']) {
-    const { saved } = new Memory(() => ({ getItem: () => raw, setItem: () => {} }));
-    assert.equal(saved.best, 0); assert.equal(saved.quality, 'high'); assert.ok(saved.volume <= 1); assert.deepEqual(saved.learned, []);
+  assert.ok(blocked.record(300)); assert.equal(blocked.saved.best, 300); blocked.wipe(); assert.equal(blocked.saved.best, 0);
+  for (const raw of ['{', '5', '[]', '{"best":"x","volume":9,"quality":"ultra","learned":3}', '{"version":2,"options":7}']) {
+    const { saved } = new Memory(shelf(raw).store);
+    assert.equal(saved.best, 0); assert.equal(saved.options.quality, 'auto'); assert.ok(saved.options.volume <= 1); assert.deepEqual(saved.learned, []);
   }
 });

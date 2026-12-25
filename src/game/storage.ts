@@ -1,11 +1,14 @@
 /** Remembers settings and the best score. Works without localStorage, only until the page closes. */
-export type Quality = 'low' | 'medium' | 'high';
-export interface Saved { best: number; volume: number; muted: boolean; quality: Quality; learned: string[] }
+import { defaultOptions, readOptions, type Options, type Quality } from './options.ts';
 
-const KEY = 'holub';
-const DEFAULTS: Saved = { best: 0, volume: 0.7, muted: false, quality: 'high', learned: [] };
+export type { Quality };
+export interface Saved { best: number; learned: string[]; options: Options }
 
-export interface Store { getItem(key: string): string | null; setItem(key: string, value: string): void }
+const KEY = 'holub', VERSION = 2;
+
+export interface Store { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem?(key: string): void }
+
+const onTouch = () => typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
 
 export class Memory {
   readonly saved: Saved;
@@ -14,21 +17,20 @@ export class Memory {
   /** The store comes as a function because reading window.localStorage alone can throw. */
   constructor(store: () => Store = () => localStorage) {
     this.store = store;
-    this.saved = { ...DEFAULTS, learned: [] };
+    this.saved = { best: 0, learned: [], options: defaultOptions(onTouch()) };
     try {
-      const raw: Partial<Saved> | null = JSON.parse(store().getItem(KEY) ?? 'null');
+      const raw: Record<string, unknown> | null = JSON.parse(store().getItem(KEY) ?? 'null');
       if (!raw || typeof raw !== 'object') return;
-      if (Number.isFinite(raw.best)) this.saved.best = Math.max(0, raw.best!);
-      if (Number.isFinite(raw.volume)) this.saved.volume = Math.min(1, Math.max(0, raw.volume!));
-      if (typeof raw.muted === 'boolean') this.saved.muted = raw.muted;
-      if (raw.quality === 'low' || raw.quality === 'medium' || raw.quality === 'high') this.saved.quality = raw.quality;
+      if (typeof raw.best === 'number' && Number.isFinite(raw.best)) this.saved.best = Math.max(0, raw.best);
       if (Array.isArray(raw.learned)) this.saved.learned = raw.learned.filter((item) => typeof item === 'string');
+      // Before version 2 volume, muted and quality lay next to the score, under the names they still have.
+      this.saved.options = readOptions('options' in raw ? raw.options : raw, onTouch());
     } catch { /* blocked or damaged: defaults are fine */ }
   }
 
   save(change: Partial<Saved>) {
     Object.assign(this.saved, change);
-    try { this.store().setItem(KEY, JSON.stringify(this.saved)); } catch { /* blocked or full: keep it in memory */ }
+    try { this.store().setItem(KEY, JSON.stringify({ version: VERSION, ...this.saved })); } catch { /* blocked or full: keep it in memory */ }
   }
 
   /** Returns true when this score beats the best one. */
@@ -36,5 +38,14 @@ export class Memory {
     if (score <= this.saved.best) return false;
     this.save({ best: score });
     return true;
+  }
+
+  /** Deletes score, lessons and settings. */
+  wipe() {
+    Object.assign(this.saved, { best: 0, learned: [], options: defaultOptions(onTouch()) });
+    try {
+      const store = this.store();
+      if (store.removeItem) store.removeItem(KEY); else store.setItem(KEY, 'null');
+    } catch { /* blocked: nothing was saved */ }
   }
 }
