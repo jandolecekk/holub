@@ -11,11 +11,7 @@ npm install
 npm run dev
 ```
 
-By default `W`/`S` climb and descend, `A`/`D` turn, `Space` flaps, `Shift` or `Q` dives, `C` lands, `E` or a click drops one, `G` coos. Hold `R` to restart, `Esc` or `P` pauses, `M` mutes. On a surface, `W` walks and `A`/`D` turn on the spot.
-
-Every action can go on any key, mouse or gamepad button in the settings. There are three ready-made styles: Simple for one hand, Classic, and Expert with mouse steering. The interface is in Czech and English and works with the keyboard alone or a gamepad alone.
-
-A gamepad works as soon as you touch it: left stick or cross steers, A flaps, B or the right trigger dives, X drops, Back restarts. On a touch screen, a stick and buttons appear by themselves.
+By default By default `W`/`S` climb and descend, `A`/`D` turn, `Space` flaps, `Shift` dives, `E` or a click drops one, `V` looks back, `Esc` pauses. On a surface, `W` walks and `A`/`D` turn on the spot. Every action can be moved to another key, mouse or gamepad button in the settings, which also offer a one-hand and an expert style. On a touch screen, a stick and buttons appear by themselves.
 
 - `npm test` runs the flight, city, dropping, placement, scoring, controls and settings tests
 - `npm run build` type-checks and builds
