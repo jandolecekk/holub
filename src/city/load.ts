@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { HeightField } from './height-field.ts';
+import type { CutMap } from './near/cut.ts';
+import { overlayHeights } from './near/heights.ts';
+import type { NearCity } from './near/near-city.ts';
+import { openNear } from './near/open.ts';
+import { giveWay, giveWayInShadow } from './near/photo-wrapper.ts';
 import { photoMaterial } from './photo/photo-material.ts';
 import { PhotoMesh } from './photo/photo-mesh.ts';
 import { terrainPicture, waterMask } from './water.ts';
@@ -40,6 +45,8 @@ export interface City {
   map: CityMap; heights: HeightField;
   /** The photographed city. It streams itself, sharper where the camera is. */
   photo: PhotoMesh;
+  /** Clean surfaces drawn instead of the photo close to the pigeon; null where they are not built. */
+  near: NearCity | null;
   /** Where the river is, and where nothing stands in it. */
   waterMasks: { near: THREE.Texture; open: THREE.Texture };
 }
@@ -52,10 +59,11 @@ export async function loadCity(base: string, progress: (share: number) => void =
   };
   const info: CityInfo = await (await request('city.json')).json();
   const load = async (file: string) => (await request(file)).arrayBuffer();
-  const [buildings, bridges, terrain, map, tops, bundle] = await Promise.all([
+  const [buildings, bridges, terrain, map, tops, bundle, opened] = await Promise.all([
     load(info.meshes.buildings.file), load(info.meshes.bridges.file), load(info.terrain.file),
     request(info.map).then((r) => r.json() as Promise<CityMap>),
     request('photo/heights.bin.gz').then(unzip), request('photo/tree.json.gz').then(unzip).then((data) => JSON.parse(new TextDecoder().decode(data)) as Bundle),
+    import.meta.env.DEV && new URLSearchParams(location.search).get('near') === '0' ? null : openNear(base, unzip),
   ]);
 
   const { width, depth } = info;
@@ -63,16 +71,22 @@ export async function loadCity(base: string, progress: (share: number) => void =
   const heights = new HeightField(width, depth, info.terrain.nx, info.terrain.nz, Float32Array.from(new Uint16Array(terrain), height));
   const buildingMesh = unpack(buildings, width, depth, height), bridgeMesh = unpack(bridges, width, depth, height);
   heights.addBridges(bridgeMesh.positions, bridgeMesh.indices);
-  heights.setPhoto(new Uint16Array(tops));
+  const top = new Uint16Array(tops), near = opened?.near ?? null;
+  if (opened) overlayHeights(top, Math.ceil(width), opened.near.index.heights, opened.heights);
+  heights.setPhoto(top);
   const source: MeshSource = { url: info.photo, bundle, bundleUrl: `${base}photo/tiles`, center: info.center, scale: info.scale, datum: DATUM };
   const { margin, water } = info.around, size = new THREE.Vector2(width, depth), farSize = new THREE.Vector2(width + margin * 2, depth + margin * 2);
   const waterMasks = { near: waterMask(map.water, map.weirs, width, depth, 2048), open: heights.openWater() };
-  const photo = new PhotoMesh(source, photoMaterial({
+  const dress = photoMaterial({
     size, farSize, terrain: terrainPicture(heights), openWater: waterMasks.open, water: waterMasks.near, arches: heights.arches(),
     farWater: waterMask(water, [], farSize.x, farSize.y, 2048),
-  }, bundle.grid));
-  await photo.warmUp(width, depth, new THREE.Vector3(...START), progress);
-  return { photo, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, waterMasks };
+  }, bundle.grid);
+  // The photo gives way where the near city is. Until PhotoMesh can do that itself, a wrapper does it from outside.
+  const own = 'cut' in PhotoMesh.prototype, photo = new PhotoMesh(source, near && !own ? giveWay(dress, near.cuts) : dress);
+  if (near && own) (photo as unknown as { cut(map: CutMap | null): void }).cut(near.cuts); else if (near) giveWayInShadow(photo, near.cuts);
+  const start = new THREE.Vector3(...START), shares = [0, near ? 0 : 1], report = (of: number) => (share: number) => { shares[of] = share; progress(near ? shares[0] * 0.75 + shares[1] * 0.25 : shares[0]); };
+  await Promise.all([photo.warmUp(width, depth, start, report(0)), near?.warmUp(start, report(1))]);
+  return { photo, near, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, waterMasks };
 }
 
 /** Some servers unpack .gz files on their own, so look at the data and not at the name. */

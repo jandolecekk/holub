@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { City } from './load.ts';
+import { cutGlsl, cutUniforms, ditherGlsl } from './near/cut.ts';
 import { noiseTexture } from './noise.ts';
 import { createWater } from './water.ts';
 
@@ -26,6 +27,15 @@ function createVaults(city: City): THREE.Mesh {
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNoise; varying vec3 vStone;')
       .replace('#include <color_fragment>', 'vec2 at = vec2(vStone.x + vStone.z * 0.6, vStone.y); diffuseColor.rgb *= (0.45 + 0.9 * texture2D(uNoise, at * 0.06).b) * (0.6 + 0.8 * texture2D(uNoise, at * 0.35).a);');
   };
+  if (city.near) {
+    // Where the near city replaces something above the lining, it brings vaults of its own.
+    const { cuts } = city.near, before = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, renderer) => {
+      before.call(material, shader, renderer);
+      Object.assign(shader.uniforms, cutUniforms(cuts));
+      shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${cutGlsl}\n${ditherGlsl}\nvoid main() { vec3 cut = cutAt(vStone); if (cut.x < cut.y && vStone.y < cut.y && nearDither() < cut.z) discard;`);
+    };
+  }
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   return mesh;
@@ -34,5 +44,6 @@ function createVaults(city: City): THREE.Mesh {
 export function buildCityMeshes(city: City): THREE.Group {
   const group = new THREE.Group();
   group.add(city.photo, createWater(city, city.waterMasks.near, city.waterMasks.open), createVaults(city));
+  if (city.near) group.add(city.near);
   return group;
 }
