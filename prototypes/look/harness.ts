@@ -53,7 +53,8 @@ async function start() {
   for (let calm = 0; calm < 12 && performance.now() - since < 30000;) {
     renderer.render(scene, camera);
     const s = city.photo.stats;
-    calm = s.missing === 0 && s.loading === 0 ? calm + 1 : 0;
+    const n = city.near?.stats;
+    calm = s.missing === 0 && s.loading === 0 && !(n && (n.waiting || n.loading)) ? calm + 1 : 0;
     say(`sharpening: missing ${s.missing}, loading ${s.loading}`);
     await pause(40);
   }

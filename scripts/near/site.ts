@@ -13,7 +13,7 @@ const DATA = new URL('../../public/data/', import.meta.url), DATUM = 184;
 export const BRIDGE: [number, number][] = [[-494, -81], [-371, -44], [-251, -13.5], [-130, 9], [-40, 29], [4, 39]];
 /** Everything a run can rebuild, as the distance in metres to its edge: negative inside. */
 export const PLACES: Record<string, { /** x0, z0, x1, z1 */ box: [number, number, number, number]; edge(x: number, z: number): number }> = {
-  square: { box: [435, -210, 655, 10], edge: (x, z) => Math.hypot(x - 545, z + 100) - 110 },
+  square: { box: [435, -210, 672, 10], edge: (x, z) => Math.hypot(x - 545, z + 100) - 110 },
   bridge: { box: [-554, -146, 62, 99], edge: (x, z) => toLine(x, z, BRIDGE) - 60 },
 };
 
