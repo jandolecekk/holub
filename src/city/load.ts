@@ -74,7 +74,7 @@ export async function loadCity(base: string, renderer: THREE.WebGLRenderer, prog
   const photo = new PhotoMesh(source, photoMaterial({
     size, farSize, terrain: terrainPicture(heights), openWater: waterMasks.open, water: waterMasks.near, arches, wet: wetPlaces(width, depth, waterMasks.near, waterMasks.open, arches),
     farWater: waterMask(water, [], farSize.x, farSize.y, 2048),
-  }, bundle.grid, packed), new TileLoader(source, packed));
+  }, bundle.grid, packed, renderer), new TileLoader(source, packed));
   const tune = () => photo.tune(getOptions().download, getQuality());
   tune(); on('quality', tune); on('options', tune);
   await photo.warmUp(width, depth, firstView(), progress);

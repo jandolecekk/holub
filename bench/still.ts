@@ -1,6 +1,6 @@
 /**
  * Still pictures from fixed places.
- * ?at=0..4 picks the place, ?quality=low, medium or high the detail. The page sets window.benchResult when the view is complete.
+ * ?at=0..4 picks the place (or ?view=x,y,z,x,y,z, eye and target), ?quality=low, medium or high the detail. The page sets window.benchResult when the view is complete.
  */
 import * as THREE from 'three';
 import { loadCity } from '../src/city/load.ts';
@@ -18,7 +18,7 @@ async function start() {
   const sunset = await Sunset.create(scene, renderer, city.heights);
   scene.add(buildCityMeshes(city));
   renderer.setPixelRatio(1.5); renderer.setSize(innerWidth, innerHeight, false);
-  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 12000), [x, y, z, a, b, c] = PLACES[Number(query.get('at') ?? 0)];
+  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 12000), [x, y, z, a, b, c] = query.get('view')?.split(',').map(Number) ?? PLACES[Number(query.get('at') ?? 0)];
   camera.position.set(x, y, z); camera.lookAt(a, b, c); camera.updateMatrixWorld(); sunset.follow(camera.position, camera.position);
   const { photo } = city, { stats } = photo;
   if (query.has('quality')) photo.tune('normal', query.get('quality') as 'medium');
