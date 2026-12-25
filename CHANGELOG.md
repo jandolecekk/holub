@@ -15,6 +15,7 @@
 - Streets that react: rides on tram roofs, a car owner who washes again, a tour group with a guide, a letter for the Castle, showers with umbrellas
 - Nine memorials that the map does not name as such are no targets any more, among them those to victims of the war
 - River and town shadows are prepared about three seconds faster while loading
+- On a busy computer the rebuilt places come late less often: the photo leaves them connections and processors in flight
 - Checks on every push, credits for every outside asset, notes on how the game is built
 
 ## 0.2.0 (2026-12-25)

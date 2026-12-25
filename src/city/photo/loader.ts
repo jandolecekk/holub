@@ -23,15 +23,18 @@ class Crew<Job extends { id: number }, Answer extends { id: number }> {
     for (let i = 0; i < count; i++) hire(i, 3);
   }
 
+  /** How many of them get work. */
+  busy = Infinity;
+
   ask(job: Omit<Job, 'id'>, give: Transferable[]): Promise<Answer> {
-    const id = this.next++, worker = id % this.workers.length;
+    const id = this.next++, worker = id % Math.min(this.busy, this.workers.length);
     return new Promise((resolve, reject) => { this.waiting.set(id, { worker, resolve, reject }); this.workers[worker].postMessage({ id, ...job }, give); });
   }
 }
 type ShapeJob = { id: number; position: Float32Array; index: Uint32Array | null; scale: number };
 
-/** Processors to spare for photos: they are the slow part of getting a tile ready. */
-const PACKERS = Math.min(6, Math.max(2, (globalThis.navigator?.hardwareConcurrency ?? 4) - 3));
+/** Processors for photos, the slow part of getting a tile ready. The near city and the game itself need some too. */
+const PACKERS = Math.min(6, Math.max(2, (globalThis.navigator?.hardwareConcurrency ?? 4) - 3)), IN_FLIGHT = 4;
 
 /** Downloads and unpacks the shape and the photo of single tiles. */
 export class TileLoader {
@@ -46,6 +49,9 @@ export class TileLoader {
 
   /** `packed`: the graphics card reads BC1 blocks, as on desktops. Otherwise photos go up as plain colours. */
   constructor(source: MeshSource, packed: boolean) { this.source = source; this.packed = packed; this.draco.preload(); }
+
+  /** The loading screen is gone: from now on other things need processors as well. */
+  calm() { this.pictures.busy = IN_FLIGHT; }
 
   async geometry(tile: Tile, signal: AbortSignal): Promise<THREE.BufferGeometry> {
     const data = tile.local ? (await this.bundled(tile, signal)).shape : await this.get(`${this.source.url}/nodes/${tile.geometry}/geometries/1`, signal);
