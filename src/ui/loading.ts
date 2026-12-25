@@ -1,10 +1,12 @@
 import { on } from '../game/events.ts';
-import { el } from './dom.ts';
+import { el, fillTexts } from './dom.ts';
+import { texts } from './texts/index.ts';
 
-const STAGES: [number, string][] = [[0.3, 'Holub se protahuje'], [0.6, 'Vltava se napouští'], [0.9, 'Turisté vystupují z autobusů'], [Infinity, 'Slunce čeká na znamení']];
+const LIMITS = [0.3, 0.6, 0.9];
 
 /** Shows the `load` events. Until the first one the line only pulses, so nothing pretends to be progress. */
 export function watchLoading(): void {
+  fillTexts();
   const bar = el('#loading [role=progressbar]'), line = el('#loading i'), text = el('#loading p');
   let shown = -1;
   on('load', ({ share }) => {
@@ -13,6 +15,7 @@ export function watchLoading(): void {
     shown = percent;
     bar.setAttribute('aria-valuenow', String(percent));
     line.style.scale = `${percent / 100} 1`;
-    text.textContent = STAGES.find(([limit]) => share < limit)![1];
+    const stage = LIMITS.findIndex((limit) => share < limit);
+    text.textContent = texts().loading.stages.at(stage)!;
   });
 }

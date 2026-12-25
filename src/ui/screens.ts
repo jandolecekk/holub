@@ -1,54 +1,53 @@
-import type { Memory, Quality } from '../game/storage.ts';
+import { getOptions, memory } from '../game/settings.ts';
 import type { Phase } from '../game/index.ts';
-import { points } from '../game/czech.ts';
-import { el, make } from './dom.ts';
+import type { Device } from '../input.ts';
+import type { Action } from '../input/actions.ts';
+import { actionKeys } from '../input/names.ts';
+import { el, fillTexts, make } from './dom.ts';
 import { drawPaper, WIDE, type Edition } from './paper.ts';
+import { language, texts } from './texts/index.ts';
 
-export interface Actions { start(): void; resume(): void; home(): void; pause(): void; relearn(): void; settings(): void }
+export interface Actions { start(): void; resume(): void; home(): void; pause(): void; settings(): void; device(): Device }
 
-/** Title, pause, settings and the newspaper. */
+/** What the pause screen lists, in the order a new player needs it. */
+const LISTED: Action[] = ['turnLeft', 'turnRight', 'climb', 'descend', 'flap', 'dive', 'drop', 'land', 'coo', 'restart', 'mute'];
+
+/** Title, pause and the newspaper. Settings are a screen of their own. */
 export class Screens {
-  private readonly memory: Memory; private readonly actions: Actions;
+  private readonly actions: Actions;
   private readonly title = el('#title'); private readonly paper = el('#paper');
-  private readonly paused = el<HTMLDialogElement>('#paused'); private readonly settings = el<HTMLDialogElement>('#settings');
+  private readonly paused = el<HTMLDialogElement>('#paused');
   private phase: Phase = 'loading'; private edition: Edition | null = null;
 
-  constructor(memory: Memory, actions: Actions) {
-    this.memory = memory; this.actions = actions;
+  constructor(actions: Actions) {
+    this.actions = actions;
     const click = (selector: string, action: () => void) => el(selector).addEventListener('click', action);
     click('#start', actions.start); click('#pause', actions.pause);
     click('#again', actions.start); click('#home', actions.home); click('#save', () => this.save());
-    click('#relearn', () => { actions.relearn(); el('#relearn').textContent = 'Výuka začne při letu'; });
     click('[data-do=resume]', actions.resume); click('[data-do=restart]', actions.start); click('[data-do=home]', actions.home);
-    for (const button of document.querySelectorAll('[data-open=settings]')) button.addEventListener('click', () => this.openSettings());
-    click('[data-close]', () => this.settings.close());
+    for (const button of document.querySelectorAll('[data-open=settings]')) button.addEventListener('click', actions.settings);
     this.paused.addEventListener('cancel', (event) => { event.preventDefault(); actions.resume(); });
 
-    // The flight keys block Space and arrows on the whole page. Buttons and sliders need them.
-    for (const area of [this.title, this.paper, this.paused, this.settings]) {
-      area.addEventListener('keydown', (event) => { if (event.key !== 'm' && event.key !== 'M') event.stopPropagation(); });
-    }
-    addEventListener('keydown', (event) => {
-      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.code === 'Escape' || event.code === 'KeyP') {
-        event.preventDefault(); // the same Escape would close the dialog it has just opened
-        actions.pause();
-      }
-      if (event.code === 'KeyM') { memory.save({ muted: !memory.saved.muted }); this.fillSettings(); actions.settings(); }
-    });
+    // The flight keys block Space and arrows on the whole page. Buttons need them.
+    for (const area of [this.title, this.paper, this.paused]) area.addEventListener('keydown', (event) => event.stopPropagation());
     document.addEventListener('visibilitychange', () => { if (document.hidden) actions.pause(); });
-    addEventListener('resize', () => { if (this.phase === 'over') this.layPaper(); });
-    this.listenToSettings();
+    addEventListener('resize', () => this.layPaper());
+  }
+
+  /** Language, keys or text size changed. */
+  refresh() {
+    fillTexts();
+    this.showBest(); this.listKeys(); this.layPaper();
   }
 
   show(phase: Phase) {
     this.phase = phase;
     document.body.dataset.phase = phase;
     this.title.hidden = phase !== 'title'; this.paper.hidden = phase !== 'over';
-    if (phase === 'paused') this.paused.showModal(); else this.paused.close();
+    el('footer').inert = phase === 'over'; // it lies under the newspaper, which carries the credits itself
+    if (phase === 'paused') { this.listKeys(); this.paused.showModal(); } else this.paused.close();
     if (phase === 'title') {
-      const { best } = this.memory.saved, record = el('#best');
-      record.hidden = best === 0; record.textContent = `Rekord: ${points(best)}`;
+      this.showBest();
       el('#start').focus();
     } else if (phase === 'over') {
       this.layPaper();
@@ -61,13 +60,31 @@ export class Screens {
   print(edition: Edition) {
     this.edition = edition;
     const { headline, lead, paragraphs, caption } = edition.page;
-    this.paper.querySelector('article')!.replaceChildren(make('h2', headline), make('p', lead), ...paragraphs.map((text) => make('p', text)), make('p', caption), make('p', `Škoda: ${points(edition.score)}`));
+    this.paper.querySelector('article')!.replaceChildren(make('h2', headline), make('p', lead), ...paragraphs.map((text) => make('p', text)), make('p', caption), make('p', `${edition.frame.damage}: ${edition.frame.points(edition.score)}`));
+  }
+
+  private showBest() {
+    const { best } = memory.saved, record = el('#best');
+    record.hidden = best === 0; record.textContent = texts().title.best(best);
+  }
+
+  private listKeys() {
+    const device = this.actions.device(), names = texts().actions, rows: HTMLElement[] = [];
+    el('#keys').hidden = device === 'touch';
+    for (const action of LISTED) {
+      const keys = actionKeys(getOptions(), action, device === 'pad' ? 'pad' : 'keys', language());
+      if (!keys.length) continue;
+      const value = make('dd', '');
+      value.append(...keys.map((key) => make('kbd', key)));
+      rows.push(make('dt', names[action]), value);
+    }
+    el('#keys dl').replaceChildren(...rows);
   }
 
   private layPaper() {
-    if (!this.edition) return;
-    const room = innerWidth - 24, narrow = room < WIDE;
-    drawPaper(this.paper.querySelector('canvas')!, this.edition, narrow ? Math.min(room, 520) : WIDE, Math.min(devicePixelRatio, 2));
+    if (!this.edition || this.phase !== 'over') return;
+    const zoom = getOptions().textSize, room = (innerWidth - 24) / zoom;
+    drawPaper(this.paper.querySelector('canvas')!, this.edition, room < WIDE ? Math.min(room, 520) : WIDE, Math.min(devicePixelRatio, 2), zoom);
   }
 
   /** The saved picture always has the wide layout, also on a phone. */
@@ -81,28 +98,5 @@ export class Screens {
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
     }, 'image/png');
-  }
-
-  private openSettings() {
-    this.fillSettings();
-    el('#relearn').textContent = 'Zopakovat výuku letu';
-    this.settings.showModal();
-  }
-
-  private fillSettings() {
-    const { volume, muted, quality } = this.memory.saved;
-    el<HTMLInputElement>('#volume').value = String(Math.round(volume * 100));
-    el<HTMLInputElement>('#muted').checked = muted;
-    el<HTMLInputElement>(`[name=quality][value=${quality}]`).checked = true;
-  }
-
-  private listenToSettings() {
-    const { memory, actions } = this;
-    const volume = el<HTMLInputElement>('#volume'), muted = el<HTMLInputElement>('#muted');
-    volume.addEventListener('input', () => { memory.save({ volume: Number(volume.value) / 100 }); actions.settings(); });
-    muted.addEventListener('change', () => { memory.save({ muted: muted.checked }); actions.settings(); });
-    for (const choice of document.querySelectorAll<HTMLInputElement>('[name=quality]')) {
-      choice.addEventListener('change', () => { memory.save({ quality: choice.value as Quality }); actions.settings(); });
-    }
   }
 }

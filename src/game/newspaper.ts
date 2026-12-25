@@ -3,8 +3,19 @@ import { capital, list, number, plural, points } from './czech.ts';
 import type { TargetKind } from './events.ts';
 import { topHit, type Round, type ScoredHit } from './round.ts';
 
-export const PAPER = 'Večerní vrkot';
-export const MOTTO = 'Nezávislý list pražských říms a okapů';
+/** Everything on the page that stays the same every evening. */
+export interface Frame {
+  paper: string; motto: string; price: string; city: string; locale: string;
+  damage: string; damageRecord: string; weather: string; adTitle: string; adText: string; credit: string;
+  points(n: number): string;
+}
+export const FRAME: Frame = {
+  paper: 'Večerní vrkot', motto: 'Nezávislý list pražských říms a okapů', price: 'Cena: jeden rohlík', city: 'Praha', locale: 'cs-CZ',
+  damage: 'Škoda dnes večer', damageRecord: 'Škoda dnes večer, nový rekord',
+  weather: 'Počasí', adTitle: 'Myčka U Holubníku', adText: 'Druhé mytí auta za polovinu. Víme proč.',
+  credit: 'Snímek ze hry Holub nad Prahou. Datový podklad © IPR Praha, CC BY 4.0, upraveno. Mapa © přispěvatelé OpenStreetMap.',
+  points,
+};
 
 export interface FrontPage { headline: string; lead: string; paragraphs: string[]; caption: string; weather: string }
 
