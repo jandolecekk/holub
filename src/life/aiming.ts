@@ -3,7 +3,7 @@ import type { Flight } from '../pigeon/flight.ts';
 import { GRAVITY, release, type Body } from './ballistics.ts';
 
 /** Something worth hitting. `reach` is how far from its middle the mark still catches it. */
-export interface Aim<T> { x: number; y: number; z: number; /** Metres per second, for targets that move. */ vx: number; vz: number; reach: number; what: T }
+export interface Aim<T> { x: number; y: number; z: number; /** Metres per second, for targets that move. */ vx: number; vz: number; reach: number; /** Height at which the mark is drawn, when that is not where it lands. */ foot?: number; what: T }
 
 /**
  * Wing beats shake the pigeon, and the landing spot would jump by metres. The dropping takes the speed averaged

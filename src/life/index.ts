@@ -198,7 +198,8 @@ class Life {
     this.aimed = shot;
     this.held = locked && best ? best.aim.what : null;
     if (!landing || from.perched || !landingMark) { this.mark.hide(); return; }
-    this.mark.show(landing.contact, landing.contact, locked, from, dt);
+    const foot = locked ? best?.aim.foot : undefined;
+    this.mark.show(foot === undefined ? landing.contact : { x: landing.contact.x, y: foot, z: landing.contact.z }, landing.contact, locked, from, dt);
   }
 
   /** Everything near the landing spot that can be hit. */
@@ -206,7 +207,7 @@ class Life {
     const x = b.x + b.vx * 1.6, z = b.z + b.vz * 1.6, reach = 14 + Math.hypot(b.vx, b.vz) * 1.6, close = (p: { x: number; z: number }) => Math.abs(p.x - x) < reach && Math.abs(p.z - z) < reach;
     for (const p of this.people.near) if (close(p)) {
       const speed = this.people.pace(p);
-      yield { x: p.x, y: p.y + (p.seated ? 1.1 : 1.45), z: p.z, vx: Math.sin(p.home) * speed, vz: -Math.cos(p.home) * speed, reach: 1.7, what: p };
+      yield { x: p.x, y: p.y + (p.seated ? 1.1 : 1.45), z: p.z, vx: Math.sin(p.home) * speed, vz: -Math.cos(p.home) * speed, reach: 1.7, foot: p.y, what: p };
     }
     for (const s of this.statues.zones) if (close(s)) yield { x: s.x, y: Math.max(s.bottom + 1, s.top - 0.8), z: s.z, vx: 0, vz: 0, reach: 2.4, what: s };
     for (const c of this.cars.near()) if (close(c)) yield { x: c.x, y: c.y + 1, z: c.z, vx: Math.sin(c.yaw) * c.speed, vz: -Math.cos(c.yaw) * c.speed, reach: 2.3, what: c };

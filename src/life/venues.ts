@@ -25,7 +25,8 @@ export class Terraces {
       mesh.setMatrixAt(i, standing(t.x - Math.sin(t.yaw) * -0.75, t.y, t.z + Math.cos(t.yaw) * -0.75, t.yaw)); mesh.setColorAt(i, color.set(t.color));
     });
     // The scanned set has its chairs along z; here people sit left and right.
-    this.sets = new NearInstances(models.geometry.table, models.material, tables, 160, (t, i, mesh) => mesh.setMatrixAt(i, standing(t.x, t.y, t.z, t.yaw + Math.PI / 2)));
+    this.sets = new NearInstances(models.geometry.table, models.material, tables, 75, (t, i, mesh) => mesh.setMatrixAt(i, standing(t.x, t.y, t.z, t.yaw + Math.PI / 2)));
+    this.sets.mesh.castShadow = false; // the parasol above throws the shadow that counts
     this.group.add(this.near_.mesh, this.sets.mesh);
     let site = -1;
     for (const t of tables) {

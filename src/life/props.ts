@@ -18,7 +18,7 @@ export class Props {
     const painted = (roughness: number, side: THREE.Side = THREE.FrontSide) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness, side });
     const make = (prop: Prop, geometry: THREE.BufferGeometry, material: THREE.Material) => {
       const mesh = new THREE.InstancedMesh(geometry, material, ROOM[prop]);
-      mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = prop !== 'splat' && prop !== 'contact'; mesh.receiveShadow = prop !== 'contact';
+      mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = prop === 'umbrella'; mesh.receiveShadow = prop !== 'contact';
       this.group.add(mesh);
       return mesh;
     };

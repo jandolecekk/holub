@@ -129,7 +129,7 @@ function bucketGeometry() {
     piece(tube(0.07, 0.07, 0.03, 1.3, 0.02, -0.9, 7), 0xf4f7f7), piece(tube(0.05, 0.05, 0.03, 1.05, 0.02, -0.8, 7), 0xf4f7f7)]);
 }
 
-const PARKED = 330, SHOWN = 420;
+const PARKED = 220, SHOWN = 420;
 
 /** Parked and driving cars together, one draw call per body style. */
 export class Cars {
@@ -154,7 +154,7 @@ export class Cars {
       this.group.add(mesh);
       return { geometry, mesh, state, flash, parked: [] };
     });
-    this.covered = new NearInstances(models.geometry.coveredCar, models.material, this.cars.filter((car) => car.covered), 200, (car, i, mesh) => mesh.setMatrixAt(i, standing(car.x, car.y, car.z, car.yaw, car.pitch, car.roll)));
+    this.covered = new NearInstances(models.geometry.coveredCar, models.material, this.cars.filter((car) => car.covered), 140, (car, i, mesh) => mesh.setMatrixAt(i, standing(car.x, car.y, car.z, car.yaw, car.pitch, car.roll)));
     this.group.add(this.covered.mesh);
     const washed = this.cars.filter((car) => car.washed && car.owner);
     this.buckets = new NearInstances(bucketGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }), washed, 120,

@@ -33,8 +33,12 @@ const DYE: Record<string, { shirt: [number, number]; trousers: [number, number] 
   'man-elder': { shirt: [0.72, 1], trousers: [0.13, 0.85] }, 'woman-afro': { shirt: [0.085, 1], trousers: [0.13, 0.7] }, 'woman-office': { shirt: [0.05, 0.85], trousers: [0.05, 0.9] }, 'woman-short': { shirt: [0.085, 1], trousers: [0.13, 0.8] }, suit: { shirt: [0.02, 0.6], trousers: [0.02, 0.6] }, bride: { shirt: [0.05, 1], trousers: [0.05, 1] },
 };
 /** Instances per body in each level of detail, and the distance in metres up to which the level is used. */
-const ROOM = [20, 60, 110];
-export const REACH = [13, 42];
+const ROOM = [16, 50, 110, 60], CASTER = 3;
+export const REACH = [10, 32];
+/** Up to this distance people throw a shadow, all from their simplest shape. */
+const SHADOW_REACH = 70;
+/** Seen only by the sun; src/world/light.ts switches this layer on for it. */
+const SHADOW_LAYER = 1;
 const STRIDE = 16;
 
 const SKINNING = /* glsl */ `
@@ -90,8 +94,10 @@ export class PeopleMesh {
             if (pattern > 2.5) shirt = mix(shirt, pale, 0.42 * (step(0.5, fract(vRest.y * 15.0)) + step(0.5, fract(atan(vRest.x, vRest.z) * 3.2))));
             else if (pattern > 1.5) shirt = mix(shirt, pale, smoothstep(1.21, 1.215, vRest.y) * (1.0 - smoothstep(1.31, 1.315, vRest.y)));
             else if (pattern > 0.5) shirt = mix(shirt, pale, smoothstep(0.62, 0.7, fract(vRest.y * 21.0)));
-            if (vPart > 0.5 && vPart < 1.5) cloth.rgb = mix(cloth.rgb, shirt * min(light / uDye.x, 2.2), uDye.y);
-            else if (vPart > 1.5 && vPart < 2.5) cloth.rgb = mix(cloth.rgb, vTrousers.rgb * min(light / uDye.z, 2.2), uDye.w);
+            // Some suits are one piece of cloth, so the waist decides what counts as a shirt.
+            bool below = vRest.y < 0.93;
+            if (vPart > 0.5 && vPart < 1.5 && !below) cloth.rgb = mix(cloth.rgb, shirt * min(light / uDye.x, 2.2), uDye.y);
+            else if (vPart > 0.5 && vPart < 2.5) cloth.rgb = mix(cloth.rgb, vTrousers.rgb * min(light / (vPart < 1.5 ? uDye.x : uDye.z), 2.2), uDye.w);
             else if (vPart > 2.5 && vPart < 3.5) cloth.rgb *= hair;
             else cloth.a = vPart > 6.5 ? cloth.a : 1.0;
             if (vPart < 0.5) cloth.rgb *= vTrousers.a;
@@ -100,7 +106,7 @@ export class PeopleMesh {
       };
       const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
       depth.onBeforeCompile = pose(b);
-      return body.levels.map((level, k) => {
+      return [...body.levels, body.levels[2]].map((level, k) => {
         const geometry = new THREE.InstancedBufferGeometry(), at = cast.start, n = level.vertices;
         const packed = new Uint16Array(cast.bin, at + level.position, n * 3), position = Float32Array.from(packed, (v, i) => (v / 65535) * 2.4 - (i % 3 === 1 ? 0 : 1.2));
         const normals = new Int8Array(cast.bin, at + level.normal, n * 4);
@@ -115,7 +121,8 @@ export class PeopleMesh {
         buffer.setUsage(THREE.DynamicDrawUsage);
         ['aPlace', 'aFrame', 'aShirt', 'aTrousers'].forEach((name, i) => geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, 4, i * 4)));
         const mesh = new THREE.Mesh(geometry, material);
-        mesh.customDepthMaterial = depth; mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.visible = false;
+        mesh.customDepthMaterial = depth; mesh.receiveShadow = true;
+        if (k === CASTER) { mesh.castShadow = true; mesh.layers.set(SHADOW_LAYER); } mesh.frustumCulled = false; mesh.visible = false;
         mesh.name = `${body.id} ${k}`; mesh.userData.body = b;
         this.group.add(mesh);
         return { mesh, geometry, data, buffer, count: 0, room };
@@ -130,11 +137,13 @@ export class PeopleMesh {
     const levels = this.sets[body];
     let k = distance < REACH[0] ? 0 : distance < REACH[1] ? 1 : 2;
     while (levels[k].count >= levels[k].room) if (++k > 2) return;
-    const set = levels[k], d = set.data;
-    let at = set.count++ * STRIDE;
+    const set = levels[k], d = set.data, start = set.count++ * STRIDE;
+    let at = start;
     d[at++] = x; d[at++] = y; d[at++] = z; d[at++] = yaw;
     d[at++] = frame; d[at++] = before; d[at++] = blend; d[at++] = scale;
     d.set(colors, at);
+    const caster = levels[CASTER];
+    if (distance < SHADOW_REACH && caster.count < caster.room) caster.data.set(d.subarray(start, start + STRIDE), caster.count++ * STRIDE);
   }
 
   end() {
