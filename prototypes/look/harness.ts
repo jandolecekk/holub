@@ -88,6 +88,19 @@ async function start() {
     const at = (q: number) => +took[Math.floor(q * (took.length - 1))].toFixed(2);
     return { technique: name, spot: spot.name, median: at(0.5), p95: at(0.95), best: at(0), extraMB: +(bytes / 1e6).toFixed(2), tiles: tiles.length, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
   };
+  /**
+   * Fair comparison on a shared GPU: every round draws each variant once, in turn, so a busy moment hits all of them.
+   * Returns the median of each and the median of its difference to the first one, in ms.
+   */
+  const compare = async (variants: Record<string, () => void>, rounds = 60) => {
+    const names = Object.keys(variants), took: number[][] = names.map(() => []);
+    for (let r = -5; r < rounds; r++) {
+      for (let i = 0; i < names.length; i++) { variants[names[i]](); draw(); finish(); const from = performance.now(); draw(); finish(); if (r >= 0) took[i].push(performance.now() - from); }
+      if (r % 5 === 0) await pause(0);
+    }
+    const middle = (list: number[]) => +[...list].sort((a, b) => a - b)[list.length >> 1].toFixed(2);
+    return Object.fromEntries(names.map((n, i) => [n, { median: middle(took[i]), more: middle(took[i].map((v, r) => v - took[0][r])) }]));
+  };
   const shoot = async (file = `${name}-${spot.name}`) => {
     draw(); finish();
     const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
@@ -95,7 +108,7 @@ async function start() {
     return file;
   };
   draw(); finish();
-  Object.assign(window, { look: { ready: true, measure, shoot, draw, renderer, scene, camera, city, tiles } });
+  Object.assign(window, { look: { ready: true, THREE, measure, compare, shoot, draw, renderer, scene, camera, city, tiles } });
   say(`${name} / ${spot.name}: ready`);
   log.hidden = params.has('clean');
   // ?go measures, takes the still and writes both down, so nobody has to click.
