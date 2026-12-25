@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TargetKind } from '../src/game/events.ts';
 import { isMemorial } from '../src/game/memorials.ts';
-import { BONUS, COMBO_SECONDS, MAX_AMMO, MAX_COMBO, POINTS, ROUND_SECONDS, Round, topHit } from '../src/game/round.ts';
+import { BONUS, COMBO_SECONDS, MAX_AMMO, MAX_COMBO, ORDINARY, POINTS, ROUND_SECONDS, Round, topHit } from '../src/game/round.ts';
+import { freshCareer } from '../src/game/career.ts';
+import type { ArchivedPage } from '../src/game/career-types.ts';
 import { Memory } from '../src/game/storage.ts';
 
 const at = { x: 0, y: 0, z: 0 };
@@ -18,19 +20,48 @@ test('each kind has its own points', () => {
   for (const kind of ['tourist', 'terrace', 'car', 'tram', 'statue'] as const) assert.equal(hit(new Round(), kind)!.points, POINTS[kind]);
   assert.equal(hit(new Round(), 'wedding')!.points, POINTS.wedding + BONUS.wedding);
 });
-test('quick hits raise the multiplier up to its limit', () => {
+test('every new kind raises the multiplier up to its limit', () => {
   const round = new Round();
-  const combos = Array.from({ length: 7 }, () => { round.update(1); return hit(round, 'tourist')!.combo; });
-  assert.deepEqual(combos, [1, 2, 3, 4, 5, 5, 5]);
+  const combos = (['tourist', 'car', 'tram', 'terrace', 'statue', 'wedding'] as const).map((kind) => { round.update(1); return hit(round, kind)!.combo; });
+  assert.deepEqual(combos, [1, 2, 3, 4, 5, 5]);
   assert.equal(round.bestCombo, MAX_COMBO);
-  assert.equal(round.score, 100 * (1 + 2 + 3 + 4 + 5 + 5 + 5));
+  assert.deepEqual(round.chainKinds, ['tourist', 'car', 'tram', 'terrace', 'statue', 'wedding']);
+});
+test('a repeated kind keeps the multiplier alive and is paid by it, but does not raise it', () => {
+  const round = new Round();
+  const scored = (['tourist', 'tourist', 'car', 'tourist', 'car'] as const).map((kind) => { round.update(COMBO_SECONDS - 1); return hit(round, kind)!; });
+  assert.deepEqual(scored.map((h) => h.combo), [1, 1, 2, 2, 2]);
+  assert.deepEqual(scored.map((h) => h.chain), [1, 2, 3, 4, 5]);
+  assert.equal(round.score, 100 + 100 + 300 + 200 + 300);
+  assert.deepEqual(round.chainKinds, ['tourist', 'car']);
 });
 test('the multiplier ends with its time window', () => {
   const round = new Round();
   hit(round, 'car'); round.update(COMBO_SECONDS - 0.1); assert.equal(round.combo, 1);
-  assert.equal(hit(round, 'car')!.combo, 2);
-  round.update(COMBO_SECONDS + 0.1); assert.equal(round.combo, 0);
-  assert.equal(hit(round, 'car')!.combo, 1);
+  assert.equal(hit(round, 'tram')!.combo, 2);
+  round.update(COMBO_SECONDS + 0.1); assert.equal(round.combo, 0); assert.deepEqual(round.chainKinds, []);
+  const next = hit(round, 'car')!;
+  assert.deepEqual([next.combo, next.chain], [1, 1]); assert.deepEqual(round.chainKinds, ['car']);
+});
+test('the clock can wait while everything else counts', () => {
+  const round = new Round(); round.waiting = true;
+  round.update(200); assert.equal(round.elapsed, 0); assert.ok(!round.over);
+  assert.equal(bomb(round, 'tourist', 60).fall, 60); round.eat();
+  assert.deepEqual([round.drops, round.meals, round.hits.length, round.elapsed], [1, 1, 1, 0]);
+  round.update(COMBO_SECONDS + 1); assert.equal(round.combo, 0);
+  // A dropping let go before the start still knows its height after it.
+  round.drop({ ...at, y: 20 }); round.update(1); round.waiting = false; round.update(1.02);
+  assert.equal(hit(round, 'car')!.fall, 20); assert.ok(Math.abs(round.elapsed - 1.02) < 1e-9);
+});
+test('a bird changes stock and combo time', () => {
+  const round = new Round({ ...ORDINARY, maxAmmo: 16, startAmmo: 10, comboSeconds: 8 });
+  assert.deepEqual([round.ammo, round.maxAmmo], [10, 16]);
+  for (let i = 0; i < 5; i++) round.eat();
+  assert.equal(round.ammo, 16);
+  hit(round, 'car'); round.update(7.9); assert.equal(round.combo, 1); round.update(0.2); assert.equal(round.combo, 0);
+  round.boost = 2; assert.equal(hit(round, 'car')!.points, POINTS.car * 2);
+  round.comboSeconds *= 2; round.update(15.9); assert.equal(round.combo, 1);
+  assert.deepEqual([new Round().ammo, new Round().maxAmmo, new Round().comboSeconds], [8, MAX_AMMO, COMBO_SECONDS]);
 });
 test('a named statue pays its bonus once', () => {
   const round = new Round();
@@ -102,24 +133,58 @@ test('best score and settings survive a reload', () => {
   memory.save({ options: { ...memory.saved.options, volume: 0.2, quality: 'low' } });
   const again = new Memory(store).saved;
   assert.deepEqual([again.best, again.options.volume, again.options.quality], [500, 0.2, 'low']);
-  assert.equal(JSON.parse(data.get('holub')!).version, 2);
+  assert.equal(JSON.parse(data.get('holub')!).version, 3);
 });
 test('settings from version 0.1.0 are carried over', () => {
   const { store } = shelf('{"best":4350,"volume":0.35,"muted":true,"quality":"high","learned":["flap","turn"]}');
   const { best, learned, options } = new Memory(store).saved;
   assert.deepEqual([best, learned, options.volume, options.muted, options.quality, options.preset], [4350, ['flap', 'turn'], 0.35, true, 'high', 'classic']);
+  assert.deepEqual(new Memory(store).saved.career, freshCareer());
   assert.equal(new Memory(shelf().store).saved.options.quality, 'auto');
+});
+test('saves of version 2 keep score, lessons and settings and start a career', () => {
+  const { options } = new Memory(shelf().store).saved;
+  const { saved } = new Memory(shelf(JSON.stringify({ version: 2, best: 900, learned: ['flap'], options: { ...options, volume: 0.1 } })).store);
+  assert.deepEqual([saved.best, saved.learned, saved.options.volume], [900, ['flap'], 0.1]);
+  assert.deepEqual(saved.career, freshCareer());
+});
+
+const paper = (score: number, photo: string | null): ArchivedPage => ({ date: '2026-12-25', score, language: 'cs', record: false, photo, page: { headline: 'h', lead: 'l', paragraphs: ['p'], caption: 'c', weather: 'w' } });
+const PHOTO = `data:image/jpeg;base64,${'A'.repeat(1000)}`;
+/** A store with little room, as browsers have. */
+const tight = (room: number) => {
+  const { data, store } = shelf();
+  return { data, store: () => ({ ...store(), setItem: (k: string, v: string) => { if (v.length > room) throw new Error('full'); data.set(k, v); } }) };
+};
+test('the career survives a reload', () => {
+  const { store } = shelf(), career = { ...freshCareer(), rounds: 3, done: { soup: '2026-12-25' }, archive: [paper(5, PHOTO)] };
+  new Memory(store).save({ career });
+  assert.deepEqual(new Memory(store).saved.career, career);
+});
+test('a full store loses the oldest photos, never the pages', () => {
+  const { store } = tight(5000), memory = new Memory(store);
+  memory.save({ career: { ...freshCareer(), archive: [5, 4, 3, 2, 1].map((n) => paper(n, PHOTO)) } });
+  for (const { career } of [memory.saved, new Memory(store).saved]) {
+    assert.deepEqual(career.archive.map((p) => p.score), [5, 4, 3, 2, 1]);
+    const kept = career.archive.map((p) => p.photo !== null), n = kept.lastIndexOf(true) + 1;
+    assert.ok(n > 0 && n < 5); assert.deepEqual(kept, [0, 1, 2, 3, 4].map((i) => i < n));
+  }
+});
+test('a store that takes nothing leaves the photos in memory', () => {
+  const memory = new Memory(tight(0).store);
+  memory.save({ career: { ...freshCareer(), archive: [paper(1, PHOTO)] } });
+  assert.equal(memory.saved.career.archive[0].photo, PHOTO);
 });
 test('deleting everything leaves nothing behind', () => {
   const { data, store } = shelf(), memory = new Memory(store);
-  memory.record(500); memory.wipe();
-  assert.equal(data.size, 0); assert.equal(memory.saved.best, 0); assert.deepEqual(memory.saved, new Memory(store).saved);
+  memory.record(500); memory.save({ career: { ...freshCareer(), rounds: 9 } }); memory.wipe();
+  assert.equal(data.size, 0); assert.deepEqual(memory.saved.career, freshCareer()); assert.equal(memory.saved.best, 0); assert.deepEqual(memory.saved, new Memory(store).saved);
 });
 test('blocked or damaged storage does not break the game', () => {
   const blocked = new Memory(() => { throw new Error('blocked'); });
   assert.ok(blocked.record(300)); assert.equal(blocked.saved.best, 300); blocked.wipe(); assert.equal(blocked.saved.best, 0);
-  for (const raw of ['{', '5', '[]', '{"best":"x","volume":9,"quality":"ultra","learned":3}', '{"version":2,"options":7}']) {
+  for (const raw of ['{', '5', '[]', '{"best":"x","volume":9,"quality":"ultra","learned":3}', '{"version":2,"options":7}', '{"version":3,"career":"x"}']) {
     const { saved } = new Memory(shelf(raw).store);
-    assert.equal(saved.best, 0); assert.equal(saved.options.quality, 'auto'); assert.ok(saved.options.volume <= 1); assert.deepEqual(saved.learned, []);
+    assert.equal(saved.best, 0); assert.equal(saved.options.quality, 'auto'); assert.ok(saved.options.volume <= 1); assert.deepEqual(saved.learned, []); assert.deepEqual(saved.career, freshCareer());
   }
 });
