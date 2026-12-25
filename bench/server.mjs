@@ -50,7 +50,7 @@ export async function serve({ mbit = 50, delay = 40, also = [], data = 'public/d
   const server = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) });
   server.on('sessionError', () => {});
   server.on('stream', async (stream, headers) => {
-    stream.on('error', () => {}); stream.on('aborted', () => { count.aborted++; });
+    stream.setMaxListeners(0); stream.on('error', () => {}); stream.on('aborted', () => { count.aborted++; });
     const path = decodeURIComponent(new URL(headers[':path'], 'https://localhost').pathname).slice(1);
     count.requests++; const now = { path, since: performance.now(), stage: 'read' }; open.add(now); stream.on('close', () => open.delete(now));
     try {

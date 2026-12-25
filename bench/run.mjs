@@ -24,7 +24,7 @@ async function idle(ms = 1000) {
 }
 async function quiet() { let now = await idle(); for (let i = 0; i < 20 && now < 0.7; i++) now = await idle(3000); return now; }
 const server = await serve({ mbit: Number(flag('mbit', 50)), delay: Number(flag('delay', 40)), also });
-const profile = mkdtempSync(join(tmpdir(), 'bench-')), load = await quiet();
+const profile = mkdtempSync(join(tmpdir(), 'bench-')), load = flag('still') || flag('cost') ? 0 : await quiet();
 step('server is up, machine calm');
 const chrome = spawn(CHROME, [`--user-data-dir=${profile}`, '--headless=new', '--remote-debugging-port=0', '--ignore-certificate-errors', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-sync', '--use-angle=metal', '--enable-gpu', '--enable-precise-memory-info', '--window-size=1254,1170', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 let stopped = false;
@@ -42,7 +42,7 @@ try {
   await call('Runtime.enable', {}, sessionId);
   await call('Emulation.setDeviceMetricsOverride', { width: 1254, height: 1170, deviceScaleFactor: 2, mobile: false }, sessionId);
   if (flag('trace')) await call('Tracing.start', { traceConfig: { includedCategories: ['toplevel', 'gpu', 'gpu.angle', 'devtools.timeline', 'v8', 'blink.user_timing', 'disabled-by-default-devtools.timeline'], recordMode: 'recordAsMuchAsPossible' }, transferMode: 'ReportEvents' });
-  await call('Page.navigate', { url: `${server.url}bench/${flag('cost') ? 'cost' : 'index'}.html?${page.join('&')}` }, sessionId);
+  await call('Page.navigate', { url: `${server.url}bench/${flag('cost') ? 'cost' : flag('still') ? 'still' : 'index'}.html?${page.join('&')}` }, sessionId);
   let result = null, most = 0;
   const until = Date.now() + 180000;
   while (!result && Date.now() < until) {
@@ -60,7 +60,8 @@ try {
   writeFileSync(join(out, `${name}.json`), JSON.stringify(result));
   const late = server.log.filter((l) => l.late > 150).length;
   if (late > 2) console.log(`UNRELIABLE for swaps and loading: the test server itself was late in ${late} seconds`);
-  if (result.cost) { console.log(`plain frame ${result.base.toFixed(1)} ms, ${result.draws} tiles, idle before ${(load * 100).toFixed(0)} %, ${result.rounds} rounds. Extra ms: js median | all median (quartiles) p90`); for (const x of result.rows) console.log(`  ${x.name.padEnd(38)} ${x.js.toFixed(2).padStart(6)} | ${x.median.toFixed(2).padStart(6)} (${x.low.toFixed(1)} to ${x.high.toFixed(1)}) ${x.p90.toFixed(1)}`); }
+  if (result.sky || result.still) console.log(name, 'done', result.still ? `${result.shown} tiles, ${result.missing} missing, ${(result.memory / 1e6).toFixed(0)} MB` : '');
+  else if (result.cost) { console.log(`plain frame ${result.base.toFixed(1)} ms, ${result.draws} tiles, idle before ${(load * 100).toFixed(0)} %, ${result.rounds} rounds. Extra ms: js median | all median (quartiles) p90`); for (const x of result.rows) console.log(`  ${x.name.padEnd(38)} ${x.js.toFixed(2).padStart(6)} | ${x.median.toFixed(2).padStart(6)} (${x.low.toFixed(1)} to ${x.high.toFixed(1)}) ${x.p90.toFixed(1)} | whole frame when calm ${x.calm.toFixed(1)}`); }
   else console.log(summary(result));
   step('done');
 } finally { stop(); await new Promise((r) => setTimeout(r, 700)); rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); step('clean'); }

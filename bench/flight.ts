@@ -8,8 +8,10 @@ import { loadCity } from '../src/city/load.ts';
 import { buildCityMeshes, cityTime } from '../src/city/meshes.ts';
 import { ChaseCamera } from '../src/pigeon/chase-camera.ts';
 import { startFlight } from '../src/pigeon/flight.ts';
+import { PigeonEffects } from '../src/pigeon/effects.ts';
 import { PigeonModel } from '../src/pigeon/model.ts';
-import { streaming } from '../src/city/photo/options.ts';
+import { createLife } from '../src/life/index.ts';
+import { DOWNLOAD } from '../src/city/photo/photo-mesh.ts';
 import { Sunset } from '../src/world/light.ts';
 import { probe } from './probe.ts';
 import { SwapCounter } from './swaps.ts';
@@ -23,14 +25,13 @@ async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMappingExposure = 0.9; renderer.shadowMap.enabled = true;
   const gl = renderer.getContext() as WebGL2RenderingContext, calls = probe(gl);
-  for (const [key, value] of query) if (key in streaming) Object.assign(streaming, { [key]: value === 'true' ? true : isNaN(Number(value)) ? value : Number(value) });
-  streaming.renderer = streaming.perFrame ? renderer : null;
-  const city = await loadCity('/data/'), { photo } = city;
+  const city = await loadCity('/data/', renderer), { photo } = city;
+  photo.tune((query.get('download') ?? 'normal') as keyof typeof DOWNLOAD, (query.get('quality') ?? 'high') as 'high');
   const loaded = performance.now() - from;
   const scene = new THREE.Scene(), sunset = new Sunset(scene, renderer);
   scene.add(buildCityMeshes(city));
-  const pigeon = new PigeonModel(), chase = new ChaseCamera();
-  scene.add(pigeon.object);
+  const pigeon = new PigeonModel(), effects = new PigeonEffects(), chase = new ChaseCamera();
+  scene.add(pigeon.object, effects.object);
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight, false); chase.camera.aspect = innerWidth / innerHeight;
 
   // Positions every 0.1 s, then low over the roofs: 12 m above the highest point 30 m around, smoothed.
@@ -42,20 +43,22 @@ async function start() {
   const place = (seconds: number) => {
     const i = Math.min(line.length - 2, Math.floor(seconds * 10)), t = Math.min(1, seconds * 10 - i), a = line[i], b = line[i + 1];
     flight.x = a.x + (b.x - a.x) * t; flight.y = a.y + (b.y - a.y) * t; flight.z = a.z + (b.z - a.z) * t;
-    flight.yaw = Math.atan2(b.x - a.x, -(b.z - a.z)); flight.speed = a.distanceTo(b) * 10; flight.wing += 0.2;
+    flight.yaw = Math.atan2(b.x - a.x, -(b.z - a.z)); flight.speed = a.distanceTo(b) * 10;
   };
+  // ?life=0 leaves people, cars and trams out.
+  const life = query.get('life') === '0' ? null : createLife({ scene, city, flight: () => flight });
+  await life?.ready;
   const draw = (seconds: number, dt: number) => {
-    place(seconds); cityTime.value = seconds; pigeon.update(flight, seconds);
-    chase.update(flight, city.heights, dt); sunset.follow(pigeon.object.position, chase.camera.position);
+    place(seconds); cityTime.value = seconds; pigeon.update(flight, dt); life?.update(dt);
+    chase.update(flight, city.heights, dt); effects.update(flight, pigeon, city.heights, chase.camera, dt); sunset.follow(pigeon.object.position, chase.camera.position);
     renderer.render(scene, chase.camera);
   };
   const pixel = new Uint8Array(4), settle = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
 
-  // As behind the loading screen: a few frames that do not count.
+  // Behind the loading screen, as in main.ts.
   const warm = performance.now();
-  for (let i = 0; i < 6; i++) { draw(0, 0.016); settle(); }
-  // ?full=1: the loading screen also waits for everything the first view needs and what lies around it. ?full=view: only for the view.
-  if (query.has('full')) for (const until = performance.now() + 20000; performance.now() < until && (photo.stats.missing > 0 || (query.get('full') !== 'view' && (photo.stats.waiting > 0 || photo.stats.loading > 0))); ) { draw(0, 0.016); settle(); await new Promise((r) => setTimeout(r, 0)); }
+  draw(0, 0); await renderer.compileAsync(scene, chase.camera);
+  await photo.settle(() => { draw(0, 0.016); settle(); }, 5, () => {});
   const ready = performance.now() - from, bytesReady = photo.loader.bytes;
   // The first frames the browser puts on screen take long whatever is in them; a loading screen would cover them.
   if (clock === 'raf') for (let i = 0; i < 10; i++) { draw(0, 0.016); await new Promise(requestAnimationFrame); }
