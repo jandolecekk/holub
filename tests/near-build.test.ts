@@ -77,6 +77,6 @@ test('windows are found in rows, a single dark spot is not one', { skip }, async
 test('shade loses its blue and comes up, dark stone stays dark', { skip }, async () => {
   const { luma, plain } = await import('../scripts/near/colour.ts'), north: [number, number, number] = [0, 0, -1], south: [number, number, number] = [0.5, 0, 0.866];
   const shade = plain([0.09, 0.115, 0.17], north), sun = plain([0.55, 0.52, 0.45], south), stone = plain([0.006, 0.009, 0.018], north);
-  assert.ok(shade[2] < shade[0] * 1.1 && luma(shade) > 0.3 && luma(sun) > 0.3 && luma(sun) < 0.72);
-  assert.ok(luma(stone) < 0.08);
+  assert.ok(shade[2] < shade[0] * 1.1 && luma(shade) > 0.13 && luma(sun) > 0.13 && luma(sun) < 0.32);
+  assert.ok(luma(stone) < 0.06);
 });

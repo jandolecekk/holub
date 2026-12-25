@@ -32,10 +32,10 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function start() {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9; renderer.shadowMap.enabled = true;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true, outputBufferType: THREE.HalfFloatType });
+  renderer.shadowMap.enabled = true;
   renderer.setPixelRatio(1); renderer.setSize(WIDTH, HEIGHT);
-  const city = await loadCity('/data/', renderer), scene = new THREE.Scene(), sunset = new Sunset(scene, renderer);
+  const city = await loadCity('/data/', renderer), scene = new THREE.Scene(), sunset = await Sunset.create(scene, renderer, city.heights);
   scene.add(buildCityMeshes(city));
 
   const spot = structuredClone(SPOTS[params.get('spot') ?? 'square']);
@@ -48,7 +48,6 @@ async function start() {
   sunset.follow(camera.position, camera.position);
 
   // Let the photographed city sharpen as far as the game would take it, then freeze it.
-  city.photo.adapt = false;
   const since = performance.now();
   for (let calm = 0; calm < 12 && performance.now() - since < 30000;) {
     renderer.render(scene, camera);

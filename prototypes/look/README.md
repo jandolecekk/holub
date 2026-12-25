@@ -11,3 +11,5 @@ Open `http://localhost:5201/prototypes/look/index.html?t=<folder>&spot=<square|b
 - `harness.ts` loads the real city from `src/city`, waits until it is as sharp as it gets, freezes it, then hands a `LookContext` to `<folder>/index.ts`.
 - A technique exports `setup(ctx)`. It may change the scene and return its own `render()`.
 - Nothing here is imported by the game. Files over 1 MB go to a folder called `big/`, which git ignores.
+
+The prototypes A to E were made for the game before the evening light and the new tile shaders were merged. To see them as in the report, check out commit `53d37c9`. `t=today` always shows the present game and serves as its test camera.

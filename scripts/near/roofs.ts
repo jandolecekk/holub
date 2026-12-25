@@ -1,15 +1,15 @@
 /** Clean roofs in the planes of the simple model, painted from straight above each plane. Chimneys and dormers stay photographed. */
 import type { Kind } from '../../src/city/near/format.ts';
-import { encode, evenOut, fillHoles, gainAt, linear, luma } from './colour.ts';
+import { encode, evenOut, fillHoles, gainAt, linear, luma, plain } from './colour.ts';
 import { at, over, type Face, type Roofs } from './plan.ts';
 import { Mesh } from './solid.ts';
-import type { Out, Site, Vec3 } from './types.ts';
+import type { Out, Shot, Site, Vec3 } from './types.ts';
 import { wallLight, type Picture } from './windows.ts';
 
 const TEXEL = 0.09, PART = 22, HIGH = 0.7;
 
 /** Returns false when the photo does not show this roof, or something else than the model has. */
-export async function buildRoof(site: Site, out: Out, f: Face, roofs: Roofs): Promise<boolean> {
+export async function buildRoof(site: Site, out: Out, f: Face, roofs: Roofs, gables: Set<string>): Promise<boolean> {
   const wide = f.u1 - f.u0, tall = f.v1 - f.v0, W = Math.max(1, Math.ceil(wide / PART)), H = Math.max(1, Math.ceil(tall / PART));
   // First a quick look whether photo and model agree, over the whole plane.
   const quick = await site.photo.look({ origin: at(f, f.u0, f.v0), right: f.right, up: f.up, n: f.n, width: wide, height: tall, texel: Math.max(0.2, Math.max(wide, tall) / 400), behind: 1.2, before: 4 }), inner = new Uint8Array(quick.w * quick.h);
@@ -47,6 +47,7 @@ export async function buildRoof(site: Site, out: Out, f: Face, roofs: Roofs): Pr
   // The photo goes in a band around the plane. Where a chimney or dormer stands on it, it only goes below, so nothing floats.
   const p = Float32Array.from({ length: f.shape.length * 1.5 }, () => 0);
   for (let i = 0; i < f.shape.length / 2; i++) p.set(at(f, f.shape[i * 2], f.shape[i * 2 + 1]), i * 3);
+  const standing = new Map<number, { y: number; up: number }>(), thick = Math.min(2.5, high / Math.max(0.25, f.n[1]));
   for (let t = 0; t < p.length; t += 9) over(p, t, roofs.x0, roofs.z0, roofs.cell, roofs.columns, roofs.rows, (i, y) => {
     if (y < roofs.data[i] - 0.4) return;
     const x = roofs.x0 + ((i % roofs.columns) + 0.5) * roofs.cell, z = roofs.z0 + (Math.floor(i / roofs.columns) + 0.5) * roofs.cell;
@@ -55,17 +56,52 @@ export async function buildRoof(site: Site, out: Out, f: Face, roofs: Roofs): Pr
       const q: Vec3 = [x + a, y, z + b], u = q[0] * f.right[0] + q[1] * f.right[1] + q[2] * f.right[2] - f.u0, v = q[0] * f.up[0] + q[1] * f.up[1] + q[2] * f.up[2] - f.v0, c = Math.floor((u / wide) * quick.w), r = quick.h - 1 - Math.floor((v / tall) * quick.h);
       if (c >= 0 && r >= 0 && c < quick.w && r < quick.h && quick.known[r * quick.w + c]) most = Math.max(most, quick.depth[r * quick.w + c]);
     }
-    const thick = Math.min(2.5, high / Math.max(0.25, f.n[1]));
-    out.cut(x, z, y - thick - 0.4, most > high ? y + 0.12 : y + thick);
-    if (most <= high) out.stand(x, z, y);
+    out.cut(x, z, y - thick - 0.4, y + 0.12);
+    if (most > high) standing.set(i, { y, up: most / Math.max(0.35, f.n[1]) }); else { out.cut(x, z, y, y + thick); out.stand(x, z, y); }
   });
+  chimneys(out, f, roofs, standing, quick, wide, tall, gables);
   return true;
 }
 
+/** What stands on a roof: low lumps go, slim blocks become clean chimneys, large dormers stay photographed. */
+function chimneys(out: Out, f: Face, roofs: Roofs, cells: Map<number, { y: number; up: number }>, quick: Shot, wide: number, tall: number, gables: Set<string>) {
+  const place = (i: number): [number, number] => [roofs.x0 + ((i % roofs.columns) + 0.5) * roofs.cell, roofs.z0 + (Math.floor(i / roofs.columns) + 0.5) * roofs.cell], left = new Set(cells.keys());
+  const across: Vec3 = [-f.right[2], 0, f.right[0]];
+  while (left.size) {
+    const group: number[] = [], stack = [left.values().next().value!]; left.delete(stack[0]);
+    while (stack.length) { const i = stack.pop()!; group.push(i); for (const k of [i - 1, i + 1, i - roofs.columns, i + roofs.columns, i - roofs.columns - 1, i - roofs.columns + 1, i + roofs.columns - 1, i + roofs.columns + 1]) if (left.delete(k)) stack.push(k); }
+    const ups = group.map((i) => cells.get(i)!.up).sort((a, b) => a - b), peak = ups[Math.floor(ups.length * 0.8)], area = group.length * roofs.cell ** 2;
+    // The back of a gable is not a chimney: the clean gable has one of its own.
+    const back = group.filter((i) => gables.has(place(i).map(Math.floor).join())).length > group.length * 0.3;
+    if (back) for (const i of group) { const [x, z] = place(i), { y } = cells.get(i)!; out.cut(x, z, y, y + Math.min(9, ups[ups.length - 1] + 1.5)); out.stand(x, z, y); }
+    if (back) continue;
+    if (peak < 1.25 || area < 1) { for (const i of group) { const [x, z] = place(i), { y } = cells.get(i)!; out.cut(x, z, y, y + 2.1); out.stand(x, z, y); } continue; }
+    if (area > 7 || peak > 6) continue;
+    const spread = (axis: Vec3) => { const v = group.map((i) => { const [x, z] = place(i); return x * axis[0] + z * axis[2]; }); return Math.max(...v) - Math.min(...v); }, sides = [spread(f.right), spread(across)];
+    if (Math.max(...sides) > 3 || Math.min(...sides) > 1.8) continue;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity, low = Infinity, sum = 0; const dots: Vec3[] = [];
+    for (const i of group) {
+      const [x, z] = place(i), a = x * f.right[0] + z * f.right[2], b = x * across[0] + z * across[2], { y } = cells.get(i)!; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); low = Math.min(low, y); sum += y / group.length;
+      out.cut(x, z, y, y + peak + 2.5);
+      const u = x * f.right[0] + y * f.right[1] + z * f.right[2] - f.u0, v = x * f.up[0] + y * f.up[1] + z * f.up[2] - f.v0, q = (Math.max(0, Math.min(quick.h - 1, quick.h - 1 - Math.floor((v / tall) * quick.h))) * quick.w + Math.max(0, Math.min(quick.w - 1, Math.floor((u / wide) * quick.w)))) * 3;
+      dots.push([linear[quick.rgb[q]], linear[quick.rgb[q + 1]], linear[quick.rgb[q + 2]]]);
+    }
+    // The cells reach a little past the block itself.
+    const m = (a0 + a1) / 2, k = (b0 + b1) / 2, ra = Math.max(0.3, (a1 - a0 - 0.3) / 2), rb = Math.max(0.3, (b1 - b0 - 0.3) / 2), y1 = sum + peak, at_ = (a: number, b: number, y: number): Vec3 => [f.right[0] * a + across[0] * b, y, f.right[2] * a + across[2] * b];
+    dots.sort((a, b) => luma(a) - luma(b)); const seen = plain(dots[dots.length >> 1], [0, 0.6, 0]), colour = seen.map((v, c) => v * 0.45 + [0.17, 0.14, 0.115][c] * 0.55) as Vec3, mesh = new Mesh('plaster'), cap = colour.map((v) => v * 0.7) as Vec3;
+    const box = (x: number, z: number, y0: number, top: number, tint: Vec3) => {
+      for (const s of [1, -1]) { mesh.quad([at_(m - x, k + s * z, y0), at_(m + x, k + s * z, y0), at_(m + x, k + s * z, top), at_(m - x, k + s * z, top)], [across[0] * s, 0, across[2] * s], tint); mesh.quad([at_(m + s * x, k - z, y0), at_(m + s * x, k + z, y0), at_(m + s * x, k + z, top), at_(m + s * x, k - z, top)], [f.right[0] * s, 0, f.right[2] * s], tint); }
+      mesh.quad([at_(m - x, k - z, top), at_(m + x, k - z, top), at_(m + x, k + z, top), at_(m - x, k + z, top)], [0, 1, 0], tint);
+    };
+    box(ra, rb, low - 0.4, y1 - 0.12, colour); box(ra + 0.07, rb + 0.07, y1 - 0.12, y1, cap); mesh.hand(out);
+    const [cx, , cz] = at_(m, k, 0); out.stand(cx, cz, y1);
+  }
+}
+
 function kindOf(c: Vec3, up: number): Kind {
-  if (c[1] > c[0] * 1.12 && c[1] > 0.12) return 'copper';
+  if (c[1] > c[0] * 1.12 && c[1] > 0.05) return 'copper';
   if (c[0] > c[2] * 1.7 && c[0] > c[1] * 1.22) return 'rooftile';
-  return up > 0.985 || luma(c) > 0.3 ? 'metal' : 'slate';
+  return up > 0.985 || luma(c) > 0.14 ? 'metal' : 'slate';
 }
 
 /** Parts of the triangles inside a rectangle, as rounds of corners. */

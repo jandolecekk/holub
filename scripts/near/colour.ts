@@ -10,12 +10,15 @@ const step = (a: number, b: number, v: number) => { const t = Math.min(1, Math.m
 /** Towards the sun when the photos were taken: read from shadows on the ground, south-east and 40 degrees high. */
 const OLD: Vec3 = [Math.sin(2.1817) * Math.cos(0.698), Math.sin(0.698), -Math.cos(2.1817) * Math.cos(0.698)];
 
+/** The game lights the photo tiles with less than their true reflectance. Clean walls stand beside them, so they come down as well; dark stone hardly. */
+const dim = (value: number) => value * (0.43 + 0.3 * (1 - step(0.1, 0.35, value)));
+
 /** Surface colour (reflectance, linear) of a spot photographed as `c` (linear) on a surface facing `n`. */
 export function plain(c: Vec3, n: Vec3): Vec3 {
   const bright = Math.max(luma(c), 0.002), blue = Math.log(Math.max(c[2], 0.001) / Math.max(c[0], 0.001));
   // Turned to the sun is not enough: the shade of other houses gives itself away by being dark or blue.
   const lit = Math.max(n[0] * OLD[0] + n[1] * OLD[1] + n[2] * OLD[2] + 0.05, 0) * step(0.05, 0.16, bright) * (1 - step(0.2, 0.6, blue)), warm = step(0.05, 0.35, lit);
-  let value = (0.25 * bright) / (0.042 + 0.165 * lit); value /= 1 + 0.75 * value; value = Math.min(value, 0.72);
+  let value = (0.25 * bright) / (0.042 + 0.165 * lit); value /= 1 + 0.75 * value; value = dim(Math.min(value, 0.72));
   const out = [0, 1, 2].map((k) => (0.08 + (0.92 * c[k]) / bright) * ([1.2, 0.98, 0.84][k] * (1 - warm) + [1.02, 1, 0.95][k] * warm)) as Vec3;
   // Hardly any wall or roof here is bluer than grey.
   const left = out[2] / out[0] / 0.9;
@@ -26,7 +29,7 @@ export function plain(c: Vec3, n: Vec3): Vec3 {
 
 export interface Evened { /** Factors per coarse square, three each. */ gain: Float32Array; cols: number; rows: number; /** The usual colour of the plain wall. */ wall: Vec3 }
 
-/** Works out, square by square, what turns the photo of a wall into its plain colour. Squares of one wall are drawn half way together. */
+/** Works out, square by square, what turns the photo of a wall into its plain colour. Squares of one wall are drawn together a little; the dirt of the wall stays. */
 export function evenOut(p: Picture, rgb: Uint8Array, grid: { cols: number; rows: number; data: Float32Array }, n: Vec3, use?: Uint8Array): Evened {
   const { cols, rows } = grid, sum = new Float32Array(cols * rows * 4), all = [0, 0, 0, 0];
   for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
@@ -44,7 +47,7 @@ export function evenOut(p: Picture, rgb: Uint8Array, grid: { cols: number; rows:
   }
   const seen = colours.filter((c) => c !== null).sort((a, b) => luma(a) - luma(b)), wall = seen.length ? seen[Math.floor(seen.length * 0.55)] : plain(usual, n), whole = plain(usual, n).map((v, k) => v / Math.max(0.002, usual[k])), gain = new Float32Array(cols * rows * 3);
   const mean = [0, 1, 2].map((k) => (seen.length ? seen.slice(Math.floor(seen.length * 0.3), Math.ceil(seen.length * 0.8)).reduce((s, c) => s + c[k], 0) / (Math.ceil(seen.length * 0.8) - Math.floor(seen.length * 0.3)) : wall[k])) as Vec3;
-  for (let g = 0; g < cols * rows; g++) { const f = factors[g], c = colours[g], pull = c ? Math.max(0.6, Math.min(1.7, (luma(mean) / luma(c)) ** 0.5)) : 1; for (let k = 0; k < 3; k++) gain[g * 3 + k] = Math.min(24, (f ?? whole)[k] * pull); }
+  for (let g = 0; g < cols * rows; g++) { const f = factors[g], c = colours[g], pull = c ? Math.max(0.6, Math.min(1.7, (luma(mean) / luma(c)) ** 0.35)) : 1; for (let k = 0; k < 3; k++) gain[g * 3 + k] = Math.min(24, (f ?? whole)[k] * pull); }
   return { gain, cols, rows, wall: mean };
 }
 

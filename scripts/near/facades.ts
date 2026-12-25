@@ -19,18 +19,29 @@ const BEHIND = 0.9, BEFORE = 0.6;
 const ABOVE = 5;
 const THICK = 0.35;
 
+/**
+ * Domes and churches the simple model gets wrong: boxes around them, x0, z0, x1, z1. They stay photographed, roofs and towers and all;
+ * only a broad low wall is rebuilt, and only where photo and model agree well.
+ */
+const LANDMARKS: [number, number, number, number][] = [[23, -15, 56, 25] /* St Francis */, [58, -28, 127, 47] /* St Salvator */, [416, -187, 462, -138] /* St Nicholas, Old Town */];
+const landmark = (x: number, z: number) => LANDMARKS.some((b) => x > b[0] && z > b[1] && x < b[2] && z < b[3]);
+
 export const build: Build = async (site, out) => {
-  const boxes = Object.values(PLACES), count = { walls: 0, wallsLeft: 0, roofs: 0, roofsLeft: 0, windows: 0, arcades: 0, shops: 0, awnings: 0 };
+  const boxes = Object.values(PLACES), count = { walls: 0, wallsLeft: 0, roofs: 0, roofsLeft: 0, windows: 0, arcades: 0, shops: 0, awnings: 0, churches: 0 };
   for (const place of boxes) {
     const [x, z] = [(place.box[0] + place.box[2]) / 2, (place.box[1] + place.box[3]) / 2];
     // A place takes part when this run wants its middle; places never overlap.
     if (!site.wanted(x, z)) continue;
     const plan = planFaces(site.buildings, place.box, site.heights, (a, b) => place.edge(a, b) < 0 && !site.claimed(a, b));
-    for (const f of plan.faces) {
+    const gables = new Set<string>();
+    // Walls first: roofs have to know where gables rise above them.
+    for (const f of [...plan.faces].sort((a, b) => +(a.kind === 'roof') - +(b.kind === 'roof'))) {
       // Pinnacles and ledges that hang over the edge of a claimed building belong to it.
       if (f.area < 25) { const [px, , pz] = at(f, (f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2); if ([[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]].some(([i, j]) => site.claimed(px + i, pz + j))) continue; }
-      if (f.kind === 'roof') { if (await buildRoof(site, out, f, plan.roofs)) count.roofs++; else count.roofsLeft++; continue; }
-      const made = await buildWall(site, out, f, plan);
+      const middle = at(f, (f.u0 + f.u1) / 2, (f.v0 + f.v1) / 2, f.kind === 'wall' ? -0.5 : 0), church = landmark(middle[0], middle[2]);
+      if (church && (f.kind === 'roof' || f.u1 - f.u0 < 6 || f.v1 - site.heights.ground(middle[0], middle[2]) > 18)) { count.churches++; continue; }
+      if (f.kind === 'roof') { if (await buildRoof(site, out, f, plan.roofs, gables)) count.roofs++; else count.roofsLeft++; continue; }
+      const made = await buildWall(site, out, f, plan, church ? 0.6 : 0.24, gables);
       if (!made) { count.wallsLeft++; continue; }
       count.walls++; count.windows += made.windows; count.arcades += made.arcades; count.shops += made.shops; count.awnings += made.awnings;
     }
@@ -54,7 +65,7 @@ const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return
 interface Door { u0: number; u1: number; spring: number; top: number; arcade: boolean; /** Only its upper part is seen. */ partly?: boolean }
 interface Awning { u0: number; u1: number; high: number; low: number; out: number; colour: Vec3 }
 
-async function buildWall(site: Site, out: Out, f: Face, plan: Plan) {
+async function buildWall(site: Site, out: Out, f: Face, plan: Plan, least: number, gables: Set<string>) {
   const { heights } = site, model = f.v1, wide = f.u1 - f.u0, v0 = f.v0, tall = f.v1 - v0 + (f.v1 - v0 > 3 && wide > 1.2 ? ABOVE : 0.3), origin = at(f, f.u0, v0), base = { origin, right: f.right, up: f.up, n: f.n, width: wide, height: tall };
   const texel = Math.max(MEASURE, wide / 1400), all = upright(await site.photo.look({ ...base, texel, behind: 6, before: 4 }), texel), { w, h } = all, su = wide / w, sv = tall / h, n = w * h;
   const near: number[] = []; for (let i = 0; i < n; i++) if (all.known[i] && Math.abs(all.depth[i]) < 0.95) near.push(all.depth[i]);
@@ -64,7 +75,7 @@ async function buildWall(site: Site, out: Out, f: Face, plan: Plan) {
   const solid = inside(f, v0, su, sv, w, h), ground = Float32Array.from({ length: w }, (_, x) => { const p = at(f, f.u0 + (x + 0.5) * su, 0, 0.6); return heights.ground(p[0], p[2]) - v0; });
   let part = 0, shown = 0, behind = 0;
   for (let i = 0; i < n; i++) if (solid[i]) { part++; shown += view.known[i]; if (all.known[i] && all.depth[i] > 1.2) behind++; }
-  if (!part || shown / part < 0.24 || behind > part * 0.45) return null;
+  if (!part || shown / part < least || behind > part * 0.45) return null;
   const onGround = median(Array.from(ground)) > -0.6 && f.v1 - v0 > 2.6;
 
   // 2. Awnings first: what they hide is not wall.
@@ -82,7 +93,7 @@ async function buildWall(site: Site, out: Out, f: Face, plan: Plan) {
   const top = outline(view, all, solid, w, h, su, sv, f.v1 - v0), light = evenOut(view, view.rgb, grid, f.n), doors = onGround ? findDoors(view, all, grid, hidden, ground, su, sv, off) : [];
   let windows = f.v1 - v0 > 3 && wide > 1.8 && texel < 0.15 ? allWindows(view, grid) : [];
   windows = windows.map((o) => ({ ...o, u0: o.u0 - 0.03, u1: o.u1 + 0.03, v0: o.v0 - 0.03, v1: o.v1 + 0.03 })).filter((o) => o.u0 > 0.2 && o.u1 < wide - 0.2 && o.v0 > (onGround ? Math.max(...ground) + 0.35 : 0.3) && [o.u0, (o.u0 + o.u1) / 2, o.u1].every((u) => lineAt(top, u, 1) > o.v1 + 0.25));
-  const blank = blankFoot(view, ground, w, h, sv), level = onGround ? newFoot(blank, ground, windows, doors, w) : 0;
+  const blank = blankFoot(view, ground, w, h, sv), level = onGround ? newFoot(blank, ground, windows, doors, awnings, w) : 0;
   if (level) {
     // Too little is left of the ground floor: it is built anew as a whole, from the openings that can still be made out.
     for (let y = 0; y < Math.min(h, level / sv); y++) hidden.fill(1, y * w, y * w + w);
@@ -96,16 +107,18 @@ async function buildWall(site: Site, out: Out, f: Face, plan: Plan) {
   windows = windows.filter((o, i) => !windows.some((q, j) => j < i && o.u0 < q.u1 + 0.05 && q.u0 < o.u1 + 0.05 && o.v0 < q.v1 + 0.12 && q.v0 < o.v1 + 0.12));
 
   // 4. Shapes, piece by piece.
-  const L = luma(light.wall), kind: Kind = L < 0.13 ? 'darkstone' : L < 0.3 && light.wall[0] > light.wall[2] * 1.45 && windows.length < 3 ? 'sandstone' : 'plaster';
+  const L = luma(light.wall), kind: Kind = L < 0.075 ? 'darkstone' : L < 0.15 && light.wall[0] > light.wall[2] * 1.45 && windows.length < 3 ? 'sandstone' : 'plaster';
   const glass = new Mesh('glass', false), wood = new Mesh('wood', false), trim = new Mesh(kind, false), dark = new Mesh('plaster', false), cloth = new Mesh('cloth'), holes: Hole[] = [];
   const shift = (o: { u0: number; u1: number; v0?: number }) => [o.u0 + f.u0, o.u1 + f.u0] as const, near_ = light.wall.map((v) => v * 0.92) as Vec3;
   for (const o of windows) {
     const [a, b] = shift(o), low = o.v0 + v0, high = o.v1 + v0, hole: Hole = { low, top: o.arch > 0 ? archLine(a, b, high - o.arch, high) : straight(a, b, high) };
     holes.push(hole); reveal(trim, f, hole, 0.2, near_, false, 150); makeWindow(glass, wood, f, hole, high, frameColour(view, o, light, su, sv)); sill(trim, f, a, b, low, near_);
   }
+  // Every house gets one house door: the narrowest opening, the one nearest the middle among equals. The rest are shop windows.
+  const style = SHOPS[Math.floor(Math.abs(Math.sin(f.d * 12.9898 + f.u0 * 78.233)) * 9973) % SHOPS.length], fronts = fits.filter((d) => !d.arcade), entry = [...fronts].sort((a, b) => Math.round((a.u1 - a.u0 - b.u1 + b.u0) * 2) || Math.abs(a.u0 + a.u1 - wide) - Math.abs(b.u0 + b.u1 - wide))[0];
   for (const d of fits) {
     const [a, b] = shift(d), foot = v0 - 0.1, high = d.top + v0, hole: Hole = { low: foot, top: d.spring < d.top - 0.15 ? archLine(a, b, d.spring + v0, high, 10) : straight(a, b, high) }; holes.push(hole);
-    if (d.arcade) makeArcade(trim, dark, f, hole, near_, heights); else { reveal(trim, f, hole, 0.35, near_, false, 140); makeShop(glass, wood, f, hole, high, Math.max(ground[Math.min(w - 1, Math.floor(d.u0 / su))], ground[Math.min(w - 1, Math.floor(d.u1 / su))]) + v0); }
+    if (d.arcade) makeArcade(trim, dark, f, hole, near_, heights); else { reveal(trim, f, hole, 0.35, near_, false, 140); makeShop(glass, wood, f, hole, high, d === entry ? 'door' : 'window', style, Math.max(ground[Math.min(w - 1, Math.floor(d.u0 / su))], ground[Math.min(w - 1, Math.floor(d.u1 / su))]) + v0); }
   }
   const outlineWorld: Line = top.map((v, i) => (i % 2 ? v + v0 : v + f.u0)), pieces = Math.max(1, Math.ceil(wide / PART)), edges = [f.u0, f.u1];
   for (let i = 1; i < pieces; i++) {
@@ -115,10 +128,10 @@ async function buildWall(site: Site, out: Out, f: Face, plan: Plan) {
   }
   edges.sort((a, b) => a - b);
   const highest = Math.max(...outlineWorld.filter((_, i) => i % 2)), bands = findCornices(view, solid, windows, fits, off, su, sv, top).filter((c) => !level || c.low > level + 0.3);
-  if (level) bands.push({ low: level - 0.1, high: level + 0.12, out: 0.12, runs: [[0, wide]] });
+  if (level) bands.push({ low: level - 0.08, high: level + 0.1, out: 0.07, runs: [[0, wide]] });
   for (let i = 1; i < edges.length; i++) {
     const a = edges[i - 1], b = edges[i]; if (b - a < 0.02) continue;
-    const dot = Math.max(PAINT, (b - a) / 1000, (highest - v0) / 1000), paint = upright(await site.photo.look({ ...base, origin: at(f, a, v0), width: b - a, height: highest - v0, texel: dot, behind: BEHIND - off, before: BEFORE + off }), dot), patch = paintWall(paint, view, light, hidden, blank, level, a - f.u0, su, sv), mesh = new Mesh(kind);
+    const dot = Math.max(PAINT, (b - a) / 1000, (highest - v0) / 1000), paint = upright(await site.photo.look({ ...base, origin: at(f, a, v0), width: b - a, height: highest - v0, texel: dot, behind: BEHIND - off, before: BEFORE + off }), dot), patch = paintWall(paint, view, light, hidden, blank, level, onGround ? ground : null, bands, a - f.u0, su, sv), mesh = new Mesh(kind);
     const uv = (u: number, v: number): [number, number] => [(u - a) / (b - a), 1 - (v - v0) / (highest - v0)], white: Vec3 = [1, 1, 1];
     // Little sky reaches the foot of a wall.
     const sky = (v: number) => (onGround ? 150 + 105 * Math.min(1, Math.max(0, (v - v0) / 3)) : 255);
@@ -133,14 +146,20 @@ async function buildWall(site: Site, out: Out, f: Face, plan: Plan) {
     mesh.hand(out, patch);
   }
   backs(trim, f, outlineWorld, plan, near_);
-  for (const a of awnings) makeAwning(cloth, f, { ...a, u0: a.u0 + f.u0, u1: a.u1 + f.u0, high: a.high + v0, low: a.low + v0 });
-  for (const m of [glass, wood, trim, dark, cloth]) handParts(m, out);
+  if (onGround && wide > 2.5) plinth(trim, f, fits, ground, v0, near_.map((v) => v * 0.62) as Vec3, wide);
+  const metal = new Mesh('metal');
+  for (const a of awnings) makeAwning(cloth, metal, heights, f, { ...a, u0: a.u0 + f.u0, u1: a.u1 + f.u0, high: a.high + v0, low: a.low + v0 });
+  for (const m of [glass, wood, trim, dark, cloth, metal]) handParts(m, out);
 
   // 5. The photo gives way.
   for (let u = -0.2; u <= wide + 0.2; u += 0.3) {
-    const t = lineAt(top, Math.max(0.01, Math.min(wide - 0.01, u)), 1) + v0;
-    for (let o = -0.75; o <= 1.05; o += 0.3) { const p = at(f, f.u0 + u, 0, o); out.cut(p[0], p[2], v0 - 0.6, t + 0.45); }
-    if (t > model + 0.4) for (let o = -1.9; o < -0.75; o += 0.3) { const p = at(f, f.u0 + u, 0, o); out.cut(p[0], p[2], model - 0.8, t + 0.6); }
+    // The photographed edge of a gable is fatter than the clean one: scraps beside a curve go as high as the curve beside them.
+    const edge = (x: number) => lineAt(top, Math.max(0.01, Math.min(wide - 0.01, x)), 1) + v0, t = Math.max(...[-1.4, -0.7, 0, 0.7, 1.4].map((d) => edge(u + d)));
+    for (let o = -0.75; o <= (onGround ? 1.95 : 1.05); o += 0.3) { const p = at(f, f.u0 + u, 0, o); out.cut(p[0], p[2], v0 - 0.6, t + 0.9); }
+    // People, stalls and what is left of awnings in front of the wall. The ground itself is not ours to take away.
+    if (onGround) for (let o = 1.95; o <= 3.3; o += 0.3) { const p = at(f, f.u0 + u, 0, o), g = heights.ground(p[0], p[2]); if (!site.claimed(p[0], p[2])) out.cut(p[0], p[2], g + 0.1, Math.max(g + 4.4, level ? level + v0 + 0.9 : 0)); }
+    if (t > model + 0.3) for (let o = -2.6; o <= 0.5; o += 0.4) { const p = at(f, f.u0 + u, 0, o); gables.add(`${Math.floor(p[0])},${Math.floor(p[2])}`); }
+    if (t > model + 0.4) for (let o = -2.6; o < -0.75; o += 0.3) { const p = at(f, f.u0 + u, 0, o); out.cut(p[0], p[2], model - 0.8, t + 1.2); }
   }
   for (const a of awnings) for (let u = a.u0 - 0.4; u <= a.u1 + 0.4; u += 0.3) for (let o = 0; o <= a.out + 0.8; o += 0.3) { const p = at(f, f.u0 + u, 0, o); out.cut(p[0], p[2], heights.ground(p[0], p[2]) - 0.6, a.high + v0 + 0.6); }
   for (const d of fits) if (d.arcade) for (let u = d.u0; u <= d.u1; u += 0.3) for (let o = -3.6; o <= 0; o += 0.3) { const p = at(f, f.u0 + u, 0, o); out.cut(p[0], p[2], heights.ground(p[0], p[2]) - 0.6, d.top + v0 + 0.6); }
@@ -178,7 +197,9 @@ function outline(view: View, all: View, solid: Uint8Array, w: number, h: number,
     if (y === given[x]) while (y > 1 && (given[x] - y) * sv < 7 && !view.known[(y - 1) * w + x] && !all.known[(y - 1) * w + x]) y--;
     tops[x] = y;
   }
-  const R = Math.max(1, Math.round(0.35 / su)), smooth = Float32Array.from(tops, (_, x) => median(Array.from(tops.subarray(Math.max(0, x - R), Math.min(w, x + R + 1)))));
+  // Spikes and notches narrower than about 50 cm go: rods, single dots, gaps between pieces of photo.
+  const R = Math.max(1, Math.round(0.24 / su)), run = (from: Float32Array, pick: (...v: number[]) => number) => Float32Array.from(from, (_, x) => pick(...from.subarray(Math.max(0, x - R), Math.min(w, x + R + 1))));
+  const even = run(run(run(run(tops, Math.min), Math.max), Math.max), Math.min), smooth = Float32Array.from(even, (_, x) => median(Array.from(even.subarray(Math.max(0, x - R), Math.min(w, x + R + 1)))));
   const line: Line = [0, 0];
   for (let x = 0; x < w; x++) { const v = Math.abs(smooth[x] - given[x]) * sv < 0.3 ? given[x] : smooth[x]; line.push((x + 0.5) * su, Math.min(v * sv, given[x] >= model / sv - 1 && Math.abs(v - given[x]) < 1 ? model : v * sv)); }
   line[1] = line[3]; line.push(w * su, line[line.length - 1]);
@@ -206,7 +227,7 @@ function findAwnings(all: View, ground: Float32Array, su: number, sv: number, of
       for (const x of mine) for (let y = Math.floor((top - 0.9) / sv); y < top / sv; y += 2) { const i = y * w + x; if (y >= 0 && all.known[i] && all.depth[i] - off > 0.65) dots.push([linear[all.rgb[i * 3]], linear[all.rgb[i * 3 + 1]], linear[all.rgb[i * 3 + 2]]]); }
       if (away < 0.8 || !dots.length) continue;
       dots.sort((p1, p2) => luma(p1) - luma(p2));
-      out.push({ u0: a + 0.06, u1: b - 0.06, high: top, low: edge, out: away, colour: plain(dots[Math.floor(dots.length * 0.6)], [n[0] * 0.4, 0.9, n[2] * 0.4]).map((v) => Math.min(0.6, v)) as Vec3 });
+      out.push({ u0: a + 0.06, u1: b - 0.06, high: top, low: edge, out: away, colour: plain(dots[Math.floor(dots.length * 0.6)], [n[0] * 0.4, 0.9, n[2] * 0.4]).map((v) => Math.min(0.4, v)) as Vec3 });
     }
     start = last = -1;
   };
@@ -253,10 +274,10 @@ function findDoors(view: View, all: View, grid: ReturnType<typeof wallLight>, hi
 }
 
 /** Up to which height the ground floor has to be made anew, or 0 when the photo shows most of it. */
-function newFoot(blank: Float32Array, ground: Float32Array, windows: Window[], doors: Door[], w: number): number {
+function newFoot(blank: Float32Array, ground: Float32Array, windows: Window[], doors: Door[], awnings: Awning[], w: number): number {
   const gone = blank.map((v, x) => v - ground[x]), bad = Array.from(gone).filter((v) => v > 1.2);
   if (bad.length < w * 0.35) return 0;
-  const base = Math.max(...ground), tops = doors.map((d) => d.top + 0.35), first = Math.min(Infinity, ...windows.filter((o) => o.v0 - base > 2.7).map((o) => o.v0 - 0.2));
+  const base = Math.max(...ground), tops = [...doors.map((d) => d.top + 0.35), ...awnings.map((a) => a.high + 0.25)], first = Math.min(Infinity, ...windows.filter((o) => o.v0 - base > 2.7).map((o) => o.v0 - 0.2));
   bad.sort((a, b) => a - b);
   return Math.min(first, base + 5.8, Math.max(base + 3.1, base + bad[Math.floor(bad.length * 0.85)] + 0.15, ...tops));
 }
@@ -267,14 +288,15 @@ function rebuildDoors(seen: Door[], windows: Window[], ground: Float32Array, lev
   for (const m of windows.map((o) => (o.u0 + o.u1) / 2).sort((a, b) => a - b)) if (!columns.length || m - columns[columns.length - 1] > 0.8) columns.push(m);
   const free = (u: number, r: number) => u - r > 0.45 && u + r < wide - 0.45 && out.every((d) => u + r < d.u0 - 0.4 || u - r > d.u1 + 0.4), put = (u: number, r: number, like: Door | null) => {
     if (!free(u, r)) return false;
-    const low = g(u), top = like ? like.top : Math.min(level - 0.35, low + 3.2), spring = like ? like.spring < like.top ? Math.min(like.spring, top - 0.4) : top : top; if (top - low < 2.1) return false;
+    const low = g(u), top = like ? like.top : Math.min(level - 0.65, low + 3.1), spring = like ? like.spring < like.top ? Math.min(like.spring, top - 0.4) : top : top; if (top - low < 2.1) return false;
     out.push({ u0: u - r, u1: u + r, spring, top, arcade: like?.arcade ?? false }); return true;
   };
   for (const d of [...good].sort((a, b) => b.u1 - b.u0 - a.u1 + a.u0)) put((d.u0 + d.u1) / 2, (d.u1 - d.u0) / 2, d);
   const like = good.length ? good.reduce((a, b) => (b.u1 - b.u0 > a.u1 - a.u0 ? b : a)) : null, mids = out.map((d) => (d.u0 + d.u1) / 2).sort((a, b) => a - b), step = Math.min(Infinity, ...mids.slice(1).map((m, i) => m - mids[i]));
   if (like && step < 9) for (const m of mids) for (const s of [-step, step]) for (let k = 1; k < 9 && put(m + s * k, (like.u1 - like.u0) / 2, like); k++);
   // Without anything to repeat, the axes of the windows above give the rhythm.
-  const gap = Math.min(4.2, ...columns.slice(1).map((m, i) => m - columns[i])), r = Math.min(like ? (like.u1 - like.u0) / 2 : 1.35, Math.max(0.6, gap * 0.34));
+  const gap = Math.min(4.2, ...columns.slice(1).map((m, i) => m - columns[i])), r = Math.min(like ? (like.u1 - like.u0) / 2 : 1.45, Math.max(0.65, gap * 0.38));
+  if (!like && wide < 4.5) return out; // too narrow to guess at
   for (const m of columns) put(m, r, like && like.u1 - like.u0 < gap - 0.5 ? like : null);
   if (!out.length && wide > 3) for (let k = 0, n = Math.floor(wide / 3.6); k < n; k++) put((wide * (k + 0.5)) / n, 1.05, null);
   return out;
@@ -284,7 +306,7 @@ function rebuildDoors(seen: Door[], windows: Window[], ground: Float32Array, lev
 function alike(list: Awning[]): Awning[] {
   const out: Awning[] = [];
   for (const a of [...list].sort((x, y) => x.u0 - y.u0)) {
-    const like = list.filter((o) => Math.abs(o.high - a.high) < 0.9), high = median(like.map((o) => o.high)), low = Math.min(high - 0.4, median(like.map((o) => o.low))), away = median(like.map((o) => o.out)), last = out[out.length - 1];
+    const like = list.filter((o) => Math.abs(o.high - a.high) < 0.9), high = median(like.map((o) => o.high)), away_ = median(like.map((o) => o.out)), low = Math.max(high - 1.2, Math.min(high - 0.4, high - away_ * 0.27, median(like.map((o) => o.low)))), away = away_, last = out[out.length - 1];
     if (last && a.u0 - last.u1 < 1 && last.high === high && a.u1 - last.u0 < 6) { last.u1 = a.u1; continue; }
     out.push({ ...a, high, low, out: away });
   }
@@ -330,7 +352,7 @@ function blankFoot(view: View, ground: Float32Array, w: number, h: number, sv: n
 }
 
 /** The picture of a piece of wall: evened out, sharpened a little, holes closed with plain wall colour. */
-function paintWall(p: View, view: View, e: Evened, hidden: Uint8Array, blank: Float32Array, level: number, from: number, su: number, sv: number) {
+function paintWall(p: View, view: View, e: Evened, hidden: Uint8Array, blank: Float32Array, level: number, ground: Float32Array | null, bands: { low: number }[], from: number, su: number, sv: number) {
   const { w, h } = p, paint = new Float32Array(w * h * 3), weight = new Uint8Array(w * h), g: Vec3 = [1, 1, 1], wall = luma(e.wall), wide = view.w * su, tall = view.h * sv;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x, u = from + (x + 0.5) * p.texel, v = (y + 0.5) * p.texel, c = Math.min(view.w - 1, Math.floor(u / su)), r = Math.min(view.h - 1, Math.floor(v / sv));
@@ -351,18 +373,32 @@ function paintWall(p: View, view: View, e: Evened, hidden: Uint8Array, blank: Fl
   const even = Float32Array.from(paint), clean = Uint8Array.from(weight); for (let i = 0; i < clean.length; i++) if (clean[i]) { const l = luma([paint[i * 3], paint[i * 3 + 1], paint[i * 3 + 2]]); if (l < wall * 0.7 || l > wall * 1.35) clean[i] = 0; }
   if (!clean.some((v) => v)) { clean[0] = 1; even.set(e.wall, 0); }
   fillHoles(even, clean, w, h);
-  const rgb = new Uint8Array(w * h * 3);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, o = ((h - 1 - y) * w + x) * 3, s = weight[i] ? sharp : even, fresh = (y + 0.5) * p.texel < level; for (let k = 0; k < 3; k++) rgb[o + k] = encode(Math.min(0.85, fresh ? e.wall[k] * 0.94 : s[i * 3 + k])); }
+  const rgb = new Uint8Array(w * h * 3), L = Math.min(h - 1, Math.ceil(level / p.texel)), span = Math.max(1, Math.min(h - L - 1, Math.round(3 / p.texel)));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    // A new ground floor goes on in the plaster of the floor above, mirrored, without its windows and mouldings.
+    const turn = (L - y) % (span * 2), row = y >= L || !level ? y : L + Math.min(span, turn < span ? turn : span * 2 - turn), i = row * w + x, fresh = row !== y, o = ((h - 1 - y) * w + x) * 3, source = weight[i] && (!fresh || clean[i]) ? sharp : even;
+    const u = from + (x + 0.5) * p.texel, v = (y + 0.5) * p.texel, g = ground ? v - ground[Math.max(0, Math.min(view.w - 1, Math.floor(u / su)))] : 99, patchy = ripple(u * 0.9, v * 0.9) * 0.6 + ripple(u * 3.1 + 7, v * 3.1) * 0.4;
+    // Splashes at the foot, soot under ledges.
+    let dirt = 1 - 0.26 * Math.max(0, 1 - g / 1.7) * (0.5 + patchy); for (const b of bands) if (v < b.low && v > b.low - 0.6) dirt *= 1 - 0.2 * (1 - (b.low - v) / 0.6) * (0.5 + patchy);
+    if (fresh) dirt *= 0.86 + 0.24 * patchy;
+    for (let k = 0; k < 3; k++) rgb[o + k] = encode(Math.min(0.6, (fresh ? source[i * 3 + k] * 0.7 + e.wall[k] * 0.3 : source[i * 3 + k]) * dirt));
+  }
   return { w, h, rgb };
+}
+
+/** Smooth noise from 0 to 1, the same every time. */
+function ripple(x: number, y: number): number {
+  const i = Math.floor(x), j = Math.floor(y), s = (t: number) => t * t * (3 - 2 * t), a = s(x - i), b = s(y - j), at_ = (p: number, q: number) => { const v = Math.sin(p * 127.1 + q * 311.7) * 43758.5453; return v - Math.floor(v); };
+  return (at_(i, j) * (1 - a) + at_(i + 1, j) * a) * (1 - b) + (at_(i, j + 1) * (1 - a) + at_(i + 1, j + 1) * a) * b;
 }
 
 /** Frames are light or dark wood: the brighter dots inside the window tell. */
 function frameColour(view: View, o: Window, e: Evened, su: number, sv: number): Vec3 {
   const dots: Vec3[] = [], g: Vec3 = [1, 1, 1];
   for (let y = Math.ceil(o.v0 / sv) + 1; y < o.v1 / sv - 1; y++) for (let x = Math.ceil(o.u0 / su) + 1; x < o.u1 / su - 1; x++) { const i = y * view.w + x; if (!view.known[i]) continue; gainAt(e, x / view.w, y / view.h, g); dots.push([0, 1, 2].map((k) => linear[view.rgb[i * 3 + k]] * g[k]) as Vec3); }
-  if (dots.length < 10) return [0.5, 0.48, 0.44];
+  if (dots.length < 10) return [0.28, 0.265, 0.24];
   dots.sort((a, b) => luma(a) - luma(b)); const c = dots[Math.floor(dots.length * 0.9)], l = luma(c);
-  return l > luma(e.wall) * 0.42 || l > 0.2 ? [0.56, 0.54, 0.49] : c[0] > c[1] * 1.25 ? [0.13, 0.07, 0.04] : [0.10, 0.075, 0.05];
+  return l > luma(e.wall) * 0.42 || l > 0.1 ? [0.30, 0.285, 0.255] : c[0] > c[1] * 1.25 ? [0.13, 0.07, 0.04] : [0.10, 0.075, 0.05];
 }
 
 const PANE: Vec3 = [0.02, 0.022, 0.025];
@@ -392,33 +428,78 @@ function sill(mesh: Mesh, f: Face, a: number, b: number, v: number, tint: Vec3) 
   mesh.quad([at(f, l, low), at(f, r, low), at(f, r, low, o), at(f, l, low, o)], f.up.map((k) => -k) as Vec3, light, 110);
 }
 
-/** Behind an arch of an arcade: a short vault that gets dark and ends at a wall. */
+/** Behind an arch of an arcade: a walk four metres deep. Light falls in at the front, so its back wall is dim and not black. */
 function makeArcade(trim: Mesh, dark: Mesh, f: Face, hole: Hole, tint: Vec3, heights: Site['heights']) {
-  reveal(trim, f, hole, 0.6, tint, false, 170);
-  const inner = tint.map((v) => Math.min(0.4, v * 0.8)) as Vec3; reveal(dark, f, hole, 3.3, inner, false, 35, -0.6);
-  sheet(dark, f, hole, -3.3, inner, 40);
-  // A dark door in the middle of the back wall, so it does not look like a niche.
-  const t = hole.top, m = (t[0] + t[t.length - 2]) / 2, p = at(f, m, 0, -3), g = heights.ground(p[0], p[2]);
-  dark.quad([at(f, m - 0.6, g - 0.1, -3.25), at(f, m + 0.6, g - 0.1, -3.25), at(f, m + 0.6, g + 2.3, -3.25), at(f, m - 0.6, g + 2.3, -3.25)], f.n, [0.05, 0.035, 0.025], 40);
+  const DEPTH = 4.2, inner = tint.map((v) => v * 0.95) as Vec3; reveal(trim, f, hole, 0.65, tint, false, 200);
+  reveal(dark, f, hole, DEPTH, inner, false, 95, -0.65); sheet(dark, f, hole, -DEPTH, inner, 120);
+  const t = hole.top, m = (t[0] + t[t.length - 2]) / 2, p = at(f, m, 0, -3), g = heights.ground(p[0], p[2]), z = 0.05 - DEPTH, side = (t[t.length - 2] - t[0]) / 2;
+  // A door in its stone frame, and a lit shop window beside it where there is room.
+  const plate = (u0: number, v0: number, u1: number, v1: number, out: number, c: Vec3, open: number) => dark.quad([at(f, u0, v0, out), at(f, u1, v0, out), at(f, u1, v1, out), at(f, u0, v1, out)], f.n, c, open);
+  const o = side > 1.3 ? -side * 0.45 : 0; plate(m + o - 0.65, g - 0.1, m + o + 0.65, g + 2.45, z, tint.map((v) => v * 0.7) as Vec3, 120); plate(m + o - 0.5, g - 0.1, m + o + 0.5, g + 2.3, z + 0.02, [0.06, 0.035, 0.022], 110);
+  if (side > 1.3) { const c = m + side * 0.42; plate(c - 0.62, g + 0.6, c + 0.62, g + 2.35, z, [0.07, 0.045, 0.03], 120); plate(c - 0.54, g + 0.68, c + 0.54, g + 2.27, z + 0.02, [0.02, 0.022, 0.026], 120); }
 }
 
-/** Shop front: posts, a rail above the door, a low panel and glass. */
-function makeShop(glass: Mesh, wood: Mesh, f: Face, hole: Hole, high: number, ground: number) {
-  const t = hole.top, a = t[0], b = t[t.length - 2], IN = -0.35, BAR = -0.29, colour: Vec3 = [0.075, 0.05, 0.035], n = Math.max(1, Math.round((b - a) / 1.05)), panel = ground + 0.45, rail = Math.min(t[1], ground + 2.45);
+/** Colours of painted shop fronts in the old town: bottle green, brown, oxblood, black, cream, oak. */
+const SHOPS: Vec3[] = [[0.018, 0.042, 0.03], [0.075, 0.04, 0.022], [0.075, 0.016, 0.014], [0.016, 0.016, 0.017], [0.21, 0.185, 0.135], [0.12, 0.07, 0.034]];
+
+/** A shop window with a panel below and a sign board above it, or a house door with two leaves and a light over them. */
+function makeShop(glass: Mesh, wood: Mesh, f: Face, hole: Hole, high: number, what: 'door' | 'window', colour: Vec3, ground: number) {
+  const t = hole.top, a = t[0], b = t[t.length - 2], IN = -0.32, BAR = -0.24, flat = t.length === 4, n = Math.max(1, Math.round((b - a) / 1.15)), rail = Math.min(t[1], ground + 2.4), light = colour.map((v) => Math.min(0.3, v * 1.5 + 0.004)) as Vec3;
+  const plate = (u0: number, v0: number, u1: number, v1: number, out = BAR, c = colour, open = 195) => { if (v1 > v0 + 0.01 && u1 > u0) wood.quad([at(f, u0, v0, out), at(f, u1, v0, out), at(f, u1, v1, out), at(f, u0, v1, out)], f.n, c, open); };
+  const top = (u: number) => Math.min(high, lineAt(t, Math.max(a + 0.01, Math.min(b - 0.01, u)), 1));
   sheet(glass, f, hole, IN, PANE, 170);
-  const bar = (u0: number, v0: number, u1: number, v1: number) => { if (v1 > v0) wood.quad([at(f, u0, v0, BAR), at(f, u1, v0, BAR), at(f, u1, v1, BAR), at(f, u0, v1, BAR)], f.n, colour, 185); };
-  bar(a, hole.low, b, panel); bar(a, rail - 0.06, b, rail + 0.06);
-  for (let i = 0; i <= n; i++) { const m = a + 0.045 + ((b - a - 0.09) * i) / n; bar(m - 0.045, panel, m + 0.045, Math.min(high, lineAt(t, Math.max(a + 0.01, Math.min(b - 0.01, m)), 1))); }
-  if (t.length === 4) bar(a, high - 0.09, b, high);
+  plate(a, rail - 0.07, b, rail + 0.07);
+  for (const u of [a, b - 0.1]) plate(u, hole.low, u + 0.1, Math.min(top(u), top(u + 0.1)));
+  if (flat) plate(a, high - 0.1, b, high);
+  if (what === 'door') {
+    const m = (a + b) / 2, half = Math.min(0.95, (b - a) / 2 - 0.1);
+    // Narrow side lights where the opening is wider than a door.
+    for (const s of [-1, 1]) {
+      const u0 = s < 0 ? m - half : m + 0.012, u1 = s < 0 ? m - 0.012 : m + half; plate(u0, hole.low, u1, rail - 0.07, BAR - 0.02);
+      for (const [v0, v1] of [[0.18, 0.85], [1.0, 2.1]]) if (ground + v1 < rail - 0.12) { plate(u0 + 0.1, ground + v0, u1 - 0.1, ground + v1, BAR, light); }
+    }
+    if (half * 2 < b - a - 0.4) for (const s of [-1, 1]) plate(m + s * half - 0.05, hole.low, m + s * half + 0.05, rail);
+    plate(a, hole.low, b, ground + 0.12);
+  } else {
+    plate(a, hole.low, b, ground + 0.55); for (let i = 0; i < n; i++) plate(a + ((b - a) * i) / n + 0.13, ground + 0.12, a + ((b - a) * (i + 1)) / n - 0.13, ground + 0.44, BAR + 0.02, light);
+    for (let i = 1; i < n; i++) { const m = a + ((b - a) * i) / n; plate(m - 0.045, ground + 0.55, m + 0.045, top(m)); }
+    if (flat) {
+      // The sign board stands before the wall.
+      const l = a - 0.12, r = b + 0.12, v0 = high + 0.02, v1 = high + 0.46, o = 0.09, box = (p: [Vec3, Vec3, Vec3, Vec3], m: Vec3, open: number) => wood.quad(p, m, colour, open);
+      box([at(f, l, v0, o), at(f, r, v0, o), at(f, r, v1, o), at(f, l, v1, o)], f.n, 235); box([at(f, l, v1, o), at(f, r, v1, o), at(f, r, v1), at(f, l, v1)], f.up, 235); box([at(f, l, v0), at(f, r, v0), at(f, r, v0, o), at(f, l, v0, o)], f.up.map((k) => -k) as Vec3, 100);
+      plate(l + 0.08, v0 + 0.07, r - 0.08, v1 - 0.07, o + 0.012, light, 235);
+    }
+  }
 }
 
-/** Sloping cloth with a straight hanging edge. */
-function makeAwning(mesh: Mesh, f: Face, a: Awning) {
-  const { u0, u1, high, low, out, colour } = a, drop = 0.24, fall = high - low, l = Math.hypot(out, fall), n = [0, 1, 2].map((k) => (f.n[k] * fall + f.up[k] * out) / l) as Vec3, under = n.map((k) => -k) as Vec3;
-  const p: [Vec3, Vec3, Vec3, Vec3] = [at(f, u0, low, out), at(f, u1, low, out), at(f, u1, high, 0.03), at(f, u0, high, 0.03)];
-  mesh.quad(p, n, colour); mesh.quad(p, under, colour, 90);
-  for (const s of [1, -1]) mesh.quad([at(f, u0, low - drop, out + s * 0.005), at(f, u1, low - drop, out + s * 0.005), at(f, u1, low, out + s * 0.005), at(f, u0, low, out + s * 0.005)], f.n.map((k) => k * s) as Vec3, colour, s > 0 ? 235 : 100);
+/** A foot of darker stone along the wall, open at the doors. */
+function plinth(mesh: Mesh, f: Face, doors: Door[], ground: Float32Array, v0: number, tint: Vec3, wide: number) {
+  const HIGH = 0.55, OUT = 0.05, gaps = [...doors].sort((a, b) => a.u0 - b.u0); let from = 0;
+  const level = (u: number) => v0 + ground[Math.max(0, Math.min(ground.length - 1, Math.floor((u / wide) * ground.length)))], piece = (p: number, q: number) => {
+    const n = Math.max(1, Math.ceil((q - p) / 3));
+    for (let i = 0; i < n; i++) { const a = p + ((q - p) * i) / n, b = p + ((q - p) * (i + 1)) / n, l = level(a) + HIGH, r = level(b) + HIGH, U = f.u0; mesh.quad([at(f, a + U, v0 - 0.1, OUT), at(f, b + U, v0 - 0.1, OUT), at(f, b + U, r, OUT), at(f, a + U, l, OUT)], f.n, tint, [150, 150, 190, 190]); mesh.quad([at(f, a + U, l, OUT), at(f, b + U, r, OUT), at(f, b + U, r), at(f, a + U, l)], f.up, tint, 200); }
+    for (const [u, s] of [[p, -1], [q, 1]]) mesh.quad([at(f, u + f.u0, v0 - 0.1), at(f, u + f.u0, v0 - 0.1, OUT), at(f, u + f.u0, level(u) + HIGH, OUT), at(f, u + f.u0, level(u) + HIGH)], f.right.map((k) => k * s) as Vec3, tint, 170);
+  };
+  for (const d of gaps) { if (d.u0 - from > 0.15) piece(from, d.u0); from = Math.max(from, d.u1); }
+  if (wide - from > 0.15) piece(from, wide);
+}
+
+/** Sloping cloth with a hanging edge, on two arms; far-reaching ones stand on posts like the parasols they were. */
+function makeAwning(mesh: Mesh, metal: Mesh, heights: Site['heights'], f: Face, a: Awning) {
+  const { u0, u1, high, low, out, colour } = a, drop = 0.3, fall = high - low, l = Math.hypot(out, fall), n = [0, 1, 2].map((k) => (f.n[k] * fall + f.up[k] * out) / l) as Vec3, under = n.map((k) => -k) as Vec3, iron: Vec3 = [0.03, 0.03, 0.032];
+  // In widths of cloth: every other one a shade darker, as the seams make them look.
+  const parts = Math.max(2, Math.round((u1 - u0) / 0.8)), deep = colour.map((v) => v * 0.8) as Vec3;
+  for (let i = 0; i < parts; i++) {
+    const s = u0 + ((u1 - u0) * i) / parts, e = u0 + ((u1 - u0) * (i + 1)) / parts, c = i % 2 ? deep : colour, m = (s + e) / 2, p: [Vec3, Vec3, Vec3, Vec3] = [at(f, s, low, out), at(f, e, low, out), at(f, e, high, 0.03), at(f, s, high, 0.03)];
+    mesh.quad(p, n, c); mesh.quad(p, under, c, 130);
+    for (const w of [1, -1]) { const o = out + w * 0.005, q = f.n.map((k) => k * w) as Vec3, open = w > 0 ? 240 : 120; mesh.quad([at(f, s, low - drop * 0.72, o), at(f, m, low - drop, o), at(f, m, low, o), at(f, s, low, o)], q, c, open); mesh.quad([at(f, m, low - drop, o), at(f, e, low - drop * 0.72, o), at(f, e, low, o), at(f, m, low, o)], q, c, open); }
+  }
   for (const [u, side] of [[u0, -1], [u1, 1]]) for (const s of [side, -side]) { const m = f.right.map((k) => k * s) as Vec3, i = [at(f, u, low, out), at(f, u, high, 0.03), at(f, u, low, 0.03)].map((q) => mesh.point(q, m, colour, 200)); mesh.triangle(i[0], i[1], i[2]); }
+  const rod = (p: Vec3, q: Vec3, x: Vec3, y: Vec3) => { for (const [side, face] of [[x, y], [y, x]]) for (const s of [1, -1]) mesh_(p, q, side, face.map((k) => k * s) as Vec3); }, mesh_ = (p: Vec3, q: Vec3, side: Vec3, face: Vec3) => { const m = (v: Vec3, s: number) => v.map((k, i) => k + side[i] * s * 0.022) as Vec3; metal.quad([m(p, -1), m(p, 1), m(q, 1), m(q, -1)], face, iron, 190); };
+  for (const u of [u0 + 0.12, u1 - 0.12]) {
+    rod(at(f, u, low - 0.55, 0.02), at(f, u, low + 0.02, out - 0.05), f.right, f.up);
+    if (out > 2.4) { const foot = at(f, u, 0, out - 0.08); rod([foot[0], heights.ground(foot[0], foot[2]), foot[2]], at(f, u, low, out - 0.08), f.right, f.n); }
+  }
 }
 
 /** Gables get a thickness: a cap along their edge and a back, wherever they stand higher than the roof behind them. */

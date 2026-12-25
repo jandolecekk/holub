@@ -99,7 +99,7 @@ export function allWindows(p: Picture, wall = wallLight(p)): Window[] {
   const lists = [0.66, 0.76, 0.85].map((limit) => findWindows(p, wall, limit)), useful = (l: Window[]) => l.filter((o) => o.v1 - o.v0 > 1).length;
   let base = lists[0]; for (const l of lists.slice(1)) if (useful(l) > useful(base) * 1.4 + 1) base = l;
   const middle = (o: Window) => (o.u0 + o.u1) / 2, out = [...base], big = base.filter((o) => o.v1 - o.v0 > 1);
-  if (big.length < 3) return out;
+  if (big.length < 3) return raise(p, wall, out);
   const width = median(big.map((o) => o.u1 - o.u0)), tall = median(big.map((o) => o.v1 - o.v0));
   const columns = groups(lists.flat().filter((o) => Math.abs(o.u1 - o.u0 - width) < 0.35 && o.v1 - o.v0 < tall * 1.35), middle, 0.25).map((g) => median(g.map(middle)));
   // A gap twice or three times as wide as the usual step hides one or two axes.
@@ -115,7 +115,30 @@ export function allWindows(p: Picture, wall = wallLight(p)): Window[] {
       if (inner < Math.min(left, right) * 0.93) out.push(o);
     }
   }
-  return out;
+  return raise(p, wall, out);
+}
+
+/** Upper lights often sit above a thick rail and are missed: a window goes on up while its middle is dark and the wall beside it is not. */
+function raise(p: Picture, wall: ReturnType<typeof wallLight>, all: Window[]): Window[] {
+  // Upper and lower lights found apart are one window.
+  const list: Window[] = [];
+  for (const o of [...all].sort((a, b) => a.v0 - b.v0)) {
+    const under = list.find((q) => Math.abs(q.u0 + q.u1 - o.u0 - o.u1) < 0.5 && o.v0 - q.v1 < 0.45 && o.v1 - q.v0 < 3.6);
+    if (under) { under.v1 = Math.max(under.v1, o.v1); under.u0 = Math.min(under.u0, o.u0); under.u1 = Math.max(under.u1, o.u1); under.arch = o.arch; } else list.push({ ...o });
+  }
+  const { w, h, texel } = p, up = list.map((o) => {
+    const x0 = Math.floor(o.u0 / texel), x1 = Math.ceil(o.u1 / texel), inset = Math.round((x1 - x0) * 0.12), side = Math.round(0.3 / texel), most = Math.min(h - 1, (o.v1 + 1.5) / texel, (o.v0 + 3.5) / texel, ...list.filter((q) => q !== o && q.v0 > o.v1 && q.u0 < o.u1 && q.u1 > o.u0).map((q) => (q.v0 - 0.3) / texel));
+    const share = (y: number, a: number, b: number) => { let n = 0, all = 0; for (let x = Math.max(0, a); x < Math.min(w, b); x++) { all++; if (p.known[y * w + x] && p.light[y * w + x] < 0.74 * readGrid(wall, x / w, y / h)) n++; } return all ? n / all : 0; };
+    let last = -1, run = 0, gap = 0;
+    for (let y = Math.ceil(o.v1 / texel); y < most; y++) {
+      const dark = share(y, x0 + inset, x1 - inset) > 0.42 && share(y, x0 - side, x0) + share(y, x1, x1 + side) < 1.1;
+      if (dark) { run++; gap = 0; last = y; } else if (++gap * texel > 0.5) break;
+    }
+    return run * texel > 0.28 && last > 0 ? (last + 1) * texel - o.v1 : 0;
+  });
+  // One floor, one height: the row decides, not the single window.
+  for (const row of groups(list.map((o, i) => ({ o, i })), ({ o }) => o.v1, 0.2)) { const more = row.map(({ i }) => up[i]).filter((v) => v > 0); if (more.length * 2 < row.length || !more.length) continue; const add = median(more); for (const { o } of row) { o.v1 += add; o.arch = 0; } }
+  return list;
 }
 
 /** A window whose upper corners are wall and whose upper middle is not has a round top. */
