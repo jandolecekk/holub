@@ -1,5 +1,6 @@
 /** Small stories a player can take part in: passing the penguins, riding a tram, carrying a letter. Pure logic. */
 import type { City } from '../city/load.ts';
+import { isMemorial } from '../game/memorials.ts';
 import type { Flight } from '../pigeon/flight.ts';
 import type { Footing } from './footing.ts';
 import type { Routes } from './routes.ts';
@@ -61,7 +62,8 @@ export class Ride<T extends Roof> {
   private keep({ x, y, z, yaw }: Roof) { this.last = { x, y, z, yaw }; }
 }
 
-export const LETTER_SECONDS = 60;
+/** Flying straight from square to square takes about 55 s. */
+export const LETTER_SECONDS = 90;
 /** A letter waits on one square and wants to go to another. */
 export class Letter {
   readonly from: Place; readonly to: Place;
@@ -86,13 +88,16 @@ export class Letter {
 }
 
 /** Old Town Square and the square inside the Castle. Other cities have no letter until their squares are named here. */
+/** Metres between the letter and any memorial. */
+const RESPECT = 45;
 const FROM = /^Staroměstské náměstí$/, TO = /U Svatého Jiří|Hradčanské náměstí/;
-export function planLetter(routes: Routes, footing: Footing): Letter | null {
+export function planLetter({ map }: Pick<City, 'map'>, routes: Routes, footing: Footing): Letter | null {
+  const quiet = [...routes.quiet, ...map.points.statues.filter((s) => isMemorial(s.name)).map((s) => s.at)];
   const middle = (name: RegExp): Place | null => {
     const square = routes.squares.find((s) => s.name !== null && name.test(s.name));
     if (!square) return null;
     const cx = square.ring.reduce((sum, p) => sum + p[0], 0) / square.ring.length, cz = square.ring.reduce((sum, p) => sum + p[1], 0) / square.ring.length;
-    for (let r = 0; r < 60; r += 2) for (let k = 0; k < 12; k++) { const x = cx + Math.cos(k * 0.5236) * r, z = cz + Math.sin(k * 0.5236) * r; if (footing.open(x, z, 1)) return { x, y: footing.floor(x, z), z }; }
+    for (let r = 0; r < 60; r += 2) for (let k = 0; k < 12; k++) { const x = cx + Math.cos(k * 0.5236) * r, z = cz + Math.sin(k * 0.5236) * r; if (footing.open(x, z, 4) && quiet.every((q) => Math.hypot(q[0] - x, q[1] - z) > RESPECT)) return { x, y: footing.floor(x, z), z }; }
     return null;
   };
   const from = middle(FROM), to = middle(TO);

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FEET, setMovingRoofs, startFlight, stepFlight, type Controls, type Flight, type Surroundings } from '../src/pigeon/flight.ts';
-import { findPenguins, Letter, Pass, planLetter, Ride, roofAt, type Roof } from '../src/life/errands.ts';
+import { isMemorial } from '../src/game/memorials.ts';
+import { findPenguins, Letter, LETTER_SECONDS, Pass, planLetter, Ride, roofAt, type Roof } from '../src/life/errands.ts';
 import { loadTestCity } from './life-city.ts';
 
 const idle: Controls = { turn: 0, climb: 0, flap: false, dive: false };
@@ -45,11 +46,12 @@ test('the letter is taken, delivered in time or lost', () => {
   assert.equal(letter.update(f, 0.1), 'taken');
   f.x = 95; assert.equal(letter.update(f, 5), null); f.perched = true; assert.equal(letter.update(f, 0.1), 'delivered'); close(letter.last, 5.1);
   f.x = 0; assert.equal(letter.update(f, 1), null); assert.equal(letter.update(f, 20), 'taken');
-  assert.equal(letter.update(f, 61), 'lost');
+  assert.equal(letter.update(f, 91), 'lost');
 });
 test('Prague has penguins, a letter and a Castle to bring it to', () => {
-  const { map, routes, footing } = loadTestCity(), letter = planLetter(routes, footing)!;
+  const { map, routes, footing } = loadTestCity(), letter = planLetter({ map }, routes, footing)!;
   assert.ok(findPenguins({ map }, footing)); assert.ok(footing.open(letter.from.x, letter.from.z));
   const way = Math.hypot(letter.from.x - letter.to.x, letter.from.z - letter.to.z);
-  assert.ok(letter.to.x < -500 && way > 800 && way / 60 < 30, `${way} m`);
+  assert.ok(letter.to.x < -500 && way > 800 && way / LETTER_SECONDS < 18, `${way} m`);
+  for (const { at, name } of map.points.statues) if (isMemorial(name)) for (const p of [letter.from, letter.to]) assert.ok(Math.hypot(at[0] - p.x, at[1] - p.z) > 45, name!);
 });
