@@ -2,11 +2,21 @@
 
 ## Unreleased
 
+- Evening light from a real sky, shadows over the whole town, a river with foam and glitter
+- The city streams in smaller, cheaper steps and fades between levels; the gap in the hill is closed
+- A menu in one unbroken shot above Charles Bridge, ten tasks as newspaper ads, seven pigeons, a daily edition, an archive and challenge links
+- The first flight leads over people, and the clock starts with the first hit
+- Varied people and groups, driving cars, trams with stops and wires, flocks of pigeons
+- Light: warm golden hour under real clouds, shadows across the whole town, contact shadows, a glow around the sun
+- River: glitter, ripples and foam that follow the current, stone banks instead of a bare slope
 - Pigeon: soft layered feathers, light through the wings, uneven wing beat, folded wings in a dive, eight plumages ready for later
 - Camera: smooth without jumps, looks back on request
 - Controls: any action on any key, mouse or gamepad button, three presets, flight help
 - Settings in five tabs, Czech and English, larger text, reduced motion, automatic picture quality
 - No freeze at the start of the first round
+- City: hardly any stutter while new pieces load, no sudden popping near the pigeon, half the memory for tiles, cheaper to draw
+- City: detail follows the picture quality and the download setting
+- The hill west of the Old Town has no gap any more, and the lookout tower on it is always there
 
 ## 0.1.0 (2026-12-25)
 

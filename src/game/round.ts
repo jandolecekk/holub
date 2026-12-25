@@ -1,4 +1,5 @@
 /** Rules of one round. Pure logic: no rendering, no page, so it runs in tests. */
+import type { Traits } from './career-types.ts';
 import type { GameEvents, TargetKind } from './events.ts';
 import { isMemorial } from './memorials.ts';
 
@@ -7,6 +8,8 @@ export const COMBO_SECONDS = 6;
 export const MAX_COMBO = 5;
 export const MAX_AMMO = 12;
 const START_AMMO = 8, MEAL = 4;
+/** The ordinary pigeon. Other birds in birds.ts change a few of these. */
+export const ORDINARY: Readonly<Traits> = { maxAmmo: MAX_AMMO, startAmmo: START_AMMO, comboSeconds: COMBO_SECONDS, climb: 1, speed: 1, turn: 1, wobble: 0 };
 
 export const POINTS: Record<TargetKind, number> = { tourist: 100, terrace: 120, car: 150, tram: 200, statue: 250, wedding: 400 };
 export const BONUS = { namedStatue: 150, wedding: 300, longDrop: 200, sameDive: 100 };
@@ -24,45 +27,65 @@ export interface ScoredHit {
   /** Metres the dropping fell, or 0 when its drop is not known. */
   fall: number;
   x: number; y: number; z: number;
+  /** Order in its combo: 1 starts a new one. The multiplier cannot tell, because a repeated kind does not raise it. */
+  chain: number;
 }
+
+const NO_KINDS: readonly TargetKind[] = [];
 
 interface Drop { y: number; at: number; dive: number }
 
 export class Round {
-  elapsed = 0; score = 0; ammo = START_AMMO;
+  /** Seconds on the round clock. */
+  elapsed = 0;
+  /** While true the round clock stands still, but the pigeon can already play. */
+  waiting = false;
+  score = 0; ammo: number;
+  readonly maxAmmo: number;
+  /** A surprise may stretch the window or make hits count more for a while. */
+  comboSeconds: number; boost = 1;
   drops = 0; meals = 0; bestCombo = 0; bestDive = 0;
   readonly hits: ScoredHit[] = [];
 
-  private chain = 0; private lastHit = -Infinity;
+  /** Seconds that always run. Falls and combos go by these, so waiting does not stop a dropping in the air. */
+  private time = 0;
+  private kinds: TargetKind[] = []; private chain = 0; private lastHit = -Infinity;
   private pending: Drop[] = [];
   private dive = 0; private diving = false;
   private readonly diveHits = new Map<number, number>();
   private readonly names = new Set<string>();
 
+  constructor({ maxAmmo, startAmmo, comboSeconds }: Traits = ORDINARY) {
+    this.maxAmmo = maxAmmo; this.ammo = Math.min(startAmmo, maxAmmo); this.comboSeconds = comboSeconds;
+  }
+
   get over() { return this.elapsed >= ROUND_SECONDS; }
   get secondsLeft() { return Math.max(0, Math.ceil(ROUND_SECONDS - this.elapsed)); }
   get canDrop() { return !this.over && this.ammo > 0; }
   /** Multiplier of the last hit while its time window is open, otherwise 0. */
-  get combo() { return this.elapsed - this.lastHit <= COMBO_SECONDS ? this.chain : 0; }
+  get combo() { return Math.min(MAX_COMBO, this.chainKinds.length); }
+  /** Different kinds hit in the running combo, in order. Each new one raises the multiplier. */
+  get chainKinds(): readonly TargetKind[] { return this.time - this.lastHit <= this.comboSeconds ? this.kinds : NO_KINDS; }
 
   update(dt: number, pitch = 0) {
     if (this.over) return;
-    this.elapsed = Math.min(ROUND_SECONDS, this.elapsed + dt);
+    this.time += dt;
+    if (!this.waiting) this.elapsed = Math.min(ROUND_SECONDS, this.elapsed + dt);
     if (!this.diving && pitch < DIVE_STARTS) { this.diving = true; this.dive++; }
     else if (this.diving && pitch > DIVE_ENDS) this.diving = false;
-    if (this.pending.length && this.elapsed - this.pending[0].at > DROP_LIFETIME) this.pending.shift();
+    if (this.pending.length && this.time - this.pending[0].at > DROP_LIFETIME) this.pending.shift();
   }
 
   drop(event: GameEvents['drop']) {
     if (!this.canDrop) return;
     this.ammo--; this.drops++;
-    this.pending.push({ y: event.y, at: this.elapsed, dive: this.diving ? this.dive : 0 });
+    this.pending.push({ y: event.y, at: this.time, dive: this.diving ? this.dive : 0 });
   }
 
   eat() {
     if (this.over) return;
     this.meals++;
-    this.ammo = Math.min(MAX_AMMO, this.ammo + MEAL);
+    this.ammo = Math.min(this.maxAmmo, this.ammo + MEAL);
   }
 
   /** Scores a hit. Returns null when it does not count. */
@@ -82,10 +105,12 @@ export class Round {
       this.bestDive = Math.max(this.bestDive, count);
     }
 
-    this.chain = Math.min(MAX_COMBO, this.combo + 1);
-    this.lastHit = this.elapsed;
-    this.bestCombo = Math.max(this.bestCombo, this.chain);
-    const scored = { kind, name, points: base * this.chain, combo: this.chain, bonuses, fall, x, y, z };
+    if (!this.combo) { this.kinds = []; this.chain = 0; }
+    if (!this.kinds.includes(kind)) this.kinds.push(kind);
+    this.chain++; this.lastHit = this.time;
+    const { combo } = this;
+    this.bestCombo = Math.max(this.bestCombo, combo);
+    const scored = { kind, name, points: base * combo * this.boost, combo, bonuses, fall, x, y, z, chain: this.chain };
     this.score += scored.points;
     this.hits.push(scored);
     return scored;
@@ -96,7 +121,7 @@ export class Round {
     let best: Drop | null = null, error = Infinity;
     for (const drop of this.pending) {
       if (drop.y < y) continue;
-      const miss = Math.abs(this.elapsed - drop.at - Math.sqrt((2 * (drop.y - y)) / GRAVITY));
+      const miss = Math.abs(this.time - drop.at - Math.sqrt((2 * (drop.y - y)) / GRAVITY));
       if (miss < error) { best = drop; error = miss; }
     }
     return best;

@@ -35,7 +35,7 @@ async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9; renderer.shadowMap.enabled = true;
   renderer.setPixelRatio(1); renderer.setSize(WIDTH, HEIGHT);
-  const city = await loadCity('/data/'), scene = new THREE.Scene(), sunset = new Sunset(scene, renderer);
+  const city = await loadCity('/data/', renderer), scene = new THREE.Scene(), sunset = new Sunset(scene, renderer);
   scene.add(buildCityMeshes(city));
 
   const spot = structuredClone(SPOTS[params.get('spot') ?? 'square']);

@@ -33,7 +33,6 @@ export class Food {
     this.meshes = FOODS.map((food) => food === 'croissant' ? new THREE.InstancedMesh(models.geometry.croissant.clone().scale(2, 2, 2), models.material, COUNT) : new THREE.InstancedMesh(foodGeometry(food), material, COUNT));
     this.rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.8, 0.86, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd873, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), COUNT);
     for (const mesh of [...this.meshes, this.rings]) { mesh.frustumCulled = false; this.group.add(mesh); }
-    for (const mesh of this.meshes) mesh.castShadow = true;
   }
 
   private place(bite: Bite, f: Flight) {

@@ -13,7 +13,7 @@ const white = () => new THREE.Color(0xf3efe6), black = () => new THREE.Color(0x1
 /** Restaurant tables with parasols and guests. */
 export class Terraces {
   readonly group = new THREE.Group();
-  private readonly near: NearInstances<TableSpot>; private readonly sets: NearInstances<TableSpot>;
+  private readonly near_: NearInstances<TableSpot>; private readonly sets: NearInstances<TableSpot>;
 
   constructor(tables: TableSpot[], people: People, footing: Footing, models: Models) {
     const parts = [piece(parasolGeometry(), 0xffffff), piece(tube(0.022, 0.022, 2.45, 0, 1.22, 0, 7), 0x6d6a64), piece(tube(0.24, 0.27, 0.07, 0, 0.035, 0, 14), 0x4a4946)];
@@ -21,34 +21,37 @@ export class Terraces {
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
     // Only the white parasol takes the colour of the restaurant.
     material.onBeforeCompile = (shader) => { shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\nif (color.b < 0.99) vColor.rgb = color.rgb;'); };
-    this.near = new NearInstances(join(parts), material, tables, 300, (t, i, mesh) => {
+    this.near_ = new NearInstances(join(parts), material, tables, 300, (t, i, mesh) => {
       mesh.setMatrixAt(i, standing(t.x - Math.sin(t.yaw) * -0.75, t.y, t.z + Math.cos(t.yaw) * -0.75, t.yaw)); mesh.setColorAt(i, color.set(t.color));
     });
     // The scanned set has its chairs along z; here people sit left and right.
-    this.sets = new NearInstances(models.geometry.table, models.material, tables, 160, (t, i, mesh) => mesh.setMatrixAt(i, standing(t.x, t.y, t.z, t.yaw + Math.PI / 2)));
-    this.group.add(this.near.mesh, this.sets.mesh);
+    this.sets = new NearInstances(models.geometry.table, models.material, tables, 75, (t, i, mesh) => mesh.setMatrixAt(i, standing(t.x, t.y, t.z, t.yaw + Math.PI / 2)));
+    this.sets.mesh.castShadow = false; // the parasol above throws the shadow that counts
+    this.group.add(this.near_.mesh, this.sets.mesh);
     let site = -1;
     for (const t of tables) {
       const right = [Math.cos(t.yaw), Math.sin(t.yaw)];
       for (const side of [-1, 1]) if (Math.random() < 0.72) {
-        people.add(createPerson('terrace', { x: t.x + right[0] * side * 0.6, y: t.y, z: t.z + right[1] * side * 0.6, yaw: t.yaw - (side * Math.PI) / 2 }, { seated: true }));
+        people.add(createPerson('terrace', { x: t.x + right[0] * side * 0.6, y: t.y, z: t.z + right[1] * side * 0.6, yaw: t.yaw - (side * Math.PI) / 2 }, { seated: true, site: t.site }));
       }
       if (t.site !== site) {
         site = t.site;
         const x = t.x - Math.sin(t.yaw) * 1.5, z = t.z + Math.cos(t.yaw) * 1.5;
         if (footing.open(x, z, 0.3)) {
-          const waiter = people.add(createPerson('terrace', { x, y: footing.floor(x, z), z, yaw: t.yaw }, { body: 1 }));
+          const waiter = people.add(createPerson('terrace', { x, y: footing.floor(x, z), z, yaw: t.yaw }, { body: 1, site: t.site }));
           waiter.look.shirt = white(); waiter.look.trousers = black();
         }
       }
     }
   }
 
-  update(x: number, z: number) { this.near.update(x, z); this.sets.update(x, z); }
+  update(x: number, z: number) { this.near_.update(x, z); this.sets.update(x, z); }
+
+  near(): readonly TableSpot[] { return this.near_.shown; }
 
   trace(s: Segment): { contact: Contact; table: TableSpot } | null {
     let found: { contact: Contact; table: TableSpot } | null = null;
-    for (const table of this.near.shown) {
+    for (const table of this.near_.shown) {
       if (Math.abs(table.x - s.x1) > 7 || Math.abs(table.z - s.z1) > 7) continue;
       const contact = hitCylinder(s, table.x + Math.sin(table.yaw) * 0.75, table.z - Math.cos(table.yaw) * 0.75, 1.3, table.y + 2.15, table.y + 2.6) ?? hitCylinder(s, table.x, table.z, 0.42, table.y, table.y + 0.75);
       if (contact && (!found || contact.t < found.contact.t)) found = { contact, table };
@@ -89,7 +92,7 @@ export class Wedding {
       change(p);
       this.guests.push(p); this.seats.push({ side, ahead, turn });
     };
-    seat(-0.45, 2.2, Math.PI / 2, (p) => { p.body = BRIDE; p.carries = 'veil'; p.look.shirt = p.look.trousers = white(); });
+    seat(-0.45, 2.2, Math.PI / 2, (p) => { p.body = BRIDE; p.duty = 'veil'; p.look.shirt = p.look.trousers = white(); });
     seat(0.45, 2.2, -Math.PI / 2, (p) => { p.body = SUIT; p.look.shirt = p.look.trousers = black(); });
     seat(0, 3.5, Math.PI, (p) => { p.body = SUIT; p.look.shirt = p.look.trousers = new THREE.Color(0x2c2438); });
     for (const side of [-2.4, -1.4, 1.4, 2.4]) for (const ahead of [0, -1.3, -2.6]) seat(side, ahead, 0, (p) => { if (Math.random() < 0.35) p.body = SUIT; });

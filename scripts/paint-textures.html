@@ -14,7 +14,7 @@
     draw(image);
     if (shade) { p.globalCompositeOperation = 'multiply'; draw(await picture(shade)); p.globalCompositeOperation = 'source-over'; }
     const data = p.getImageData(0, 0, w, h), d = data.data;
-    if (/male_casualsuit04|female_casualsuit0/.test(path) && slot === 'cloth') removeLogo(d, w, h, (i) => d[i + 2] > d[i] * 2.1 && d[i + 2] > 70, 0.4);
+    if (/male_casualsuit0[24]|female_casualsuit0/.test(path) && slot === 'cloth') removeLogo(d, w, h, (i) => d[i + 2] > d[i] * 2.1 && d[i + 2] > 70, 0.4);
     if (/male_casualsuit06/.test(path)) removeLogo(d, w, h, (i) => Math.min(d[i], d[i + 1], d[i + 2]) > 178, 0.32);
     if (slot === 'hair' || slot === 'brows') spread(d, w, h); else for (let i = 3; i < d.length; i += 4) d[i] = 255;
     ctx.putImageData(data, x, y);

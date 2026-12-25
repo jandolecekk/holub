@@ -41,7 +41,10 @@ function layout(c: CanvasRenderingContext2D, { page, frame, photo, score, record
   const small = `500 ${wide ? 14 : 12}px ${TEXT}`;
   if (wide) {
     write(`${frame.city}, ${day}`, margin, y, small, inner, 18);
-    write(frame.motto, margin, y, small, inner, 18, 'center');
+    // Between the date and the price, wherever those end.
+    c.font = small;
+    const from = margin + c.measureText(`${frame.city}, ${day}`).width, to = margin + inner - c.measureText(frame.price).width;
+    write(frame.motto, from, y, small, to - from, 18, 'center');
     y = write(frame.price, margin, y, small, inner, 18, 'right') + 4;
   } else y = write(`${frame.city}, ${day}. ${frame.price}`, margin, y, small, inner, 16) + 4;
   line(y, 3); y += wide ? 16 : 12;

@@ -273,7 +273,7 @@ async function buildFarWater() {
 /** Memorials to victims. The game leaves them, and everyone near them, alone. */
 const QUIET = /obět|popraven|vražd|střelba|neznám|památce|padlý|odboj|Horákov|Palach|Havla/i;
 
-/** Where people walk, cars park and trams run. Rebuild only this file with `npm run data -- --routes`. */
+/** Where people walk, cars park and drive, and trams run and stop. Rebuild only this file with `npm run data -- --routes`. */
 async function buildRoutes() {
   const b = `(${AREA.south},${AREA.west},${AREA.north},${AREA.east})`;
   const round = (v) => Math.round(v * 10) / 10;
@@ -288,11 +288,13 @@ async function buildRoutes() {
   const ringsOf = (e) => (e.type === 'way' ? [e.geometry] : joinRings(e.members.filter((m) => m.type === 'way' && m.role === 'outer').map((m) => m.geometry)))
     .map((ring) => ring.slice(0, -1).map(toLocal)).filter((ring) => ring.length > 2 && ring.every(inside));
 
-  const [ways, areas, trams, places] = await Promise.all([
+  const [ways, areas, trams, places, streets, halts] = await Promise.all([
     overpass(`way[highway~"^(pedestrian|footway|living_street|path)$"][!tunnel][!indoor][access!~"^(private|no)$"]${b};out geom tags;`),
     overpass(`(way[place=square]${b};relation[place=square]${b};way[highway=pedestrian][area=yes][!tunnel]${b};relation[highway=pedestrian]${b};wr[amenity=parking][parking~"^(street_side|surface|lane)$"][access!~"^(private|no)$"]${b};);out geom;`),
     overpass(`relation[type=route][route=tram]${b};out geom(${b.slice(1, -1)});`),
     overpass(`(nwr[~"^(historic|memorial|artwork_type)$"~"."]${b};nwr[amenity~"^(townhall|place_of_worship)$"]${b};);out center tags;`),
+    overpass(`way[highway~"^((primary|secondary|tertiary)(_link)?|unclassified|residential|living_street)$"]${b};out geom tags;`),
+    overpass(`(node[railway=tram_stop]${b};node[public_transport=stop_position][tram=yes]${b};);out;`),
   ]);
 
   const walks = [], squares = [], parking = [];
@@ -337,8 +339,39 @@ async function buildRoutes() {
     if (t.amenity) ceremonies.push(p);
     else if (t.memorial !== 'stolperstein' && (t.memorial === 'war_memorial' || QUIET.test(t.name ?? ''))) quiet.push(p);
   }
-  await writeFile(new URL('routes.json', OUT), JSON.stringify({ walks, squares, parking, trams: lines, quiet, ceremonies }));
-  console.log(`routes.json: ${walks.length} walks, ${squares.length} squares, ${parking.length} parking areas, ${lines.length} tram runs, ${quiet.length} quiet places, ${ceremonies.length} ceremony places`);
+  const roads = [], closed = /^(no|private)$/;
+  for (const { tags: t, geometry } of streets.elements) {
+    if ((t.tunnel && t.tunnel !== 'no') || t.area === 'yes') continue;
+    // The most specific tag decides: a street closed to vehicles can still be open to cars.
+    if (closed.test(t.motorcar ?? t.motor_vehicle ?? t.vehicle ?? t.access ?? '')) continue;
+    const limit = parseFloat(t.maxspeed) / 3.6 || Infinity, usual = t.highway === 'living_street' ? 4 : t.highway === 'residential' ? 7 : 10;
+    const oneway = /^(yes|true|1|-1)$/.test(t.oneway ?? '') || (t.junction === 'roundabout' && t.oneway !== 'no');
+    const points = geometry.map(toLocal);
+    if (t.oneway === '-1') points.reverse();
+    for (const line of pieces(points)) roads.push({ line, oneway, speed: round(Math.min(usual, limit)) });
+  }
+
+  /** Distance from a point to the nearest tram track. */
+  const toTrack = ([x, z]) => {
+    let best = Infinity;
+    for (const { path } of lines) for (let i = 1; i < path.length; i++) {
+      const [ax, az] = path[i - 1], dx = path[i][0] - ax, dz = path[i][1] - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z));
+    }
+    return best;
+  };
+  const stops = [];
+  for (const e of halts.elements) {
+    const at = toLocal(e), name = e.tags?.name ?? null;
+    if (!inside(at) || toTrack(at) > 4) continue;
+    // Some stops are mapped twice. The two directions are about 3 m apart and stay separate.
+    const twin = stops.find((s) => Math.hypot(s.at[0] - at[0], s.at[1] - at[1]) < 1.5);
+    if (twin) twin.name ??= name;
+    else stops.push({ at, name });
+  }
+  await writeFile(new URL('routes.json', OUT), JSON.stringify({ walks, squares, parking, trams: lines, quiet, ceremonies, roads, stops }));
+  console.log(`routes.json: ${roads.length} roads, ${stops.length} tram stops, ${walks.length} walks, ${squares.length} squares, ${parking.length} parking areas, ${lines.length} tram runs, ${quiet.length} quiet places, ${ceremonies.length} ceremony places`);
 }
 
 await mkdir(OUT, { recursive: true });

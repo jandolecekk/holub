@@ -61,6 +61,10 @@ export class Splats {
     this.laid.renderOrder = 2;
   }
 
+  /** Number of the newest stain on the city, to wipe it off later. */
+  last = 0;
+  wipe(stain: number) { for (let i = 0; i < CORNERS; i++) this.at.setXYZ(stain * CORNERS + i, 0, -99, 0); this.at.addUpdateRange(stain * CORNERS * 3, CORNERS * 3); this.at.needsUpdate = true; }
+
   /** Lays a stain over the visible surface. `path` is the way it was flying. Returns where it really landed. */
   lay(c: Contact, path: THREE.Vector3, size: number, patch: Patch | null = this.skin.patch(c, path, size)): Contact {
     const normal = patch?.normal ?? new THREE.Vector3(c.nx, c.ny, c.nz), point = patch?.point ?? new THREE.Vector3(c.x, c.y, c.z);
@@ -82,6 +86,7 @@ export class Splats {
       this.look.setXYZW(to, corners[k + 3], corners[k + 4], kind, this.time.value);
     }
     for (const attribute of [this.at, normals, this.look]) { attribute.addUpdateRange(from * attribute.itemSize, CORNERS * attribute.itemSize); attribute.needsUpdate = true; }
+    this.last = this.next;
     this.next = (this.next + 1) % DECALS;
     const { drawRange } = this.laid.geometry;
     this.laid.geometry.setDrawRange(0, Math.max(drawRange.count, from + CORNERS));

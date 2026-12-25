@@ -20,11 +20,13 @@ function createVaults(city: City): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(kept, 3));
   geometry.computeVertexNormals();
-  const material = new THREE.MeshStandardMaterial({ color: 0x4a3d30, roughness: 0.95, side: THREE.DoubleSide });
+  const material = new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: 0.95, side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uNoise = { value: noiseTexture() };
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vStone;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvStone = position;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNoise; varying vec3 vStone;')
+      // The sun never gets in here, and nothing in the simple model throws that shadow.
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= 0.06; reflectedLight.indirectDiffuse *= 0.6;')
       .replace('#include <color_fragment>', 'vec2 at = vec2(vStone.x + vStone.z * 0.6, vStone.y); diffuseColor.rgb *= (0.45 + 0.9 * texture2D(uNoise, at * 0.06).b) * (0.6 + 0.8 * texture2D(uNoise, at * 0.35).a);');
   };
   if (city.near) {

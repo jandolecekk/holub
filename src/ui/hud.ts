@@ -1,6 +1,6 @@
 import { capital, clock, number } from '../game/czech.ts';
 import { getOptions } from '../game/settings.ts';
-import { COMBO_SECONDS, MAX_AMMO, type Round, type ScoredHit } from '../game/round.ts';
+import { type Round, type ScoredHit } from '../game/round.ts';
 import { el, make } from './dom.ts';
 import { texts } from './texts/index.ts';
 
@@ -13,9 +13,8 @@ export class Hud {
   private readonly combo = el('#combo'); private readonly times = el('#combo b'); private readonly bar = el('#combo s');
   private readonly toast = el('#toast'); private readonly hold = el('#hold'); private readonly holdLine = el('#hold i');
   private shown = { score: -1, seconds: -1, ammo: -1, combo: -1 };
-  private draining: Animation | null = null; private told = 0;
-
-  constructor() { this.ammo.innerHTML = DROPLET.repeat(MAX_AMMO); }
+  private draining: Animation | null = null; private told = 0; private tasked = '';
+  private readonly job = el('#task');
 
   set visible(visible: boolean) { this.root.hidden = !visible; }
 
@@ -36,6 +35,8 @@ export class Hud {
       this.time.textContent = clock(secondsLeft);
       this.time.parentElement!.classList.toggle('late', secondsLeft <= 20);
     }
+    // Some pigeons carry more than others.
+    if (this.ammo.children.length !== round.maxAmmo) { this.ammo.innerHTML = DROPLET.repeat(round.maxAmmo); shown.ammo = -1; }
     if (ammo !== shown.ammo) {
       shown.ammo = ammo;
       [...this.ammo.children].forEach((drop, i) => drop.classList.toggle('full', i < ammo));
@@ -49,7 +50,7 @@ export class Hud {
     }
   }
 
-  hit(hit: ScoredHit) {
+  hit(hit: ScoredHit, comboSeconds: number) {
     const card = document.createElement('div'), words = texts().hud;
     card.append(`${nameOf(hit)} `, make('strong', `+${number(hit.points)}`));
     if (hit.bonuses.includes('longDrop')) card.append(document.createElement('br'), words.fall(Math.round(hit.fall)));
@@ -58,13 +59,24 @@ export class Hud {
     if (getOptions().subtitles) card.append(make('em', `[${notes[this.told++ % notes.length]}]`));
     this.say(card);
     this.draining?.cancel();
-    this.draining = this.bar.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: COMBO_SECONDS * 1000, fill: 'forwards' });
+    this.draining = this.bar.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: comboSeconds * 1000, fill: 'forwards' });
   }
 
   /** A sound the player made. */
   heard(note: string) { if (getOptions().subtitles) { const card = document.createElement('div'); card.append(make('em', `[${note}]`)); this.say(card); } }
 
   note(text: string) { this.say(make('div', text)); }
+
+  /** One task at a time, with how far the player is. */
+  task(name: string, done: number, steps: number) {
+    const text = name && steps > 1 ? `${name} ${done}/${steps}` : name;
+    if (text === this.tasked) return;
+    this.tasked = text;
+    this.job.textContent = text; this.job.hidden = !text;
+  }
+
+  /** Something worth stopping for: a finished task, a new pigeon, the clock. */
+  proclaim(text: string) { const card = make('div', text); card.classList.add('news'); this.say(card); }
 
   /** Shows how long the restart button still has to be held. */
   holding(share: number) { this.hold.hidden = share <= 0; this.holdLine.style.scale = `${share} 1`; }

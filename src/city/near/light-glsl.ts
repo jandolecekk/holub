@@ -16,27 +16,10 @@
  */
 
 /** In front of everything else in the fragment shader. */
-export const nearLightDefines = '';
+export const nearLightDefines = '#define EVENING_BY_HAND\n';
 
 /** How much the corners and narrow places of the file darken the light of the sky. */
-const CORNERS = '0.30 + 0.70 * nearOpen';
-
-/** Light from everywhere but the sun and the lamps of the scene, and what a mirror sees; `open` below 0 means unknown. Goes once world/atmosphere.ts brings functions of these names. */
-const skyToday = `
-  /** The same sky light as in photo-material.ts: gold from the west, blue from above, little from below. */
-  vec3 eveningLight(vec3 world, vec3 facing, float open) {
-    vec3 light = mix(vec3(0.40, 0.36, 0.44), vec3(0.95, 0.60, 0.40), towardsSun(facing + vec3(0.0, 0.0001, 0.0)) * (1.0 - abs(facing.y)));
-    return mix(light, vec3(0.40, 0.46, 0.68), max(facing.y, 0.0) * 0.8) * (0.62 + 0.38 * facing.y) * 0.45;
-  }
-  /** The sky of world/sky.ts without clouds, houses and street below it. */
-  vec3 eveningMirror(vec3 way, float open) {
-    float side = towardsSun(way), up = max(way.y, 0.0);
-    vec3 sky = mix(horizonColor(side), mix(vec3(0.27, 0.23, 0.42), vec3(0.88, 0.42, 0.29), pow(side, 2.5)), smoothstep(0.0, 0.22, up));
-    sky = mix(sky, vec3(0.10, 0.17, 0.38), smoothstep(0.12, 0.75, up));
-    // Where little sky reaches the wall, the house across the street stands higher in the mirror.
-    float edge = mix(0.45, 0.0, open);
-    return mix(vec3(0.085, 0.060, 0.055), sky, smoothstep(edge - 0.08, edge + 0.12, way.y));
-  }`;
+const CORNERS = '0.55 + 0.45 * nearOpen';
 
 /** Instead of <lights_lambert_pars_fragment>: how a surface answers light. */
 export const nearLightPars = `
@@ -60,8 +43,7 @@ export const nearLightPars = `
     reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert(material.diffuseColor);
   }
   #define RE_Direct RE_Direct_Near
-  #define RE_IndirectDiffuse RE_IndirectDiffuse_Near
-  ${skyToday}`;
+  #define RE_IndirectDiffuse RE_IndirectDiffuse_Near`;
 
 /** Instead of <lights_lambert_fragment>: right before the lights of the scene. */
 export const nearLightStart = `

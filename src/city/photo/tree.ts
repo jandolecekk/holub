@@ -28,9 +28,14 @@ export interface Tile {
   depth: number;
   /** Comes with the game. */
   local: boolean;
+  /** Something tall stands here that coarse tiles have lost, see LANDMARKS. */
+  landmark: boolean;
   /** Place in the grid of its level. */
   column: number; row: number;
 }
+
+/** Seen from far away, outside the playable area. Metres east and south. Known to scripts/build-photo.mjs as well. */
+const LANDMARKS = [[-1334, 332]]; // lookout tower on Petrin
 
 interface RawNode {
   index: number; children?: number[]; lodThreshold?: number;
@@ -67,9 +72,10 @@ export class TileTree {
     if (!n) return null;
     const { angle, u, v, side } = this.source.bundle.grid, depth = parent ? parent.depth + 1 : 0, step = side * 2 ** (10 - depth);
     const { center: c, scale, datum } = this.source, [x, y, z] = n.obb.center, [a, b, h] = n.obb.halfSize;
-    const east = (x - c.x) * scale, north = (y - c.y) * scale;
+    const place = (east: number, north: number) => [Math.floor((east * Math.cos(angle) + north * Math.sin(angle) - u) / step), Math.floor((north * Math.cos(angle) - east * Math.sin(angle) - v) / step)];
+    const [column, row] = place((x - c.x) * scale, (y - c.y) * scale);
     return {
-      index, parent, depth, column: Math.floor((east * Math.cos(angle) + north * Math.sin(angle) - u) / step), row: Math.floor((north * Math.cos(angle) - east * Math.sin(angle) - v) / step), children: null, childIndices: n.children ?? [],
+      index, parent, depth, column, row, landmark: LANDMARKS.some(([east, south]) => { const [p, q] = place(east, -south); return p === column && q === row; }), children: null, childIndices: n.children ?? [],
       center: new THREE.Vector3((x - c.x) * scale, z - datum, (c.y - y) * scale), radius: Math.hypot(a * scale, b * scale, h),
       limit: Math.sqrt((n.lodThreshold ?? 0) / (Math.PI / 4)),
       local: this.local.has(index), geometry: n.mesh?.geometry.resource ?? null, texture: n.mesh?.material?.resource ?? null,
