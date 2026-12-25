@@ -28,6 +28,8 @@ export interface Surface {
 /** A picture with the plain surface colour, old light taken out. PAGE x PAGE at most, WebP, no transparency. */
 export interface Page { width: number; height: number; webp: Uint8Array }
 export const PAGE = 1024;
+/** Steps per metre for all points, about 2 mm. */
+const STEPS = 512;
 
 export interface Cell { column: number; row: number; surfaces: Surface[]; pages: Page[] }
 
@@ -83,14 +85,16 @@ export function pack(cell: Cell): Uint8Array<ArrayBuffer> {
   const points = order.reduce((n, { s }) => n + s.position.length / 3, 0), corners = order.reduce((n, { s }) => n + s.index.length, 0);
   const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
   for (const { s } of order) for (let i = 0; i < s.position.length; i++) { const v = s.position[i], k = i % 3; if (!Number.isFinite(v)) throw new Error(`Cell ${cellName(cell.column, cell.row)}: a ${s.kind} point is not a number`); if (v < low[k]) low[k] = v; if (v > high[k]) high[k] = v; }
-  const size = low.map((v, k) => (points ? Math.max(0.01, high[k] - v) : 1));
+  // Every cell uses the same steps: a point on the border of two cells lands in the same place in both, and no gap shows.
+  const size = low.map(() => 65535 / STEPS);
+  low.forEach((v, k) => { if (!points) return; low[k] = Math.floor(v * STEPS) / STEPS; if (high[k] - low[k] > size[k]) throw new Error(`Cell ${cellName(cell.column, cell.row)} is ${(high[k] - low[k]).toFixed(1)} m ${['wide', 'high', 'deep'][k]}, at most ${Math.floor(size[k])} m fit`); });
   const position = new Uint16Array(points * 4), normal = new Int8Array(points * 4), uv = new Uint16Array(points * 2), tint = new Uint8Array(points * 4).fill(255), kind = new Uint8Array(points * 4), index = new Uint32Array(corners), groups: Group[] = [];
   let at = 0, to = 0;
   for (const { s, page, leaves, casts } of order) {
     const n = s.position.length / 3, last = groups[groups.length - 1];
     if (last && last.page === page && last.leaves === leaves && last.casts === casts) last.count += s.index.length; else groups.push({ page, leaves, casts, start: to, count: s.index.length });
     for (let i = 0; i < n; i++) {
-      for (let k = 0; k < 3; k++) { position[(at + i) * 4 + k] = Math.round(((s.position[i * 3 + k] - low[k]) / size[k]) * 65535); normal[(at + i) * 4 + k] = Math.round(s.normal[i * 3 + k] * 127); if (s.tint) tint[(at + i) * 4 + k] = s.tint[i * 3 + k]; }
+      for (let k = 0; k < 3; k++) { position[(at + i) * 4 + k] = Math.round((s.position[i * 3 + k] - low[k]) * STEPS); normal[(at + i) * 4 + k] = Math.round(s.normal[i * 3 + k] * 127); if (s.tint) tint[(at + i) * 4 + k] = s.tint[i * 3 + k]; }
       if (s.uv) for (let k = 0; k < 2; k++) uv[(at + i) * 2 + k] = Math.round(Math.max(0, Math.min(1, s.uv[i * 2 + k])) * 65535);
       if (s.open) tint[(at + i) * 4 + 3] = s.open[i];
       kind[(at + i) * 4] = KINDS.indexOf(s.kind);

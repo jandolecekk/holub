@@ -1,9 +1,10 @@
 /** Clean roofs in the planes of the simple model, painted from straight above each plane. Chimneys and dormers stay photographed. */
 import type { Kind } from '../../src/city/near/format.ts';
-import { encode, evenOut, fillHoles, gainAt, linear, luma, plain } from './colour.ts';
+import { encode, evenOut, fillHoles, gainAt, linear, luma } from './colour.ts';
 import { at, over, type Face, type Roofs } from './plan.ts';
+import { chance, noise } from './masonry.ts';
 import { Mesh } from './solid.ts';
-import type { Out, Shot, Site, Vec3 } from './types.ts';
+import type { Out, Patch, Site, Vec3 } from './types.ts';
 import { wallLight, type Picture } from './windows.ts';
 
 const TEXEL = 0.09, PART = 22, HIGH = 0.7;
@@ -59,12 +60,12 @@ export async function buildRoof(site: Site, out: Out, f: Face, roofs: Roofs, gab
     out.cut(x, z, y - thick - 0.4, y + 0.12);
     if (most > high) standing.set(i, { y, up: most / Math.max(0.35, f.n[1]) }); else { out.cut(x, z, y, y + thick); out.stand(x, z, y); }
   });
-  chimneys(out, f, roofs, standing, quick, wide, tall, gables);
+  chimneys(out, f, roofs, standing, gables);
   return true;
 }
 
 /** What stands on a roof: low lumps go, slim blocks become clean chimneys, large dormers stay photographed. */
-function chimneys(out: Out, f: Face, roofs: Roofs, cells: Map<number, { y: number; up: number }>, quick: Shot, wide: number, tall: number, gables: Set<string>) {
+function chimneys(out: Out, f: Face, roofs: Roofs, cells: Map<number, { y: number; up: number }>, gables: Set<string>) {
   const place = (i: number): [number, number] => [roofs.x0 + ((i % roofs.columns) + 0.5) * roofs.cell, roofs.z0 + (Math.floor(i / roofs.columns) + 0.5) * roofs.cell], left = new Set(cells.keys());
   const across: Vec3 = [-f.right[2], 0, f.right[0]];
   while (left.size) {
@@ -79,23 +80,38 @@ function chimneys(out: Out, f: Face, roofs: Roofs, cells: Map<number, { y: numbe
     if (area > 7 || peak > 6) continue;
     const spread = (axis: Vec3) => { const v = group.map((i) => { const [x, z] = place(i); return x * axis[0] + z * axis[2]; }); return Math.max(...v) - Math.min(...v); }, sides = [spread(f.right), spread(across)];
     if (Math.max(...sides) > 3 || Math.min(...sides) > 1.8) continue;
-    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity, low = Infinity, sum = 0; const dots: Vec3[] = [];
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity, low = Infinity, sum = 0;
     for (const i of group) {
       const [x, z] = place(i), a = x * f.right[0] + z * f.right[2], b = x * across[0] + z * across[2], { y } = cells.get(i)!; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); low = Math.min(low, y); sum += y / group.length;
       out.cut(x, z, y, y + peak + 2.5);
-      const u = x * f.right[0] + y * f.right[1] + z * f.right[2] - f.u0, v = x * f.up[0] + y * f.up[1] + z * f.up[2] - f.v0, q = (Math.max(0, Math.min(quick.h - 1, quick.h - 1 - Math.floor((v / tall) * quick.h))) * quick.w + Math.max(0, Math.min(quick.w - 1, Math.floor((u / wide) * quick.w)))) * 3;
-      dots.push([linear[quick.rgb[q]], linear[quick.rgb[q + 1]], linear[quick.rgb[q + 2]]]);
     }
     // The cells reach a little past the block itself.
     const m = (a0 + a1) / 2, k = (b0 + b1) / 2, ra = Math.max(0.3, (a1 - a0 - 0.3) / 2), rb = Math.max(0.3, (b1 - b0 - 0.3) / 2), y1 = sum + peak, at_ = (a: number, b: number, y: number): Vec3 => [f.right[0] * a + across[0] * b, y, f.right[2] * a + across[2] * b];
-    dots.sort((a, b) => luma(a) - luma(b)); const seen = plain(dots[dots.length >> 1], [0, 0.6, 0]), colour = seen.map((v, c) => v * 0.45 + [0.17, 0.14, 0.115][c] * 0.55) as Vec3, mesh = new Mesh('plaster'), cap = colour.map((v) => v * 0.7) as Vec3;
-    const box = (x: number, z: number, y0: number, top: number, tint: Vec3) => {
-      for (const s of [1, -1]) { mesh.quad([at_(m - x, k + s * z, y0), at_(m + x, k + s * z, y0), at_(m + x, k + s * z, top), at_(m - x, k + s * z, top)], [across[0] * s, 0, across[2] * s], tint); mesh.quad([at_(m + s * x, k - z, y0), at_(m + s * x, k + z, y0), at_(m + s * x, k + z, top), at_(m + s * x, k - z, top)], [f.right[0] * s, 0, f.right[2] * s], tint); }
-      mesh.quad([at_(m - x, k - z, top), at_(m + x, k - z, top), at_(m + x, k + z, top), at_(m - x, k + z, top)], [0, 1, 0], tint);
+    const seed = Math.round(m * 7.3 + k * 131.7), picture = chimneyPicture(chance(seed, 1, 5) < 0.55), mesh = new Mesh('plaster'), slab = new Mesh('sandstone'), white: Vec3 = [1, 1, 1], stone: Vec3 = [0.15, 0.135, 0.115], slip = chance(seed, 2, 5) * 0.4;
+    const box = (to: Mesh, x: number, z: number, y0: number, top: number, tint: Vec3, uv?: (wide: number) => [number, number][]) => {
+      for (const s of [1, -1]) { to.quad([at_(m - x, k + s * z, y0), at_(m + x, k + s * z, y0), at_(m + x, k + s * z, top), at_(m - x, k + s * z, top)], [across[0] * s, 0, across[2] * s], tint, 255, uv?.(x * 2)); to.quad([at_(m + s * x, k - z, y0), at_(m + s * x, k + z, y0), at_(m + s * x, k + z, top), at_(m + s * x, k - z, top)], [f.right[0] * s, 0, f.right[2] * s], tint, 255, uv?.(z * 2)); }
+      if (!uv) for (const [y, up] of [[top, 1], [y0, -1]]) to.quad([at_(m - x, k - z, y), at_(m + x, k - z, y), at_(m + x, k + z, y), at_(m - x, k + z, y)], [0, up, 0], tint, up > 0 ? 255 : 130);
     };
-    box(ra, rb, low - 0.4, y1 - 0.12, colour); box(ra + 0.07, rb + 0.07, y1 - 0.12, y1, cap); mesh.hand(out);
+    const tall_ = y1 - 0.3 - low + 0.4, deep = Math.min(1, tall_ / CHIMNEY.high);
+    box(mesh, ra, rb, low - 0.4, y1 - 0.3, white, (w) => { const a = slip, b = Math.min(1, slip + w / CHIMNEY.wide); return [[a, deep], [b, deep], [b, 0], [a, 0]]; }); mesh.hand(out, picture);
+    // Slab, and the flues on top of it.
+    box(slab, ra + 0.08, rb + 0.08, y1 - 0.3, y1 - 0.18, stone); const flues = Math.max(1, Math.round(Math.max(ra, rb) / 0.4)); slab.hand(out);
+    const pots = new Mesh('metal'), long = ra > rb; for (let n = 0; n < flues; n++) { const c = ((n + 0.5) / flues - 0.5) * 2 * Math.max(ra, rb) * 0.85, [a, b] = long ? [m + c, k] : [m, k + c], r = 0.11; for (let i = 0; i < 6; i++) { const t = (i * Math.PI) / 3, u = t + Math.PI / 3, g = (v: number, y: number) => at_(a + r * Math.cos(v), b + r * Math.sin(v), y), h = t + Math.PI / 6, face = [0, 1, 2].map((q) => f.right[q] * Math.cos(h) + across[q] * Math.sin(h)) as Vec3; pots.quad([g(t, y1 - 0.18), g(u, y1 - 0.18), g(u, y1 + 0.12), g(t, y1 + 0.12)], face, [0.09, 0.055, 0.042]); } } pots.hand(out);
     const [cx, , cz] = at_(m, k, 0); out.stand(cx, cz, y1);
   }
+}
+
+const CHIMNEY = { wide: 3.4, high: 5 }, drawn = new Map<boolean, Patch>();
+/** Bricks or old plaster, sooty towards the top. One picture of each does for all chimneys. */
+function chimneyPicture(brick: boolean): Patch {
+  const old = drawn.get(brick); if (old) return old;
+  const T = 0.025, w = Math.round(CHIMNEY.wide / T), h = Math.round(CHIMNEY.high / T), rgb = new Uint8Array(w * h * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const u = x * T, v = y * T, course = Math.floor(v / 0.075), shift = course % 2 ? 0.125 : 0, part = Math.floor((u + shift) / 0.25), joint = brick && (y % 3 === 0 || Math.abs(((u + shift) / 0.25) % 1) < 0.08), soot = 0.62 + 0.38 * Math.min(1, v / 1.6 + (noise(u * 2, v * 1.5, 7) - 0.5) * 0.5), cloud = 0.8 + 0.4 * noise(u * 1.3, v * 0.9, 9), bare = !brick && noise(u * 1.1 + 4, v * 0.8, 12) > 0.74;
+    const c: Vec3 = joint ? [0.16, 0.145, 0.125] : brick || bare ? [0.15, 0.075, 0.052].map((q) => q * (0.7 + 0.6 * chance(part, course, 3))) as Vec3 : [0.21, 0.185, 0.15];
+    for (let k = 0; k < 3; k++) rgb[(y * w + x) * 3 + k] = encode(c[k] * soot * cloud);
+  }
+  const patch = { w, h, rgb }; drawn.set(brick, patch); return patch;
 }
 
 function kindOf(c: Vec3, up: number): Kind {

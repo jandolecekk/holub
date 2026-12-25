@@ -25,6 +25,8 @@ export interface Front {
   pipe: boolean;
   /** Shops built before this house, so that neighbours do not trade in the same things. */
   trade?: number;
+  /** Only a ground floor, up to `eave`: the storeys above are somebody else's. Keeps to quiet colours of paint. */
+  low?: boolean;
 }
 /** Walls and ceiling of the room behind a shop window, lit from inside. There is no pane in front, so the kind should not mirror. Plain glass until the game knows this kind. */
 export const SHOPGLASS = ((KINDS as readonly string[]).includes('shopglass') ? 'shopglass' : 'glass') as Kind;
@@ -111,7 +113,7 @@ export function buildFront(m: Mason, f: Front) {
   const trim = mix(pick(16) < 0.35 ? mix(STONE, f.colour, 0.25) : mix(f.colour, CREAM, 0.3 + 0.25 * pick(21)), f.colour, manner === 'baroque' ? 0.25 : 0), slip = pick(22) * 0.4;
   /** Weathered part in a colour. `f` makes it lighter or darker. */
   const weathered = (kind: Kind, c: Vec3, by = 1, open = 255): Look => ({ kind, open, paint: { patch: grime(), uv: (q) => [slip + (((q[0] - p.o[0]) * p.r[0] + (q[2] - p.o[2]) * p.r[2]) / Math.max(12, wide)) * 0.6, Math.max(0, Math.min(1, (eave + 1 - q[1]) / 26))], tint: bytes(c, by / 0.86) } });
-  const dressed = weathered('plaster', trim), edgeOf = weathered('plaster', trim, 1.14), dirty = weathered('plaster', trim, 0.72), stone = weathered('sandstone', mix(STONE, f.colour, 0.2), 0.78), paintWood = PAINTS[Math.floor(pick(5) * PAINTS.length)], wood: Look = { kind: 'wood', tint: bytes(paintWood), open: 190 };
+  const dressed = weathered('plaster', trim), edgeOf = weathered('plaster', trim, 1.14), dirty = weathered('plaster', trim, 0.72), stone = weathered('sandstone', mix(STONE, f.colour, 0.2), 0.78), paintWood = f.low ? PAINTS[[0, 1, 3, 5][Math.floor(pick(5) * 4)]] : PAINTS[Math.floor(pick(5) * PAINTS.length)], wood: Look = { kind: 'wood', tint: bytes(paintWood), open: 190 };
   const frames = pick(6) < 0.62 ? mix([0.33, 0.31, 0.27], [0.24, 0.21, 0.17], pick(23)) : pick(6) < 0.85 ? ([0.085, 0.045, 0.026] as Vec3) : ([0.05, 0.07, 0.06] as Vec3), frame: Look = { kind: 'wood', tint: bytes(frames), open: 200 };
   const plate = (l: number, y0: number, r: number, y1: number, d: number, look: Look) => { if (r - l > 0.005 && y1 - y0 > 0.005) m.face([on(p, l, y0, d), on(p, r, y0, d), on(p, r, y1, d), on(p, l, y1, d)], look); };
   /** Block on the wall: front, upper side, under side and, when asked for, its ends. */
@@ -192,10 +194,12 @@ export function buildFront(m: Mason, f: Front) {
   // Ledge over the ground floor, now and then another one higher up, and the main cornice.
   const line: P2[] = [on(p, 0.01, 0), on(p, wide - 0.01, 0)].map((q): P2 => [q[0], q[2]]);
   m.moulding(line, [[0, f.ground - 0.06], [0.05, f.ground - 0.03], [0.14, f.ground + 0.07], [0.14, f.ground + 0.13], [0, f.ground + 0.19]], dressed, false);
+  if (!f.low) {
   if (manner !== 'plain' && f.rows.length > 2) { const y = (f.rows[f.rows.length - 2].high + f.rows[f.rows.length - 1].low) / 2; if (f.rows[f.rows.length - 1].low - f.rows[f.rows.length - 2].high > 1) m.course(line, y - 0.08, 0.09, 0.16, dressed, false); }
   const deep = manner === 'plain' ? 0.34 : 0.48; m.moulding(line, [[0, eave - 0.62], [0.06, eave - 0.58], [0.08, eave - 0.42], [deep * 0.6, eave - 0.27], [deep * 0.9, eave - 0.22], [deep * 0.9, eave - 0.1], [deep, eave - 0.05], [deep, eave + 0.02], [0, eave + 0.05]], dressed, false);
   // Gutter and pipe.
   m.moulding(line, [[deep - 0.02, eave - 0.02], [deep + 0.1, eave - 0.01], [deep + 0.13, eave + 0.08], [deep, eave + 0.06]], { kind: 'copper', tint: [92, 84, 74] }, false);
+  }
   if (f.pipe) { const c = on(p, wide - 0.16, 0, 0.13), y0 = f.foot(wide) + 0.15; m.loft([{ path: ngon(c[0], c[2], 0.055, 5), y: y0 }, { path: ngon(c[0], c[2], 0.055, 5), y: eave - 0.5 }], { kind: 'copper', tint: [84, 74, 64], open: 215 }, false); for (let y = y0 + 1.6; y < eave - 1; y += 3.4) m.loft([{ path: ngon(c[0], c[2], 0.075, 5), y }, { path: ngon(c[0], c[2], 0.075, 5), y: y + 0.09 }], { kind: 'metal', tint: IRON }, false); }
 
   // Foot of the wall, between the openings.
@@ -252,7 +256,7 @@ export function buildFront(m: Mason, f: Front) {
   if (shops && pick(13) < 0.3 && wide > 4) { const a = pick(14) < 0.5 ? 0.5 : wide - 0.6, y = f.ground - 0.3, s: Vec3[] = Array.from({ length: 10 }, (_, i) => on(p, a, y - 0.36 + 0.26 * Math.sin((i * Math.PI) / 5), 0.5 + 0.26 * Math.cos((i * Math.PI) / 5))), look: Look = { kind: 'wood', tint: bytes(PAINTS[Math.floor(pick(15) * PAINTS.length)]) }; arm(a, y, 0.8); m.face(s, look); m.face([...s].reverse(), look); }
   // A lantern on an arm, one on every second house or so. It is off.
   if (f.entrance && wide > 5 && pick(17) < 0.5) {
-    const a = wide * (0.3 + 0.4 * pick(18)), y = f.ground + 0.42, free = f.axes.every((q) => Math.abs(q - a) > f.rows[0].half + 0.3) ? a : f.axes.length > 1 ? (f.axes[0] + f.axes[1]) / 2 : 0.35, c = on(p, free, 0, 0.75), box = (half: number, h: number) => ({ path: ngon(c[0], c[2], half, 6), y: h });
+    const a = wide * (0.3 + 0.4 * pick(18)), y = f.ground + 0.42, free = f.axes.every((q) => Math.abs(q - a) > (f.rows[0]?.half ?? 1.2) + 0.3) ? a : f.axes.length > 1 ? (f.axes[0] + f.axes[1]) / 2 : 0.35, c = on(p, free, 0, 0.75), box = (half: number, h: number) => ({ path: ngon(c[0], c[2], half, 6), y: h });
     arm(free, y, 0.78); m.loft([box(0.09, y - 0.62), box(0.15, y - 0.24)], { kind: 'glass', tint: [120, 112, 96], open: 220 }, false); m.loft([box(0.03, y - 0.7), box(0.1, y - 0.61)], iron, false); m.loft([box(0.18, y - 0.25), box(0.16, y - 0.2), box(0.04, y - 0.06), box(0.02, y)], iron);
   }
   return { windows: upper.length, doors: doors.length, shops };

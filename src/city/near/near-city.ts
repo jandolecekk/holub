@@ -266,7 +266,7 @@ export class NearCity extends THREE.Group {
       return { mesh, plain, fades };
     });
     this.stats.memory += e.bytes;
-    const x0 = cell.low[0], x1 = x0 + cell.size[0], z0 = cell.low[2], z1 = z0 + cell.size[2];
+    const [x0, x1, z0, z1] = cell.reach;
     e.over = (column, row) => x1 > column * CELL + 0.05 && x0 < (column + 1) * CELL - 0.05 && z1 > row * CELL + 0.05 && z0 < (row + 1) * CELL - 0.05;
   }
 

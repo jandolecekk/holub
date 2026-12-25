@@ -47,6 +47,8 @@ async function start() {
   camera.lookAt(...spot.look); camera.updateMatrixWorld();
   sunset.follow(camera.position, camera.position);
 
+  // As the game does: ends the start at the title view and takes over this camera.
+  await city.photo.settle(camera, () => renderer.render(scene, camera), 20, () => {});
   // Let the photographed city sharpen as far as the game would take it, then freeze it.
   const since = performance.now();
   for (let calm = 0; calm < 12 && performance.now() - since < 30000;) {

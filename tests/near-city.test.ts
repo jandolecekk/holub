@@ -244,3 +244,10 @@ test('new heights are stood on, and one still flies under a new bridge deck', ()
   assert.equal(after.surface(x, z - 2.6), before.surface(x, z - 2.6), '0 keeps the height of the photo');
   assert.equal(after.surface(x + 8, z), before.surface(x + 8, z));
 });
+
+test('a cell reaches only as far as its surfaces, however coarse the scale of its numbers', () => {
+  const wall: Surface = { kind: 'plaster', position: Float32Array.of(3, 0, 5, 40, 0, 5, 40, 12, 44), normal: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1), index: Uint32Array.of(0, 1, 2) };
+  const { reach, size } = prepare(unpack(pack({ column: 0, row: 0, surfaces: [wall], pages: [] }).buffer), [], 0, 0);
+  [3, 40, 5, 44].forEach((wanted, i) => assert.ok(Math.abs(reach[i] - wanted) < 0.01, `${reach}`));
+  assert.ok(size[0] > 100, 'the scale is the same for every cell');
+});
