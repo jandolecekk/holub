@@ -11,15 +11,15 @@ import vm from 'node:vm';
 import type { Kind } from '../../src/city/near/format.ts';
 import { simplify } from '../simplify.mjs';
 import { Mason } from './column.ts';
-import { clamp, groundAt, smooth } from './shadows.ts';
-import type { Build, Out, Vec3 } from './types.ts';
+import { clamp, groundAt, smooth, type Ground } from './shadows.ts';
+import type { Build, Out, Site, Vec3 } from './types.ts';
 
 type V2 = [number, number];
 interface Shape { position: number[]; deep: number[]; index: number[] }
 
 // --- Draped figures ----------------------------------------------------------------------------------------------------------
 
-export type FigureKind = 'veiled' | 'bishop' | 'monk';
+export type FigureKind = 'veiled' | 'bishop' | 'monk' | 'knight';
 export interface Figure { kind: FigureKind; seed: number; at: Vec3; height: number; facing: V2; tint: Vec3; stone: Kind }
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -55,6 +55,7 @@ const unit = (a: Vec3): Vec3 => { const l = Math.hypot(...a) || 1; return [a[0] 
 
 /** Height 1, feet at 0, looking along +z. The seed changes how the robe falls and which arm is raised. */
 function draped(kind: FigureKind, seed: number): Shape {
+  if (kind === 'knight') return knight();
   const c = new Clay(), sway = (y: number) => 0.022 * Math.sin(y * 3.4 + seed) - 0.022 * Math.sin(seed), hand = Math.sin(seed * 7) > 0 ? 1 : -1;
   const wide: V2[] = [[0, 0.185], [0.12, 0.165], [0.35, 0.15], [0.52, 0.142], [0.62, 0.125], [0.74, 0.148], [0.8, 0.138], [0.835, 0.075], [0.86, 0.036], [0.9, 0.032]];
   const thick: V2[] = [[0, 0.165], [0.12, 0.14], [0.35, 0.125], [0.52, 0.118], [0.62, 0.1], [0.74, 0.108], [0.8, 0.082], [0.835, 0.055], [0.86, 0.036], [0.9, 0.032]];
@@ -84,6 +85,22 @@ function draped(kind: FigureKind, seed: number): Shape {
   c.tube([[0.13 * s + x, 0.765, 0], [0.2 * s, 0.63, 0.04], [0.175 * s, 0.6, 0.125], [0.165 * s, 0.625, 0.155]], [0.044, 0.056, 0.048, 0.024], 7, 6); c.ball([0.165 * s, 0.64, 0.162], [0.02, 0.024, 0.018], 0.95, 6);
   if (kind === 'bishop') c.tube([[0.172 * s, 0, 0.165], [0.166 * s, 0.98, 0.163], [0.17 * s, 1.05, 0.165], [0.2 * s, 1.08, 0.168], [0.215 * s, 1.045, 0.168]], [0.009, 0.009, 0.01, 0.01, 0.006], 6);
   else c.skin(1, 4, (t, turn) => { const a = (turn + 0.125) * Math.PI * 2; return { p: [0.165 * s + Math.sign(Math.sin(a)) * 0.045, 0.615 + (Math.cos(a) > 0 ? 0.105 : 0), 0.15 + t * 0.035], deep: 0.85 }; });
+  return c;
+}
+
+/** A man in armour: tunic, helmet, shield at his side, sword upright. Only an outline, not a copy of a real figure. */
+function knight(): Shape {
+  const c = new Clay();
+  for (const s of [-1, 1]) { c.tube([[s * 0.075, 0, s > 0 ? 0.05 : -0.01], [s * 0.07, 0.25, 0.02], [s * 0.055, 0.47, 0]], [0.038, 0.045, 0.062], 5); c.ball([s * 0.08, 0.018, s > 0 ? 0.085 : 0.025], [0.032, 0.022, 0.07], 0.8, 5); }
+  const wide: V2[] = [[0.34, 0.155], [0.46, 0.13], [0.56, 0.105], [0.66, 0.135], [0.76, 0.15], [0.8, 0.12], [0.835, 0.045], [0.87, 0.036]], thick: V2[] = [[0.34, 0.125], [0.46, 0.105], [0.56, 0.085], [0.66, 0.112], [0.76, 0.1], [0.8, 0.075], [0.835, 0.042], [0.87, 0.036]];
+  c.skin(8, 12, (t, turn) => { const y = 0.34 + t * 0.53, a = turn * Math.PI * 2, skirt = clamp((0.54 - y) / 0.16, 0, 1), f = fold(a * 4 + 0.4) * skirt; return { p: [Math.sin(a) * (along(wide, y) + 0.016 * f), y, Math.cos(a) * (along(thick, y) + 0.016 * f)], deep: 0.75 + 0.25 * f }; });
+  c.ball([0, 0.915, 0.012], [0.05, 0.062, 0.058], 0.95, 7); c.tube([[0, 0.9, 0.066], [0, 0.93, 0.074], [0, 0.965, 0.045]], [0.012, 0.02, 0.01], 5); c.tube([[0, 0.955, 0.03], [0, 1, -0.012], [0, 0.96, -0.075], [0, 0.87, -0.1]], [0.012, 0.02, 0.026, 0.01], 5);
+  for (const s of [-1, 1]) c.ball([s * 0.148, 0.765, 0], [0.056, 0.05, 0.056], 0.9, 5);
+  c.tube([[-0.15, 0.75, 0], [-0.215, 0.62, 0.02], [-0.18, 0.6, 0.13]], [0.042, 0.038, 0.028], 5); c.ball([-0.178, 0.605, 0.145], [0.025, 0.03, 0.025], 0.9, 5);
+  c.tube([[-0.178, 0.5, 0.15], [-0.178, 1.12, 0.15]], [0.013, 0.005], 4); c.tube([[-0.24, 0.65, 0.15], [-0.116, 0.65, 0.15]], [0.01, 0.01], 4);
+  c.tube([[0.15, 0.75, 0], [0.215, 0.6, 0.01], [0.215, 0.47, 0.07]], [0.042, 0.038, 0.028], 5);
+  // The shield stands on the ground, pointed below and curved a little.
+  c.skin(4, 8, (t, turn) => { const y = 0.02 + t * 0.44, half = 0.115 * Math.min(1, Math.sqrt(t * 1.9 + 0.01)), a = turn * Math.PI * 2, u = Math.sin(a) * half * (t > 0.99 ? 0.96 : 1); return { p: [0.23 + u, y, 0.11 - (u / 0.115) ** 2 * 0.03 + Math.cos(a) * 0.012], deep: 0.95 }; });
   return c;
 }
 
@@ -187,11 +204,26 @@ async function readGlb(data: Buffer): Promise<{ position: Float32Array; index: U
 /** Old sandstone, black from the air of the city. Cooler than it looks by day, because the game lights it with an orange evening sun. */
 const STONE: Vec3 = [72, 76, 78], PEDESTAL: Vec3 = [78, 81, 83], FOOT = 2.35;
 
+/** Name on the map of the knight who stands on a pillar of his own beside the bridge. */
+export const KNIGHT = 'Bruncvík';
+/** Middle, size and top of that pillar, read from the photographed heights: the lump ends about 14.7 m high. */
+const PILLAR = { x: -313, z: -16.1, turn: 0.245, half: [1.55, 1.3], top: 12.1, tip: 14.8 };
+
+function pillar(site: Site, out: Out, g: Ground) {
+  const { x, z, turn, half: [u, v], top, tip } = PILLAR, foot = site.heights.ground(x, z) - 0.6, high = top - foot, stand = new Mason('sandstone', PEDESTAL);
+  stand.block(x, z, turn, u, v, foot, [[0.35, 0], [0.35, 1.4], [0.18, 1.6], [0.12, high - 2.6], [0.3, high - 2.3], [0.3, high - 2.05], [0.05, high - 1.9], [-0.35, high - 1.85], [-0.35, high - 0.35], [-0.18, high - 0.2], [-0.18, high - 0.05], [-0.3, high]]);
+  stand.give(out);
+  figure(out, { kind: 'knight', seed: 1, at: [x, top, z], height: tip - top, facing: [Math.sin(turn), -Math.cos(turn)], tint: STONE, stone: 'darkstone' });
+  for (let i = -3.75; i <= 3.75; i += 0.5) for (let j = -3.75; j <= 3.75; j += 0.5) if (Math.hypot(i, j) < 3.6 && !g.bridge(x + i, z + j)) out.cut(x + i, z + j, foot + 0.4, tip + 3);
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const a = Math.abs(i * Math.cos(turn) + j * Math.sin(turn)), b = Math.abs(j * Math.cos(turn) - i * Math.sin(turn)); if (!g.bridge(x + i, z + j) && !g.water(x + i, z + j)) out.stand(x + i, z + j, a < 0.6 && b < 0.6 ? tip : a < u + 0.2 && b < v + 0.2 ? top - 1.85 : g.height(x + i, z + j)); }
+}
+
 export const build: Build = async (site, out) => {
   let number = 0;
   for (const { at: [mx, mz], name } of site.map.points.statues) {
     if (!site.wanted(mx, mz)) continue;
     const g = await groundAt(site, mx, mz);
+    if (name === KNIGHT) { pillar(site, out, g); continue; }
     // Inwards is where most of the deck lies.
     let cx = 0, cz = 0, count = 0, close = Infinity;
     for (let i = -10; i <= 10; i += 0.5) for (let j = -10; j <= 10; j += 0.5) if (Math.hypot(i, j) < 10 && g.bridge(mx + i, mz + j)) { cx += i; cz += j; count++; close = Math.min(close, Math.hypot(i, j)); }

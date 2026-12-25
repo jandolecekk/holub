@@ -14,6 +14,8 @@ const MARGIN = 12, SIDE = CORE + MARGIN * 2, DOTS = SIDE * 8, CELLS = SIDE * 4, 
 const SUN = { azimuth: (94 * Math.PI) / 180, elevation: (34 * Math.PI) / 180 };
 /** How much brighter sunlit paving is than shaded, as measured at the same two places. Used where a square has too few edges of shadow of its own. */
 const GAIN = [8.4, 6.4, 5.2].map(Math.log);
+/** Usual brightness of setts on this scale before step 8, as a logarithm: comes out near 0.14 of the light. */
+const SETTS = Math.log(0.158);
 
 export interface Ground {
   /** Metres to the nearest open ground, at most 12. */
@@ -366,16 +368,24 @@ async function survey(site: Site, x0: number, z0: number): Promise<Found> {
   for (let i = 0; i < use.length; i++) if (toSpot[i] < 3.5) use[i] = 0;
   // Again in a soft view, where the stone is plain: blots of up to 4 m that are a little darker or lighter are what is left of people, stalls and shadows.
   const mild = blur(lum, use, DOTS, 3, 2).value, broader = blur(lum, use, DOTS, 28, 2).value, plain = blur(lum.map((v, i) => Math.min(1, (v - broader[i]) ** 2)), use, DOTS, 40, 1).value, blot = new Uint8Array(DOTS ** 2);
-  for (let i = 0; i < use.length; i++) if (use[i] && plain[i] < 0.075 && Math.abs(mild[i] - broader[i]) > 0.15) blot[i] = 1;
+  for (let i = 0; i < use.length; i++) if (use[i] && plain[i] < 0.075 && Math.abs(mild[i] - broader[i]) > (bridge[cellOf(i)] ? 0.08 : 0.15)) blot[i] = 1;
   for (const group of groups(blot, DOTS, 1)) if (group.length * dot * dot > 16) for (const i of group) blot[i] = 0;
   const toBlot = distance(blot, DOTS);
   for (let i = 0; i < use.length; i++) if (toBlot[i] < 4) use[i] = 0;
   // Scraps of ground seen between tables or under a roof tell nothing about the pavement around them.
   for (const group of groups(Uint8Array.from(use), DOTS, 1)) if (group.length * dot * dot < 8) for (const i of group) use[i] = 0;
+  // Corners that saw neither sun nor much sky come out of the shade too dark. They are lifted towards the paving around them.
+  const region = blur(lum, use, DOTS, 80, 2).value;
+  for (let i = 0; i < use.length; i++) if (use[i] && broader[i] < region[i] - 0.06 && shade[cellOf(i)] > 0.7) { const k = Math.exp(region[i] - 0.06 - broader[i]); for (let j = 0; j < 3; j++) color[i * 3 + j] *= k; }
   // The roadway of a bridge is one kind of stone all along: broad differences are old light, near towers above all.
   const bed = blur(lum, use, DOTS, 20, 2), all: number[] = [];
   for (let i = 0; i < use.length; i += 11) if (use[i] && bridge[cellOf(i)]) all.push(lum[i]);
   if (all.length > 500) { all.sort((a, b) => a - b); const usual = all[Math.floor(all.length * 0.55)]; for (let i = 0; i < use.length; i++) if (use[i] && bridge[cellOf(i)] && bed.weight[i] > 0.02) { const k = Math.exp(clamp(usual - bed.value[i], -0.7, 0.9) * 0.9); for (let j = 0; j < 3; j++) color[i * 3 + j] *= k; } }
+  // Streets between high houses lay in deep shade from end to end, with no sunlit stone beside them to compare with; where the heights promise sun but the photo is dark, the photo is right. They get the usual tone of setts (an estimate, `SETTS`), and only what is smaller than a few metres stays of the photo.
+  const middle = extreme(toHouse.map((d) => Math.min(d, 99)), CELLS, Math.round(10 / cell), 1), gloom = blur(Float32Array.from(flag, (f, c) => (f || still[c] < SETTS - 1 ? 1 : 0)), weight, CELLS, R, 2).value, narrow = blur(middle.map((d, c) => (1 - smooth(7, 9, d * cell)) * smooth(0.6, 0.85, gloom[c])), weight, CELLS, 4, 2).value;
+  for (let i = 0; i < lum.length; i++) if (use[i]) lum[i] = Math.log(Math.max(1e-4, 0.25 * color[i * 3] + 0.6 * color[i * 3 + 1] + 0.15 * color[i * 3 + 2]));
+  const street = blur(lum, use, DOTS, 14, 2).value;
+  for (let i = 0; i < use.length; i++) if (use[i]) { const s = narrow[cellOf(i)]; if (s < 0.01) continue; const k = Math.exp(s * (SETTS + clamp((lum[i] - street[i]) * 0.8, -0.5, 0.4) - lum[i])); for (let j = 0; j < 3; j++) color[i * 3 + j] *= k; }
   const clean = repair(color, use, plain);
 
   // 8. From photographed brightness to reflectance. The scale is an estimate: ordinary setts come out near 0.12, light mosaic near 0.3.

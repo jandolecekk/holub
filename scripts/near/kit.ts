@@ -2,8 +2,9 @@
  * Invented house fronts in the manner of the old town, for streets the aerial photo cannot see into. Every house is put together from
  * the same parts by its seed: windows with stone frames, portals, shop fronts, cornices, pipes. None of them copies a real house.
  */
+import { KINDS, type Kind } from '../../src/city/near/format.ts';
 import type { Patch, Vec3 } from './types.ts';
-import { aged, chance, inset, ngon, noise, on, square, toBytes, type Hole, type Look, type Mason, type P2, type Plane, type RGB } from './masonry.ts';
+import { chance, inset, ngon, noise, on, square, toBytes, type Hole, type Look, type Mason, type P2, type Plane, type RGB } from './masonry.ts';
 
 export interface Row { low: number; high: number; half: number }
 export interface Front {
@@ -22,12 +23,18 @@ export interface Front {
   /** No portal on the second front of a corner house. */
   entrance: boolean;
   pipe: boolean;
+  /** Shops built before this house, so that neighbours do not trade in the same things. */
+  trade?: number;
 }
+/** Walls and ceiling of the room behind a shop window, lit from inside. There is no pane in front, so the kind should not mirror. Plain glass until the game knows this kind. */
+export const SHOPGLASS = ((KINDS as readonly string[]).includes('shopglass') ? 'shopglass' : 'glass') as Kind;
+/** Its colour; also marks these surfaces while they are plain glass. */
+export const SHOPLIGHT: RGB = [92, 67, 43];
 type Manner = 'plain' | 'framed' | 'baroque';
 
 const bytes = (c: ArrayLike<number>, f = 1): RGB => [toBytes(c[0] * f), toBytes(c[1] * f), toBytes(c[2] * f)];
 const mix = (a: Vec3, b: Vec3, t: number): Vec3 => [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * t) as Vec3;
-const STONE: Vec3 = [0.3, 0.27, 0.225], CREAM: Vec3 = [0.5, 0.45, 0.365], IRON: RGB = [38, 38, 40];
+const STONE: Vec3 = [0.3, 0.27, 0.225], CREAM: Vec3 = [0.42, 0.375, 0.3], IRON: RGB = [38, 38, 40];
 /** Painted wood of shops and doors: bottle green, brown, oxblood, near black, oak, grey blue. */
 const PAINTS: Vec3[] = [[0.02, 0.045, 0.032], [0.07, 0.037, 0.02], [0.08, 0.018, 0.015], [0.018, 0.018, 0.02], [0.13, 0.075, 0.036], [0.05, 0.065, 0.08]];
 /** Only kinds of trade, no names. */
@@ -39,32 +46,73 @@ export function bow(c: number, half: number, low: number, spring: number, rise: 
 }
 const topOf = (h: Hole) => Math.max(...h.ring.map((p) => p[1]));
 
+/** Water that ran down once: where it starts, how far it got, how wide and how dark it is. */
+interface Drip { a: number; y: number; long: number; wide: number; dark: number }
+/** Starts at random places under a ledge. Most are short, a few long; many places stay clean. */
+function dripsFrom(l: number, r: number, y: number, each: number, longest: number, seed: number): Drip[] {
+  return Array.from({ length: Math.ceil((r - l) / each) }, (_, i) => { const u = (q: number) => chance(i, q + Math.round(y * 10), seed), t = u(1); return { a: l + (r - l) * u(2), y, long: 0.15 + longest * t * t * t, wide: 0.03 + 0.11 * u(3), dark: u(4) < 0.35 ? 0 : 0.1 + 0.26 * u(5) }; }).filter((d) => d.dark > 0);
+}
+/** How much light the drips take at a place: they fade downwards, wander a little and have soft sides. */
+function wet(drips: Drip[], a: number, y: number, texel: number, seed: number): number {
+  let t = 1;
+  for (const d of drips) { const down = d.y - y; if (down < 0 || down > d.long) continue; const side = Math.abs(a - d.a - (noise(down * 1.3, d.a * 3, seed) - 0.5) * 0.12), half = d.wide * (0.6 + 0.4 * noise(down * 2, d.a, seed + 1)) + texel * 0.5; if (side < half) t *= 1 - d.dark * (1 - down / d.long) * (1 - side / half); }
+  return t;
+}
+/** Clouds, grain and mended places, without any direction. */
+function patina(a: number, y: number, c: number, r: number, seed: number): number { return 1 + (noise(a * 0.35, y * 0.4, seed + 20) - 0.5) * 0.3 + (noise(a * 1.4, y * 1.2, seed + 11) - 0.5) * 0.16 + (noise(a * 5, y * 5, seed + 13) - 0.5) * 0.08 + (chance(c, r, seed) - 0.5) * 0.05; }
+
 /** One small picture per house: its plaster with what rain, splashes and repairs did to it, and the joints of a rusticated ground floor. */
-export function plaster(f: Front, base: number, field: Vec3, below: Vec3, rustic: boolean, sills: P2[]): Patch {
+export function plaster(f: Front, base: number, field: Vec3, below: Vec3, rustic: boolean, sills: { l: number; r: number; y: number }[]): Patch {
   const texel = Math.max(0.07, f.wide / 420), w = Math.round(f.wide / texel), h = Math.round((f.eave - base) / texel), rgb = new Uint8Array(w * h * 3), { seed } = f;
-  const age = { ledges: [f.eave - 0.55, f.ground - 0.05], blocks: 0, dirt: 0.42, rain: 0.34, seed };
-  // A few repaired places, slightly lighter or darker, with soft edges.
-  const mends = Array.from({ length: 5 }, (_, i) => ({ a: chance(i, 1, seed) * f.wide, y: base + chance(i, 2, seed) * (f.eave - base), ra: 0.5 + chance(i, 3, seed) * 1.6, ry: 0.4 + chance(i, 4, seed) * 1.1, by: (chance(i, 5, seed) - 0.45) * 0.22 }));
+  const mends = Array.from({ length: 6 }, (_, i) => ({ a: chance(i, 1, seed) * f.wide, y: base + chance(i, 2, seed) * (f.eave - base), ra: 0.4 + chance(i, 3, seed) * 1.5, ry: 0.3 + chance(i, 4, seed) * 1.0, by: (chance(i, 5, seed) - 0.45) * 0.2 }));
+  const drips = [...dripsFrom(0, f.wide, f.eave - 0.55, 0.42, 3.2, seed), ...dripsFrom(0, f.wide, f.ground - 0.03, 0.5, 1.5, seed + 1), ...sills.flatMap(({ l, r, y }, i) => [...dripsFrom(l, r, y, 0.4, 1.3, seed + 2 + i), ...[l + 0.03, r - 0.03].filter((_, k) => chance(i, 8 + k, seed) < 0.6).map((a, k): Drip => ({ a, y, long: 0.3 + 1.2 * chance(i, 10 + k, seed), wide: 0.06, dark: 0.3 }))])];
+  const near: Drip[][] = Array.from({ length: Math.ceil(f.wide) + 1 }, () => []); for (const d of drips) for (let k = Math.max(0, Math.floor(d.a - 0.3)); k <= Math.min(near.length - 1, d.a + 0.3); k++) near[k].push(d);
   for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
-    const a = (c + 0.5) * texel, y = f.eave - (r + 0.5) * texel, up = y - f.foot(a), low = y < f.ground; let t = aged(a, y, texel, age);
-    t *= 1 + (noise(a * 1.1, y * 0.9, seed + 11) - 0.5) * 0.16 + (chance(c, r, seed) - 0.5) * 0.05;
-    for (const m of mends) { const d = Math.max(Math.abs(a - m.a) / m.ra, Math.abs(y - m.y) / m.ry); if (d < 1) t *= 1 + m.by * Math.min(1, (1 - d) * 6); }
-    // Streaks where water leaves the ends of a window sill.
-    for (const [s, v] of sills) { const d = v - y; if (d > 0 && d < 1.6 && Math.abs(a - s) < 0.16) t *= 1 - 0.3 * (1 - d / 1.6) * (1 - Math.abs(a - s) / 0.16) * (0.4 + noise(a * 9, v, seed)); }
-    // Splashed dirt and damp at the foot.
-    t *= 1 - 0.45 * Math.max(0, 1 - up / (0.7 + 0.9 * noise(a * 0.9, 0, seed + 12)));
-    if (low && rustic && up > 0.7) { const k = (y - f.ground + 40) / 0.46, row = Math.floor(k), q = a / 0.95 + (row % 2) * 0.5; if ((k - row) * 0.46 < texel) t *= 0.55; else if ((q - Math.floor(q)) * 0.95 < texel) t *= 0.68; }
-    const own = low ? below : field; for (let k = 0; k < 3; k++) rgb[(r * w + c) * 3 + k] = toBytes(own[k] * Math.max(0.25, t) * (k === 2 ? 1 - 0.06 * (1 - Math.min(1, t)) : 1));
+    const a = (c + 0.5) * texel, y = f.eave - (r + 0.5) * texel, up = y - f.foot(a), low = y < f.ground; let t = patina(a, y, c, r, seed) * wet(near[Math.floor(a)], a, y, texel, seed);
+    for (const m of mends) { const d = Math.max(Math.abs(a - m.a) / m.ra, Math.abs(y - m.y) / m.ry) + (noise(a * 3, y * 3, seed + 9) - 0.5) * 0.35; if (d < 1) t *= 1 + m.by * Math.min(1, (1 - d) * 6); }
+    // Soot just under the ledges, dirt right under the sills, splashes and damp at the foot.
+    for (const l of [f.eave - 0.55, f.ground - 0.03]) { const d = l - y; if (d > 0 && d < 0.7) t *= 1 - 0.3 * (1 - d / 0.7) * (0.3 + 0.7 * noise(a * 1.7, l, seed + 5)); }
+    for (const q of sills) { const d = q.y - y; if (d > 0 && d < 0.4 && a > q.l - 0.05 && a < q.r + 0.05) t *= 1 - 0.28 * (1 - d / 0.4) * (0.3 + 0.7 * noise(a * 4, q.y, seed + 6)); }
+    t *= 1 - 0.45 * Math.max(0, 1 - up / (0.35 + 1.3 * noise(a * 0.9, 0, seed + 12)));
+    if (low && rustic && up > 0.7) { const k = (y - f.ground + 40) / 0.46, row = Math.floor(k), q = a / 0.95 + (row % 2) * 0.5; if ((k - row) * 0.46 < texel) t *= 0.62; else if ((q - Math.floor(q)) * 0.95 < texel) t *= 0.72; t *= 1 + (chance(row, Math.floor(q), seed) - 0.5) * 0.12; }
+    const own = low ? below : field; for (let k = 0; k < 3; k++) rgb[(r * w + c) * 3 + k] = toBytes(own[k] * Math.max(0.25, t) * (k === 2 ? 1 - 0.08 * (1 - Math.min(1, t)) : 1));
   }
   return { w, h, rgb };
 }
 
+/** Weather for everything that stands out of the wall, shared by all houses; its colour comes as a tint. Bright places are 0.95 at most. */
+let grimeOnce: Patch | null = null;
+function grime(): Patch {
+  if (grimeOnce) return grimeOnce;
+  const texel = 0.06, w = 200, h = 300, rgb = new Uint8Array(w * h * 3), drips = Array.from({ length: 9 }, (_, i) => dripsFrom(0, w * texel, h * texel - i * 2, 0.45, 1.2, 60 + i)).flat();
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const a = (c + 0.5) * texel, y = (h - r - 0.5) * texel, spot = noise(a * 2.3, y * 2.3, 71), t = 0.86 * patina(a, y, c, r, 70) * wet(drips, a, y, texel, 70) * (spot > 0.72 ? 1 - (spot - 0.72) * 1.4 : 1); rgb.fill(toBytes(Math.min(0.95, t)), (r * w + c) * 3, (r * w + c) * 3 + 3); }
+  return grimeOnce = { w, h, rgb };
+}
+
+/** Old outer walls nobody dressed up: party walls and backs. Drips from the top, patches where plaster fell off, bricked-up places. A tint gives the colour. */
+let backOnce: Patch | null = null;
+export const BACK = { wide: 16, high: 20 };
+export function backWall(): Patch {
+  if (backOnce) return backOnce;
+  const texel = 0.08, w = Math.round(BACK.wide / texel), h = Math.round(BACK.high / texel), rgb = new Uint8Array(w * h * 3), drips = dripsFrom(0, BACK.wide, BACK.high - 0.1, 0.3, 5, 81);
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+    const a = (c + 0.5) * texel, y = BACK.high - (r + 0.5) * texel, bare = noise(a * 0.55, y * 0.55, 83) + (noise(a * 3, y * 3, 84) - 0.5) * 0.25; let t = 0.8 * patina(a, y, c, r, 82) * wet(drips, a, y, texel, 82) * (1 - 0.35 * Math.max(0, 1 - (BACK.high - y) / 0.8) * noise(a * 1.5, 0, 85)), red = 0;
+    if (bare > 0.81) { const row = Math.floor(y / 0.16), joint = y - row * 0.16 < 0.05; t *= joint ? 0.8 : 0.62 + 0.2 * chance(row, Math.floor(a / 0.3 + (row % 2) * 0.5), 86); red = joint ? 0.1 : 0.4; } else if (bare > 0.78) t *= 0.85;
+    const v = Math.max(0.12, Math.min(0.95, t)); for (let k = 0; k < 3; k++) rgb[(r * w + c) * 3 + k] = toBytes(v * (1 - red * [0, 0.35, 0.55][k]));
+  }
+  return backOnce = { w, h, rgb };
+}
+
 /** Builds one front. Heights are world metres, places along the wall are metres from its left end. */
 export function buildFront(m: Mason, f: Front) {
-  const { plane: p, wide, eave, seed } = f, pick = (n: number) => chance(n, 77, seed), manner: Manner = pick(1) < 0.3 ? 'plain' : pick(1) < 0.65 ? 'framed' : 'baroque', rustic = pick(2) < 0.45, round = pick(3) < 0.62;
-  const base = Math.min(f.foot(0), f.foot(wide)) - 0.5, light = f.colour[1] > 0.3, trim = manner === 'plain' ? STONE : mix(f.colour, CREAM, (light ? 0.4 : 0.5) + 0.2 * pick(16)), below = rustic ? mix(f.colour, STONE, 0.55) : pick(4) < 0.4 ? mix(f.colour, STONE, 0.35) : f.colour;
-  const dressed: Look = { kind: 'plaster', tint: bytes(trim) }, stone: Look = { kind: 'sandstone', tint: bytes(mix(STONE, f.colour, 0.2), 0.85) }, paintWood = PAINTS[Math.floor(pick(5) * PAINTS.length)], wood: Look = { kind: 'wood', tint: bytes(paintWood), open: 190 };
-  const frames = pick(6) < 0.7 ? ([0.36, 0.34, 0.3] as Vec3) : ([0.085, 0.045, 0.026] as Vec3), frame: Look = { kind: 'wood', tint: bytes(frames), open: 200 };
+  const { plane: p, wide, eave, seed } = f, pick = (n: number) => chance(n, 77, seed), manner: Manner = pick(1) < 0.36 ? 'plain' : pick(1) < 0.72 ? 'framed' : 'baroque', rustic = pick(2) < 0.45, round = pick(3) < 0.62;
+  const base = Math.min(f.foot(0), f.foot(wide)) - 0.5, below = rustic ? mix(f.colour, STONE, 0.55) : pick(4) < 0.4 ? mix(f.colour, STONE, 0.35) : f.colour;
+  // Frames are painted plaster near the colour of the wall, or weathered stone.
+  const trim = mix(pick(16) < 0.35 ? mix(STONE, f.colour, 0.25) : mix(f.colour, CREAM, 0.3 + 0.25 * pick(21)), f.colour, manner === 'baroque' ? 0.25 : 0), slip = pick(22) * 0.4;
+  /** Weathered part in a colour. `f` makes it lighter or darker. */
+  const weathered = (kind: Kind, c: Vec3, by = 1, open = 255): Look => ({ kind, open, paint: { patch: grime(), uv: (q) => [slip + (((q[0] - p.o[0]) * p.r[0] + (q[2] - p.o[2]) * p.r[2]) / Math.max(12, wide)) * 0.6, Math.max(0, Math.min(1, (eave + 1 - q[1]) / 26))], tint: bytes(c, by / 0.86) } });
+  const dressed = weathered('plaster', trim), edgeOf = weathered('plaster', trim, 1.14), dirty = weathered('plaster', trim, 0.72), stone = weathered('sandstone', mix(STONE, f.colour, 0.2), 0.78), paintWood = PAINTS[Math.floor(pick(5) * PAINTS.length)], wood: Look = { kind: 'wood', tint: bytes(paintWood), open: 190 };
+  const frames = pick(6) < 0.62 ? mix([0.33, 0.31, 0.27], [0.24, 0.21, 0.17], pick(23)) : pick(6) < 0.85 ? ([0.085, 0.045, 0.026] as Vec3) : ([0.05, 0.07, 0.06] as Vec3), frame: Look = { kind: 'wood', tint: bytes(frames), open: 200 };
   const plate = (l: number, y0: number, r: number, y1: number, d: number, look: Look) => { if (r - l > 0.005 && y1 - y0 > 0.005) m.face([on(p, l, y0, d), on(p, r, y0, d), on(p, r, y1, d), on(p, l, y1, d)], look); };
   /** Block on the wall: front, upper side, under side and, when asked for, its ends. */
   const block = (l: number, y0: number, r: number, y1: number, d: number, look: Look, ends = true, back = 0) => {
@@ -73,51 +121,73 @@ export function buildFront(m: Mason, f: Front) {
   };
   const chain = (h: Hole, d: number) => [...h.ring.slice(1), h.ring[0]].map(([a, y]) => on(p, a, y, d));
   /** Flat stone frame around an opening, open below. */
-  const border = (h: Hole, wideness: number, d: number, look: Look) => { const o = inset(h, -wideness, 0); m.rings(chain(o, 0), chain(o, d), look, false); m.rings(chain(o, d), chain(h, d), look, false); m.rings(chain(h, d), chain(h, 0), look, false); };
+  const border = (h: Hole, wideness: number, d: number, look: Look) => { const o = inset(h, -wideness, 0); m.rings(chain(o, 0), chain(o, d), look === dressed ? edgeOf : look, false); m.rings(chain(o, d), chain(h, d), look, false); m.rings(chain(h, d), chain(h, 0), look, false); };
   const sides = (h: Hole, deep: number, look: Look, inner = 140, floor = false) => { const at0 = p.o, n = p.n; m.rings(chain(h, 0), chain(h, -deep), { ...look, open: (q) => 225 - (225 - inner) * Math.min(1, -((q[0] - at0[0]) * n[0] + (q[2] - at0[2]) * n[2]) / deep) }, floor); };
 
   // Openings of the ground floor stand under the windows above, joined where those are close together.
-  const holes: Hole[] = [], doors: { hole: Hole; what: 'portal' | 'shop' | 'passage' | 'small' }[] = [], clearTop = (a: number) => Math.min(f.ground - 0.62, f.foot(a) + 3.35);
+  const holes: Hole[] = [], doors: { hole: Hole; what: 'portal' | 'shop' | 'passage' | 'small' }[] = [], clearTop = (a: number) => Math.min(f.ground - 0.5, f.foot(a) + 3.6);
   const spots: number[] = []; for (const a of f.axes) if (!spots.length || a - spots[spots.length - 1] > 2.35) spots.push(a);
   if (!spots.length && wide > 2.4) spots.push(wide / 2);
   const gate = f.entrance && wide > 3.4 ? Math.floor(pick(7) * spots.length) : -1;
   spots.forEach((a, i) => {
-    const room = Math.min(a, wide - a, i ? (a - spots[i - 1]) / 2 : 9, i < spots.length - 1 ? (spots[i + 1] - a) / 2 : 9) - 0.32, top = clearTop(a), foot = f.foot(a); if (room < 0.42 || top - foot < 1.9) return;
-    const what = i === gate ? (wide > 9 && pick(8) < 0.3 ? 'passage' : 'portal') : room > 0.75 && pick(20 + i) < 0.8 ? 'shop' : 'small', half = Math.min(room, what === 'passage' ? 1.35 : what === 'portal' ? 0.95 : what === 'shop' ? 1.3 : 0.5);
+    const room = Math.min(a, wide - a, i ? (a - spots[i - 1]) / 2 : 9, i < spots.length - 1 ? (spots[i + 1] - a) / 2 : 9) - 0.26, top = clearTop(a), foot = f.foot(a); if (room < 0.42 || top - foot < 1.9) return;
+    const what = i === gate ? (wide > 9 && pick(8) < 0.3 ? 'passage' : 'portal') : room > 0.75 && pick(60 + i) < 0.8 ? 'shop' : 'small', half = Math.min(room, what === 'passage' ? 1.35 : what === 'portal' ? 0.95 : what === 'shop' ? 1.75 : 0.5);
     const low = what === 'small' ? foot + 1.05 : base, curved = what !== 'small' && round, rise = curved ? Math.min(half, 0.95) * (pick(9) < 0.5 ? 1 : 0.6) : 0, high = what === 'small' ? Math.min(top, foot + 2.6) : top;
     const hole = curved ? bow(a, half, low, high - rise, rise) : square(a, half, low, high); holes.push(hole); doors.push({ hole, what });
   });
 
   // Upper windows. The storey above the ground floor is the finest one and gets the richest hoods.
   const upper: { a: number; row: number; hole: Hole }[] = [];
-  f.rows.forEach((r, row) => { const curved = manner === 'baroque' && row === f.rows.length - 1 && pick(10) < 0.4; for (const a of f.axes) { const hole = curved ? bow(a, r.half, r.low, r.high - r.half * 0.35, r.half * 0.35, 6) : square(a, r.half, r.low, r.high); upper.push({ a, row, hole }); holes.push(hole); } });
-  const patch = plaster(f, base, f.colour, below, rustic, upper.flatMap(({ a, hole }) => [[a - f.rows[0].half - 0.14, hole.low], [a + f.rows[0].half + 0.14, hole.low]] as P2[]));
+  f.rows.forEach((r, row) => { const curved = row === f.rows.length - 1 && pick(10) < (manner === 'baroque' ? 0.4 : 0.22); for (const a of f.axes) { const hole = curved ? bow(a, r.half, r.low, r.high - r.half * 0.35, r.half * 0.35, 6) : square(a, r.half, r.low, r.high); upper.push({ a, row, hole }); holes.push(hole); } });
+  const patch = plaster(f, base, f.colour, below, rustic, upper.map(({ a, row, hole }) => ({ l: a - f.rows[row].half - 0.16, r: a + f.rows[row].half + 0.16, y: hole.low - 0.08 })));
   const wallPaint = { patch, uv: (q: Vec3): P2 => [((q[0] - p.o[0]) * p.r[0] + (q[2] - p.o[2]) * p.r[2]) / wide, (eave - q[1]) / (eave - base)] };
   const sky = (q: Vec3) => 165 + 85 * Math.min(1, Math.max(0, (q[1] - base) / 5)), field: Look = { kind: 'plaster', paint: wallPaint, open: sky };
   m.wall(p, 0, wide, base, eave, holes, field, [], [base + 2, base + 5]);
 
-  const edge = manner === 'plain' ? 0.13 : 0.17, order = pick(11) < 0.5;
+  const edge = 0.12 + 0.06 * pick(24), thick = 0.025 + 0.015 * pick(25), order = pick(11) < 0.5, sash = -(0.09 + 0.13 * pick(26)), bars = pick(27), blinds = pick(28) < 0.4, tight = Math.min(...f.axes.slice(1).map((a, i) => a - f.axes[i]), 9) / 2 - (f.rows[0]?.half ?? 0.5) - edge;
+  // About every third house has shutters, where they fit between the windows.
+  const shutters = manner !== 'baroque' && pick(29) < 0.42 && tight > 0.42, leafColour = [[0.05, 0.085, 0.06], [0.1, 0.06, 0.035], [0.12, 0.13, 0.125], [0.06, 0.08, 0.1]][Math.floor(pick(30) * 4)] as Vec3; let boxes = 0;
   for (const { a, row, hole } of upper) {
-    const r = f.rows[row], top = topOf(hole), n = a * 31 + row * 7; sides(hole, 0.17, dressed, 140, true);
-    // Curtains or a dark room behind the glass.
-    const lot = chance(Math.round(n * 10), 5, seed), room: RGB = lot < 0.3 ? [92, 86, 76] : lot < 0.42 ? [58, 48, 40] : [32, 34, 37]; m.fill(p, hole, -0.17, { kind: 'glass', tint: room, open: 200 });
-    const rim = inset(hole, 0.07); m.rings(hole.ring.map((q) => on(p, q[0], q[1], -0.13)), rim.ring.map((q) => on(p, q[0], q[1], -0.13)), frame);
-    const cross = r.low + (r.high - r.low) * (r.high - r.low > 1.35 ? 0.68 : 0.62); plate(a - 0.04, rim.low, a + 0.04, top - 0.06, -0.125, frame); if (r.high - r.low > 1.1) plate(a - r.half + 0.07, cross - 0.04, a + r.half - 0.07, cross + 0.04, -0.12, frame);
-    if (r.high - r.low > 1.5) plate(a - r.half + 0.07, (rim.low + cross) / 2 - 0.016, a + r.half - 0.07, (rim.low + cross) / 2 + 0.016, -0.128, frame);
-    border(hole, edge, 0.045, dressed); block(a - r.half - edge - 0.05, r.low - 0.11, a + r.half + edge + 0.05, r.low, 0.13, dressed);
+    const r = f.rows[row], top = topOf(hole), curved = hole.ring.length > 4, u = (q: number) => chance(Math.round(a * 20) + q * 131, row + 3, seed); sides(hole, 0.01 - sash + 0.05, dressed, 140, true);
+    // Mostly dark behind the glass, sometimes with a trace of a lit room further in.
+    const lit = u(1) < 0.12; m.fill(p, hole, sash - 0.05, { kind: 'glass', tint: lit ? [74, 54, 34] : u(1) < 0.3 ? [40, 40, 42] : [22, 24, 27], open: 200 });
+    const cloth = (l: number, y0: number, q: number, y1: number, c: Vec3) => plate(l, y0, q, y1, sash - 0.035, { kind: 'cloth', tint: bytes(c), open: 150 }), pale: Vec3 = mix([0.36, 0.33, 0.28], [0.3, 0.22, 0.15], u(2)), l = a - r.half, q = a + r.half, spring = curved ? hole.ring[2][1] : top, high = spring - hole.low, inside = u(3);
+    if (blinds && inside < 0.45) cloth(l, spring - high * (0.2 + 0.75 * u(4)), q, spring, pale);
+    else if (inside < 0.35) { const w = r.half * (0.25 + 0.35 * u(4)); cloth(l, hole.low, l + w, spring, pale); cloth(q - w * (0.7 + 0.5 * u(5)), hole.low, q, spring, pale); }
+    else if (inside < 0.5) cloth(l, hole.low, q, hole.low + high * (0.35 + 0.15 * u(4)), pale);
+    else if (inside < 0.56) cloth(l, hole.low, q, spring, mix(pale, [0.2, 0.17, 0.13], 0.4));
+    const rim = inset(hole, 0.06); m.rings(hole.ring.map((t) => on(p, t[0], t[1], sash)), rim.ring.map((t) => on(p, t[0], t[1], sash)), frame);
+    const tall = r.high - r.low, cross = r.low + tall * (tall > 1.35 ? 0.68 : 0.62), wing = !curved && u(6) < 0.07 ? (u(7) < 0.5 ? -1 : 1) : 0;
+    plate(a - 0.035, rim.low, a + 0.035, top - 0.05, sash + 0.006, frame); if (tall > 1.1) plate(l + 0.06, cross - 0.035, q - 0.06, cross + 0.035, sash + 0.01, frame);
+    if (tall > 1.4 && bars < 0.7) for (const t of bars < 0.35 ? [0.5] : [0.34, 0.67]) plate(l + 0.06, rim.low + (cross - rim.low) * t - 0.013, q - 0.06, rim.low + (cross - rim.low) * t + 0.013, sash + 0.003, frame);
+    if (wing) {
+      // One wing stands open to the street: dark room behind it, the leaf itself seen from both sides.
+      const x0 = wing < 0 ? l + 0.06 : a + 0.035, x1 = wing < 0 ? a - 0.035 : q - 0.06, y0 = rim.low, y1 = cross - 0.035, long = x1 - x0, turn = 0.9 + 0.7 * u(8), hinge = wing < 0 ? x0 : x1, far = hinge + (wing < 0 ? 1 : -1) * long * Math.cos(turn), out = long * Math.sin(turn);
+      plate(x0, y0, x1, y1, sash + 0.012, { kind: 'cloth', tint: [16, 15, 14], open: 60 });
+      const leaf = (s: number, e: number, v0: number, v1: number, lift: number, look: Look) => { const at0 = (t: number, y: number) => on(p, hinge + (far - hinge) * t, y, sash + 0.02 + out * t), n = p.r.map((v, k) => (v * -out * (wing < 0 ? 1 : -1) + p.n[k] * long * Math.cos(turn)) / long) as Vec3, move = (c: Vec3, k: number): Vec3 => [c[0] + n[0] * k, c[1], c[2] + n[2] * k], c = [at0(s, v0), at0(e, v0), at0(e, v1), at0(s, v1)]; const front = c.map((v) => move(v, lift)), back = c.map((v) => move(v, -lift)); m.face(wing < 0 ? front : [...front].reverse(), look); m.face(wing < 0 ? [...back].reverse() : back, look); };
+      leaf(0, 1, y0, y1, 0.012, // not glass: the game would put a lamp behind it
+        { kind: 'metal', tint: [34, 37, 42] }); for (const [s, e, v0, v1] of [[0, 0.12, y0, y1], [0.88, 1, y0, y1], [0.12, 0.88, y0, y0 + 0.06], [0.12, 0.88, y1 - 0.06, y1]]) leaf(s, e, v0, v1, 0.02, frame);
+    }
+    border(hole, edge, thick, dressed); block(l - edge - 0.03, r.low - 0.08, q + edge + 0.03, r.low, 0.1, dirty);
+    if (shutters && row < f.rows.length - (pick(31) < 0.4 ? 1 : 0)) for (const s of [-1, 1]) {
+      const w = r.half * 0.98, x0 = s < 0 ? l - edge - 0.02 - w : q + edge + 0.02, shut = u(9) < 0.08, look: Look = { kind: 'wood', tint: bytes(leafColour, 0.85 + 0.3 * u(10 + s)) }; if (x0 < 0.06 || x0 + w > wide - 0.06) continue;
+      const [s0, d] = shut ? [s < 0 ? l : a, thick + 0.012] : [x0, 0.05]; block(s0, r.low + 0.02, s0 + w, spring - 0.01, d, look); for (const [t0, t1] of [[0.08, 0.46], [0.54, 0.92]]) plate(s0 + 0.07, r.low + tall * t0, s0 + w - 0.07, r.low + tall * t1, d + 0.004, { ...look, tint: bytes(leafColour, 0.55) });
+    }
+    if (!wing && boxes < 3 && row < 3 && u(12) < 0.07) {
+      boxes++; block(l + 0.04, r.low, q - 0.04, r.low + 0.15, 0.24, { kind: 'wood', tint: [74, 50, 36] });
+      for (let k = 0, n = Math.round(r.half * 9); k < n; k++) { const c = on(p, l + 0.1 + ((q - l - 0.2) * (k + 0.5)) / n, 0, 0.13 + 0.07 * (u(20 + k) - 0.5)), y = r.low + 0.12, high = 0.13 + 0.16 * u(30 + k), wide_ = 0.08 + 0.04 * u(40 + k), bloom = u(50 + k) < 0.4; m.loft([{ path: ngon(c[0], c[2], wide_ * 0.6, 5), y }, { path: ngon(c[0], c[2], wide_, 5, u(k)), y: y + high * 0.6 }, { path: ngon(c[0], c[2], wide_ * 0.35, 5), y: y + high }], { kind: 'cloth', tint: bloom ? (u(14) < 0.5 ? [138, 40, 44] : [150, 92, 104]) : [44 + Math.round(24 * u(60 + k)), 66 + Math.round(20 * u(60 + k)), 36], open: 220 }, false); }
+    }
     if (manner === 'plain') continue;
     if (row === 0 || (manner === 'baroque' && row === 1 && order)) {
-      const l = a - r.half - edge - 0.06, q = a + r.half + edge + 0.06, y = top + edge + 0.1; block(l, y, q, y + 0.12, 0.17, dressed);
-      if (manner === 'baroque' && row === 0 && y + 0.55 < (f.rows[1]?.low ?? eave - 0.8) - 0.15) {
-        const crown = y + 0.12 + (q - l) * 0.2; m.face([on(p, l, y + 0.12, 0.09), on(p, q, y + 0.12, 0.09), on(p, a, crown, 0.09)], dressed);
-        for (const [s, e] of [[[l, y + 0.12], [a, crown]], [[a, crown], [q, y + 0.12]]] as [P2, P2][]) { m.face([on(p, s[0], s[1], 0.17), on(p, e[0], e[1], 0.17), on(p, e[0], e[1] + 0.09, 0.17), on(p, s[0], s[1] + 0.09, 0.17)], dressed); m.face([on(p, s[0], s[1] + 0.09, 0.17), on(p, e[0], e[1] + 0.09, 0.17), on(p, e[0], e[1] + 0.09, 0), on(p, s[0], s[1] + 0.09, 0)], dressed); }
+      const x0 = l - edge - 0.03, x1 = q + edge + 0.03, y = top + edge + 0.08; block(x0, y, x1, y + 0.08, 0.13, dressed); if (manner === 'baroque') block(x0 + 0.05, y - 0.05, x1 - 0.05, y, 0.07, dirty, false);
+      if (manner === 'baroque' && row === 0 && y + 0.45 < (f.rows[1]?.low ?? eave - 0.8) - 0.15) {
+        const crown = y + 0.08 + (x1 - x0) * 0.17; m.face([on(p, x0, y + 0.08, 0.05), on(p, x1, y + 0.08, 0.05), on(p, a, crown, 0.05)], dressed);
+        for (const [s, e] of [[[x0, y + 0.08], [a, crown]], [[a, crown], [x1, y + 0.08]]] as [P2, P2][]) { m.face([on(p, s[0], s[1], 0.12), on(p, e[0], e[1], 0.12), on(p, e[0], e[1] + 0.055, 0.12), on(p, s[0], s[1] + 0.055, 0.12)], dressed); m.face([on(p, s[0], s[1] + 0.055, 0.12), on(p, e[0], e[1] + 0.055, 0.12), on(p, e[0], e[1] + 0.055, 0), on(p, s[0], s[1] + 0.055, 0)], edgeOf); }
       }
     }
-    // Sunk panel between two storeys.
-    if (manner === 'baroque' && row > 0 && r.low - f.rows[row - 1].high > 1.3) block(a - r.half + 0.1, r.low - 0.72, a + r.half - 0.1, r.low - 0.26, 0.035, dressed);
   }
-  // Pilaster strips between the axes.
-  if (manner === 'baroque' && f.rows.length) for (let i = 0; i <= f.axes.length; i++) { const l = i ? f.axes[i - 1] + f.rows[0].half + edge + 0.1 : 0.05, r = i < f.axes.length ? f.axes[i] - f.rows[0].half - edge - 0.1 : wide - 0.05, c = (l + r) / 2, half = Math.min(0.24, (r - l) / 2 - 0.08); if (half > 0.12) block(c - half, f.ground + 0.2, c + half, eave - 0.7, 0.06, dressed); }
+  // Flat pilaster strips, close to the colour of the wall: at the ends of the house, on some houses between the windows too.
+  if (manner === 'baroque' && f.rows.length) for (let i = 0; i <= f.axes.length; i++) { if (i && i < f.axes.length && pick(32) < 0.6) continue; const l = i ? f.axes[i - 1] + f.rows[0].half + edge + 0.1 : 0.04, r = i < f.axes.length ? f.axes[i] - f.rows[0].half - edge - 0.1 : wide - 0.04, end = !i || i === f.axes.length, half = Math.min(0.17, (r - l) / 2 - 0.08), c = end ? (i ? r - half : l + half) : (l + r) / 2; if (half > 0.1) block(c - half, f.ground + 0.2, c + half, eave - 0.62, 0.035, weathered('plaster', mix(f.colour, trim, 0.55))); }
 
   // Ledge over the ground floor, now and then another one higher up, and the main cornice.
   const line: P2[] = [on(p, 0.01, 0), on(p, wide - 0.01, 0)].map((q): P2 => [q[0], q[2]]);
@@ -139,8 +209,8 @@ export function buildFront(m: Mason, f: Front) {
     border(hole, what === 'shop' ? 0.18 : 0.26, what === 'shop' ? 0.05 : 0.08, stone);
     if (what !== 'shop') { if (curved) m.face([on(p, c - 0.1, top - 0.02, 0.14), on(p, c + 0.1, top - 0.02, 0.14), on(p, c + 0.15, top + 0.36, 0.14), on(p, c - 0.15, top + 0.36, 0.14)], stone); else block(l - 0.34, top + 0.28, r + 0.34, top + 0.42, 0.2, stone); }
     if (what === 'passage') { sides(hole, 3.6, { ...stone, tint: bytes(mix(f.colour, STONE, 0.5), 0.8) }, 45); m.fill(p, hole, -3.6, { ...wood, tint: bytes(paintWood, 0.6), open: 45 }); continue; }
-    const deepIn = what === 'shop' ? 0.24 : 0.38, d = -deepIn + 0.06, rail = Math.min(spring, top - 0.32); sides(hole, deepIn, stone);
-    m.fill(p, hole, -deepIn, { kind: 'glass', tint: what === 'shop' ? [58, 50, 42] : [30, 31, 33], open: 180 });
+    const deepIn = what === 'shop' ? 0.16 : 0.38, d = -deepIn + 0.06, rail = Math.min(spring, top - 0.32); sides(hole, deepIn, stone);
+    if (what === 'portal') m.fill(p, hole, -deepIn, { kind: 'glass', tint: [30, 31, 33], open: 180 });
     const panel: Look = { ...wood, tint: bytes(paintWood, 1.5) };
     if (what === 'portal') {
       // Two leaves with panels, a light with bars above them.
@@ -155,15 +225,24 @@ export function buildFront(m: Mason, f: Front) {
     const door = pick(30 + shops) < 0.45 || r - l < 1.7, split = door && r - l > 1.7 ? l + (r - l) * (pick(40 + shops) < 0.5 ? 0.36 : 0.64) : 0;
     // Painted wooden front: riser, posts, rail, panes above.
     for (const [x0, x1, isDoor] of (split ? (split < c ? [[l, split, true], [split, r, false]] : [[l, split, false], [split, r, true]]) : [[l, r, door]]) as [number, number, boolean][]) {
-      const riser = foot + (isDoor ? 0.45 : 0.55); plate(x0, base, x1, riser, d, wood); plate(x0 + 0.12, foot + 0.12, x1 - 0.12, riser - 0.08, d + 0.025, panel);
-      for (const x of [x0, x1 - 0.07]) plate(x, riser, x + 0.07, rail, d + 0.03, wood);
-      // What stands in the window, as plain shapes right behind the glass.
-      if (!isDoor) for (let k = 0, x = x0 + 0.16; k < 5 && x < x1 - 0.3; k++) { const u = (q: number) => chance(k * 7 + q, Math.round(x0 * 50), seed + 3), wideness = 0.14 + 0.3 * u(1), e = Math.min(x1 - 0.12, x + wideness), c0 = PAINTS[Math.floor(u(2) * PAINTS.length)]; if (u(3) < 0.75) plate(x, riser, e, Math.min(rail - 0.3, riser + 0.18 + 0.55 * u(4)), -deepIn + 0.015, { kind: 'cloth', tint: bytes(mix(c0, [0.3, 0.24, 0.16], u(5)), 0.8), open: 130 }); x = e + 0.05 + 0.12 * u(6); }
-      if (!isDoor && x1 - x0 > 1.5) plate((x0 + x1) / 2 - 0.025, riser, (x0 + x1) / 2 + 0.025, rail, d + 0.02, wood);
+      const riser = foot + (isDoor ? 0.45 : 0.32 + 0.2 * pick(33)), g = 0.06; plate(x0, base, x1, riser, d, wood); plate(x0 + 0.12, foot + 0.1, x1 - 0.12, riser - 0.06, d + 0.02, panel);
+      for (const x of [x0, x1 - g]) plate(x, riser, x + g, rail, d + 0.03, wood);
+      if (isDoor) { plate(x0 + g, riser, x1 - g, rail, d - 0.02, { kind: 'glass', tint: [52, 42, 32], open: 170 }); plate(x0 + g, foot + 1.05, x1 - g, foot + 1.13, d + 0.01, wood); continue; }
+      // Behind the frame a real room of a window: floor, a shelf, lit walls (along the street one sees the sides, hardly the back) and plain shapes for goods.
+      const back = -(0.75 + 0.35 * pick(34)), a0 = x0 + 0.02, a1 = x1 - 0.02, inner: Look = { kind: SHOPGLASS, tint: SHOPLIGHT, open: 120 }, q = (a: number, y: number, e: number) => on(p, a, y, e), u = (k: number) => chance(k, Math.round(x0 * 50), seed + 3);
+      m.face([q(a0, riser, back), q(a1, riser, back), q(a1, rail, back), q(a0, rail, back)], inner);
+      m.face([q(a0, riser, d), q(a1, riser, d), q(a1, riser, back), q(a0, riser, back)], { kind: 'wood', tint: bytes([0.12, 0.08, 0.045]), open: 90 }); m.face([q(a0, rail, back), q(a1, rail, back), q(a1, rail, d), q(a0, rail, d)], inner);
+      m.face([q(a0, riser, d), q(a0, riser, back), q(a0, rail, back), q(a0, rail, d)], inner); m.face([q(a1, riser, back), q(a1, riser, d), q(a1, rail, d), q(a1, rail, back)], inner);
+      const good = (l: number, y0: number, r: number, y1: number, near: number, far: number, look: Look) => { plate(l, y0, r, y1, near, look); m.face([q(l, y1, near), q(r, y1, near), q(r, y1, far), q(l, y1, far)], look); m.face([q(l, y0, far), q(l, y0, near), q(l, y1, near), q(l, y1, far)], look); m.face([q(r, y0, near), q(r, y0, far), q(r, y1, far), q(r, y1, near)], look); };
+      const shelf = riser + (rail - riser) * (0.42 + 0.14 * u(1)), rows: [number, number, number][] = [[riser, Math.min(0.62, shelf - riser - 0.12), -0.3]]; if (rail - riser > 1.5 && u(2) < 0.75) { good(a0, shelf - 0.03, a1, shelf, back + 0.36, back, { kind: 'wood', tint: bytes([0.12, 0.08, 0.045]) }); rows.push([shelf, Math.min(0.5, rail - shelf - 0.25), back + 0.32]); }
+      for (const [y, most, near] of rows) for (let k = 0, x = a0 + 0.1 + 0.2 * u(3 + y); k < 7 && x < a1 - 0.2; k++) { const v = (n: number) => chance(k * 9 + n, Math.round(y * 30 + x0 * 50), seed + 4), w = 0.1 + 0.28 * v(1), e = Math.min(a1 - 0.05, x + w), c0 = mix(PAINTS[Math.floor(v(2) * PAINTS.length)], [0.42, 0.33, 0.2], v(3) * 0.8); if (v(4) < 0.85) good(x, y, e, y + 0.1 + most * v(5), near - 0.12 * v(6), near - 0.12 * v(6) - 0.12, { kind: 'cloth', tint: bytes(c0), open: 150 }); x = e + 0.04 + 0.2 * v(7); }
+      if (x1 - x0 > 1.9) plate((x0 + x1) / 2 - 0.02, riser, (x0 + x1) / 2 + 0.02, rail, d + 0.02, wood);
     }
+    // Panes above the rail.
+    if (top - rail > 0.12) { const upperPart: Hole = { low: rail, ring: hole.ring.map(([x, y]): P2 => [x, Math.max(rail, y)]) }; m.fill(p, upperPart, d - 0.02, { kind: 'glass', tint: [40, 36, 31], open: 170 }); }
     plate(l, rail - 0.07, r, rail + 0.07, d + 0.04, wood); if (curved) for (const t of [0.33, 0.67]) plate(l + (r - l) * t - 0.02, rail + 0.07, l + (r - l) * t + 0.02, rail + (top - rail) * 0.86, d + 0.02, wood);
     if (pick(50 + shops) < 0.75) {
-      const word = TRADES[(Math.floor(pick(19) * TRADES.length) + shops * 3) % TRADES.length], wideness = Math.min(r - l + 0.3, 0.34 * word.length + 0.5), y = Math.min(top + 0.22, f.ground - 0.52), pict = lettering(word, PAINTS.indexOf(paintWood));
+      const word = TRADES[(((f.trade ?? 0) + shops) * 3) % TRADES.length], wideness = Math.min(r - l + 0.3, 0.34 * word.length + 0.5), y = Math.min(top + 0.22, f.ground - 0.52), pict = lettering(word, PAINTS.indexOf(paintWood));
       block(c - wideness / 2, y, c + wideness / 2, y + 0.38, 0.09, wood);
       m.face([on(p, c - wideness / 2, y, 0.093), on(p, c + wideness / 2, y, 0.093), on(p, c + wideness / 2, y + 0.38, 0.093), on(p, c - wideness / 2, y + 0.38, 0.093)], { kind: 'wood', open: 230, paint: { patch: pict, uv: (q) => [(((q[0] - p.o[0]) * p.r[0] + (q[2] - p.o[2]) * p.r[2]) - c) / wideness + 0.5, 1 - (q[1] - y) / 0.38] } });
     }
@@ -176,7 +255,7 @@ export function buildFront(m: Mason, f: Front) {
     const a = wide * (0.3 + 0.4 * pick(18)), y = f.ground + 0.42, free = f.axes.every((q) => Math.abs(q - a) > f.rows[0].half + 0.3) ? a : f.axes.length > 1 ? (f.axes[0] + f.axes[1]) / 2 : 0.35, c = on(p, free, 0, 0.75), box = (half: number, h: number) => ({ path: ngon(c[0], c[2], half, 6), y: h });
     arm(free, y, 0.78); m.loft([box(0.09, y - 0.62), box(0.15, y - 0.24)], { kind: 'glass', tint: [120, 112, 96], open: 220 }, false); m.loft([box(0.03, y - 0.7), box(0.1, y - 0.61)], iron, false); m.loft([box(0.18, y - 0.25), box(0.16, y - 0.2), box(0.04, y - 0.06), box(0.02, y)], iron);
   }
-  return { windows: upper.length, doors: doors.length };
+  return { windows: upper.length, doors: doors.length, shops };
 }
 
 /** Strokes of the letters in use, on a field 4 wide and 6 high. */

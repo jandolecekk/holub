@@ -18,7 +18,8 @@ How sharp a band of wall is: the share of its edges that run level or upright. S
 - Everything below the sharp part: lower storeys, all ground floors, doors, shops, passages.
 - Storeys of 2.9 to 4 m and windows 2.25 to 2.95 m apart where nothing could be read. These are typical proportions, an estimate.
 - Where a long wall is divided into houses.
-- Stone frames, hoods, pilasters, cornices, pipes, lanterns, repairs, dirt and rain streaks.
+- Frames, hoods, pilasters, cornices, pipes, lanterns, shutters, curtains, blinds, open windows, flower boxes, goods in shop windows, repairs, dirt and rain streaks.
+- Bare brick, drips and copings on party walls and backs; only their colour comes from the photo.
 - Signs: ten words for kinds of trade, drawn from strokes in the code, and blank round signs.
 
 Which parts a house gets is decided by fixed numbers from its place, so it is the same in every run.

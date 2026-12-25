@@ -5,8 +5,8 @@
  */
 import { evenOut, luma, type Evened } from './colour.ts';
 import { build as buildPhotographed } from './facades.ts';
-import { buildFront, type Front, type Row } from './kit.ts';
-import { Mason, chance, on, plane, toBytes, type P2, type Plane } from './masonry.ts';
+import { BACK, backWall, buildFront, type Front, type Row } from './kit.ts';
+import { Mason, chance, on, plane, toBytes, type Look, type P2, type Plane, type RGB } from './masonry.ts';
 import { at, planFaces, type Face } from './plan.ts';
 import { buildRoof } from './roofs.ts';
 import { PLACES } from './site.ts';
@@ -96,7 +96,7 @@ export const build: Build = async (site, out) => {
     // Fronts of one corner house: ends meet and the walls look different ways. The widest one decides.
     const near = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.7;
     for (const a of [...fronts].sort((x, y) => y.f.area - x.f.area)) for (const b of fronts) if (b.f.area < a.f.area && (near(a.left, b.right) || near(a.right, b.left)) && a.f.n[0] * b.f.n[0] + a.f.n[2] * b.f.n[2] < 0.88) { b.seed = a.seed; if (b.seen.share < a.seen.share || b.f.u1 - b.f.u0 < 2.5) b.seen.colour = a.seen.colour; }
-    const m = new Mason(out, { at: [0, 0], angle: 0 }, () => ({ tint: [128, 120, 108] })); let count = 0, windows = 0, read = 0; const used = new Set<number>(), painted: { ends: P2[]; colour: Vec3 }[] = [];
+    const m = new Mason(out, { at: [0, 0], angle: 0 }, () => ({ tint: [128, 120, 108] })); let count = 0, windows = 0, read = 0, shops = 0; const used = new Set<number>(), painted: { ends: P2[]; colour: Vec3 }[] = [];
     // Slivers beside a house come last and take its colour.
     const sliver = (f: Face) => +(f.u1 - f.u0 < 2);
     let before: Vec3 | null = null;
@@ -115,16 +115,26 @@ export const build: Build = async (site, out) => {
         if (sliver(f)) { const gap = (q: { ends: P2[] }) => Math.min(...q.ends.flatMap((e) => [left, right].map((s) => Math.hypot(e[0] - s[0], e[1] - s[1])))); const by = [...painted].sort((x, y) => gap(x) - gap(y))[0]; if (by && gap(by) < 2) colour = by.colour; }
         before = colour; painted.push({ ends: [left, right], colour });
         const p: Plane = { ...base, o: on(base, a0, 0) }, front: Front = { plane: p, wide: a1 - a0, foot: (a) => foot(a0 + a), eave: f.v1, axes: axes.filter((a) => a > a0 + 0.6 && a < a1 - 0.6).map((a) => a - a0), rows, ground: end, colour, seed: own, entrance: !used.has(own), pipe: a1 - a0 > 3 };
-        used.add(own); windows += buildFront(m, front).windows; count++;
+        used.add(own); front.trade = shops; const made = buildFront(m, front); windows += made.windows; shops += made.shops; count++;
       }
       // The photographed wall goes, with everything that bulges out of it.
       for (let u = -0.2; u <= wide + 0.2; u += 0.3) for (let o = -1.05; o <= 1.95; o += 0.3) { const q = on(base, u, 0, o); out.cut(q[0], q[2], f.v0 - 0.6, f.v1 + 0.9); }
     }
-    // Upper parts of party walls and backs that look over a lower roof: plain plaster in the colour the photo has there.
+    // Party walls, backs and what looks over a lower roof: weathered plaster in the colour the photo has there, with a coping on top.
     for (const f of rest) {
       if (f.area < 1.2) continue;
-      const seen = await measure(site, f), tint = seen.colour.map((v) => toBytes(Math.max(0.06, Math.min(0.5, v)))) as Vec3, s = f.shape;
-      for (let t = 0; t < s.length; t += 6) { const c = [0, 2, 4].map((k) => at(f, s[t + k], s[t + k + 1])), e = (s[t + 2] - s[t]) * (s[t + 5] - s[t + 1]) - (s[t + 4] - s[t]) * (s[t + 3] - s[t + 1]); m.face(e > 0 ? c : [c[0], c[2], c[1]], { kind: 'plaster', tint, open: 225 }); }
+      const seen = await measure(site, f), lift = 0.88 + 0.3 * chance(Math.round(f.d * 10), 3, 41), tint = seen.colour.map((v) => toBytes(Math.max(0.05, Math.min(0.42, v)) * lift * 1.2)) as RGB, s = f.shape, start = chance(Math.round(f.u0 * 10), 4, 41), wideness = Math.max(BACK.wide, f.u1 - f.u0), slide = start * (1 - (f.u1 - f.u0) / wideness), high = Math.max(BACK.high, f.v1 - f.v0);
+      const look: Look = { kind: 'plaster', open: 225, paint: { patch: backWall(), tint, uv: (q) => [slide + (q[0] * f.right[0] + q[2] * f.right[2] - f.u0) / wideness, (f.v1 - q[1]) / high] } }, edges = new Map<string, [P2, P2, P2]>(), key = (a: P2, b: P2) => [a, b].map((q) => q.map((v) => Math.round(v * 20)).join()).sort().join('|');
+      for (let t = 0; t < s.length; t += 6) {
+        const c = [0, 2, 4].map((k): P2 => [s[t + k], s[t + k + 1]]), q = c.map(([u, v]) => at(f, u, v)), turn = (c[1][0] - c[0][0]) * (c[2][1] - c[0][1]) - (c[2][0] - c[0][0]) * (c[1][1] - c[0][1]); m.face(turn > 0 ? q : [q[0], q[2], q[1]], look);
+        for (let k = 0; k < 3; k++) { const a = c[k], b = c[(k + 1) % 3], id = key(a, b); if (edges.has(id)) edges.delete(id); else edges.set(id, [a, b, c[(k + 2) % 3]]); }
+      }
+      // Outer edges with the wall below them carry a row of tiles or sheet metal.
+      const cap: Look = { kind: chance(Math.round(f.d * 10), 5, 41) < 0.6 ? 'rooftile' : 'metal', tint: chance(Math.round(f.d * 10), 5, 41) < 0.6 ? [128, 76, 56] : [84, 82, 78] };
+      for (const [a, b, inner] of edges.values()) {
+        const [l, r] = a[0] < b[0] ? [a, b] : [b, a], long = Math.hypot(r[0] - l[0], r[1] - l[1]), slope = (r[1] - l[1]) / Math.max(1e-6, r[0] - l[0]); if (r[0] - l[0] < 0.4 || Math.abs(slope) > 2.2 || inner[1] > l[1] + slope * (inner[0] - l[0])) continue;
+        const out_ = [0, 1, 2].map((k) => (-f.right[k] * (r[1] - l[1]) + f.up[k] * (r[0] - l[0])) / long) as Vec3, ends = [at(f, l[0], l[1], -0.1), at(f, r[0], r[1], -0.1)], sheet = ends.map((q) => q.map((v, k) => v + out_[k] * 0.02) as Vec3); m.rib(sheet, [out_, out_], 0.42, 0.06, cap);
+      }
       for (let u = f.u0; u <= f.u1; u += 0.3) for (let o = -0.6; o <= 0.9; o += 0.3) { const q = at(f, u, 0, o); out.cut(q[0], q[2], f.v0 - 0.2, f.v1 + 0.4); }
     }
     m.finish();

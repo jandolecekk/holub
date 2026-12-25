@@ -15,11 +15,11 @@ const window = (u: number, v0: number, v1 = v0 + 1.8, half = 0.5): Window => ({ 
 test('every invented front is whole, small enough and stays in front of its wall', () => {
   for (let seed = 1; seed <= 40; seed++) {
     const f = front(seed * 37, 4 + (seed % 9)), { pieces, count, triangles } = make(f);
-    assert.ok(count.windows >= f.rows.length && count.doors >= 1, `seed ${seed} has ${count.windows} windows, ${count.doors} doors`); assert.ok(triangles < 4000, `${triangles} triangles`);
+    assert.ok(count.windows >= f.rows.length && count.doors >= 1, `seed ${seed} has ${count.windows} windows, ${count.doors} doors`); assert.ok(triangles < 6000, `${triangles} triangles`);
     for (const { position: p, uv, patch, index } of pieces) {
       assert.ok(p.every(Number.isFinite) && index.every((i) => i < p.length / 3)); assert.equal(!!uv, !!patch);
       if (uv) assert.ok(uv.every((v) => v > -0.01 && v < 1.01));
-      for (let i = 0; i < p.length; i += 3) assert.ok(p[i] > 99.4 && p[i] < 100.6 + f.wide && p[i + 2] > 46 && p[i + 2] < 51.3 && p[i + 1] < 22.3 && p[i + 1] > 4, `seed ${seed}: ${p[i]}, ${p[i + 1]}, ${p[i + 2]}`);
+      for (let i = 0; i < p.length; i += 3) assert.ok(p[i] > 99.4 && p[i] < 100.6 + f.wide && p[i + 2] > 46 && p[i + 2] < 51.4 && p[i + 1] < 22.3 && p[i + 1] > 4, `seed ${seed}: ${p[i]}, ${p[i + 1]}, ${p[i + 2]}`);
     }
   }
 });
