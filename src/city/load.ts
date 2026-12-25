@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { on } from '../game/events.ts';
 import { getOptions, getQuality } from '../game/settings.ts';
+import { HEADING, onStage } from '../game/stage/place.ts';
+import { SHOTS } from '../game/stage/shots.ts';
 import { HeightField } from './height-field.ts';
 import { TileLoader } from './photo/loader.ts';
 import { photoMaterial } from './photo/photo-material.ts';
@@ -10,8 +12,6 @@ import type { Bundle, MeshSource } from './photo/tree.ts';
 
 /** Height above sea level that becomes y = 0, about the level of the Vltava. */
 const DATUM = 184;
-/** Where the pigeon starts and what it looks at, see main.ts: this view is sharp first. */
-const START = [230, 62, 40] as const, TARGET = [35, 50, -1] as const;
 
 export type Point = [x: number, z: number];
 
@@ -77,8 +77,16 @@ export async function loadCity(base: string, renderer: THREE.WebGLRenderer, prog
   }, bundle.grid, packed), new TileLoader(source, packed));
   const tune = () => photo.tune(getOptions().download, getQuality());
   tune(); on('quality', tune); on('options', tune);
-  await photo.warmUp(width, depth, new THREE.Vector3(...START), new THREE.Vector3(...TARGET), progress);
+  await photo.warmUp(width, depth, firstView(), progress);
   return { photo, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, waterMasks };
+}
+
+/** The game opens on the ledge, see game/stage. A little wider than the real view, which is shifted to leave room for words. */
+function firstView(): THREE.PerspectiveCamera {
+  const { right, up, back, yaw, pitch, fov } = SHOTS.title, camera = new THREE.PerspectiveCamera(Math.max(fov, 50), (innerWidth / innerHeight) * 1.35, 0.1, 12000), { x, y, z } = onStage(right, up, -back);
+  camera.position.set(x, y, z); camera.rotation.set(THREE.MathUtils.degToRad(pitch), -(HEADING + THREE.MathUtils.degToRad(yaw)), 0, 'YXZ');
+  camera.updateMatrixWorld();
+  return camera;
 }
 
 /** Some servers unpack .gz files on their own, so look at the data and not at the name. */

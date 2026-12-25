@@ -1,5 +1,5 @@
-// node bench/run.mjs [name] [key=value for the page ...] [--mbit=50] [--delay=40] [--trace] [--no-build]
-// Flies the scripted flight in a separate headless Chrome with an empty temporary profile and prints one row per run.
+// node bench/run.mjs [name] [route=bridge or town] [seconds=30] [quality=high] [parts=1] [--shot] [--mbit=50] [--delay=40] [--trace] [--no-build]
+// Plays the real game (or, with --still and --cost, the pages of that name) in a separate headless Chrome with an empty temporary profile and prints one row per run.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -36,13 +36,15 @@ try {
   const socket = new WebSocket(address), answers = new Map(), events = [];
   let id = 0, traced = null;
   await new Promise((r) => { socket.onopen = r; });
-  socket.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id) { const a = answers.get(m.id); answers.delete(m.id); m.error ? a.reject(new Error(m.error.message)) : a.resolve(m.result); } else if (m.method === 'Tracing.dataCollected') events.push(...m.params.value); else if (m.method === 'Tracing.tracingComplete') traced?.(); else if (m.method === 'Runtime.exceptionThrown') console.error(m.params.exceptionDetails.exception?.description); };
+  socket.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id) { const a = answers.get(m.id); answers.delete(m.id); m.error ? a.reject(new Error(m.error.message)) : a.resolve(m.result); } else if (m.method === 'Tracing.dataCollected') events.push(...m.params.value); else if (m.method === 'Tracing.tracingComplete') traced?.(); else if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) console.log('  page says:', m.params.args.map((a) => a.value ?? a.description).join(' ').slice(0, 300)); else if (m.method === 'Runtime.exceptionThrown') console.error(m.params.exceptionDetails.exception?.description); };
   const call = (method, params = {}, sessionId) => new Promise((resolve, reject) => { answers.set(++id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params, sessionId })); });
   const { targetId } = await call('Target.createTarget', { url: 'about:blank' }), { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true });
   await call('Runtime.enable', {}, sessionId);
   await call('Emulation.setDeviceMetricsOverride', { width: 1254, height: 1170, deviceScaleFactor: 2, mobile: false }, sessionId);
   if (flag('trace')) await call('Tracing.start', { traceConfig: { includedCategories: ['toplevel', 'gpu', 'gpu.angle', 'devtools.timeline', 'v8', 'blink.user_timing', 'disabled-by-default-devtools.timeline'], recordMode: 'recordAsMuchAsPossible' }, transferMode: 'ReportEvents' });
-  await call('Page.navigate', { url: `${server.url}bench/${flag('cost') ? 'cost' : flag('still') ? 'still' : 'index'}.html?${page.join('&')}` }, sessionId);
+  // --profile: what the main thread did, for the whole run.
+  if (flag('profile')) { await call('Profiler.enable', {}, sessionId); await call('Profiler.setSamplingInterval', { interval: 500 }, sessionId); await call('Profiler.start', {}, sessionId); }
+  await call('Page.navigate', { url: `${server.url}bench/${flag('cost') ? 'cost' : flag('still') ? 'still' : 'ride'}.html?${page.join('&')}` }, sessionId);
   let result = null, most = 0;
   const until = Date.now() + 180000;
   while (!result && Date.now() < until) {
@@ -53,6 +55,7 @@ try {
     result = JSON.parse((await call('Runtime.evaluate', { expression: 'window.benchResult ? JSON.stringify(window.benchResult) : "null"' }, sessionId)).result.value);
   }
   if (flag('shot')) writeFileSync(join(out, `${name}.png`), Buffer.from((await call('Page.captureScreenshot', { format: 'png' }, sessionId)).data, 'base64'));
+  if (flag('profile')) writeFileSync(join(out, `${name}.cpuprofile`), JSON.stringify((await call('Profiler.stop', {}, sessionId)).profile));
   if (flag('trace')) { const done = new Promise((r) => { traced = r; }); await call('Tracing.end'); await done; writeFileSync(join(out, `${name}.trace.json`), JSON.stringify({ traceEvents: events })); }
   if (flag('debug')) console.log([...server.open].slice(0, 12).map((o) => `${o.path} ${(performance.now() - o.since).toFixed(0)} ms ${o.stage} ${o.done}`).join('\n'), server.open.size);
   if (!result || result.error) throw new Error(result?.error ?? 'No result in time');
@@ -60,9 +63,10 @@ try {
   writeFileSync(join(out, `${name}.json`), JSON.stringify(result));
   const late = server.log.filter((l) => l.late > 150).length;
   if (late > 2) console.log(`UNRELIABLE for swaps and loading: the test server itself was late in ${late} seconds`);
-  if (result.sky || result.still) console.log(name, 'done', result.still ? `${result.shown} tiles, ${result.missing} missing, ${(result.memory / 1e6).toFixed(0)} MB` : '');
+  if (result.still) console.log(name, 'done', result.still ? `${result.shown} tiles, ${result.missing} missing, ${(result.memory / 1e6).toFixed(0)} MB` : '');
   else if (result.cost) { console.log(`plain frame ${result.base.toFixed(1)} ms, ${result.draws} tiles, idle before ${(load * 100).toFixed(0)} %, ${result.rounds} rounds. Extra ms: js median | all median (quartiles) p90`); for (const x of result.rows) console.log(`  ${x.name.padEnd(38)} ${x.js.toFixed(2).padStart(6)} | ${x.median.toFixed(2).padStart(6)} (${x.low.toFixed(1)} to ${x.high.toFixed(1)}) ${x.p90.toFixed(1)} | whole frame when calm ${x.calm.toFixed(1)}`); }
   else console.log(summary(result));
+  if (result.parts) { const { place, base, calm, js, rows } = result.parts; console.log(`Still view at ${place}: ${base.toFixed(1)} ms, ${calm.toFixed(1)} when calm, ${js.toFixed(1)} on the main thread. What leaving a part out saves, ms: all, median (quartiles) | main thread`); for (const r of rows) console.log(`  ${r.name.padEnd(34)} ${r.median.toFixed(2).padStart(6)} (${r.low.toFixed(1)} to ${r.high.toFixed(1)}) | ${r.js.toFixed(2)}`); }
   step('done');
 } finally { stop(); await new Promise((r) => setTimeout(r, 700)); rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); step('clean'); }
 process.exit();

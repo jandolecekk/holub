@@ -16,6 +16,7 @@ import { applyWishes } from './pigeon/tuning.ts';
 import { createSystems } from './systems.ts';
 import { watchLoading } from './ui/loading.ts';
 import { texts } from './ui/texts/index.ts';
+import { warmUp } from './warm-up.ts';
 import { Sunset } from './world/light.ts';
 
 const STEP = 1 / 120;
@@ -52,8 +53,10 @@ async function start() {
   // Everything is built and its shaders compiled behind the loading screen; later it would freeze the flight.
   await Promise.all(systems.map((system) => system.ready));
   director.act(0, true); director.film(0, chase.camera.aspect, true);
-  await renderer.compileAsync(scene, chase.camera);
   sunset.follow(loft.current.object.position, chase.camera.position);
+  // People, cars and birds take their places before the first picture, so their shaders and shadows are part of it.
+  for (const system of systems) system.update(0);
+  await warmUp(renderer, scene, chase.camera, city.photo);
   await city.photo.settle(() => renderer.render(scene, chase.camera), 5, (share) => emit('load', { share: 0.6 + share * 0.4 }));
 
   let last = performance.now(), owed = 0;

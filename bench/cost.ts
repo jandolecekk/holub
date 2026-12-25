@@ -11,9 +11,9 @@ import { Sunset } from '../src/world/light.ts';
 const ROUNDS = Number(new URLSearchParams(location.search).get('rounds') ?? 60);
 
 async function start() {
-  const canvas = document.getElementById('view') as HTMLCanvasElement, renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.toneMappingExposure = 0.9; renderer.shadowMap.enabled = true;
-  const city = await loadCity('/data/', renderer), scene = new THREE.Scene(), sunset = new Sunset(scene, renderer), gl = renderer.getContext() as WebGL2RenderingContext;
+  const canvas = document.getElementById('view') as HTMLCanvasElement, renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', outputBufferType: THREE.HalfFloatType });
+  renderer.shadowMap.enabled = true;
+  const city = await loadCity('/data/', renderer), scene = new THREE.Scene(), sunset = await Sunset.create(scene, renderer, city.heights), gl = renderer.getContext() as WebGL2RenderingContext;
   scene.add(buildCityMeshes(city));
   renderer.setPixelRatio(1.5); renderer.setSize(innerWidth, innerHeight, false);
   const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 12000);

@@ -16,12 +16,12 @@ export async function serve({ mbit = 50, delay = 40, also = [], data = 'public/d
   const city = JSON.parse(await readFile(new URL('public/data/city.json', root))), upstream = city.photo;
   const count = { requests: 0, bytes: 0, service: 0, fetched: 0, aborted: 0, failed: 0 };
   const open = new Set();
-  // Everything served so far sits in one file and is held in memory: opening thousands of small files made this server the bottleneck on a busy machine.
+  // Every tile of the service seen so far sits in one file and is held in memory: opening thousands of small files made this server the bottleneck on a busy machine.
   const packFile = new URL('pack.bin', home), indexFile = new URL('pack.json', home), held = new Map();
   let added = 0;
-  if (existsSync(indexFile)) { const whole = readFileSync(packFile); for (const [name, [at, size]] of Object.entries(JSON.parse(readFileSync(indexFile, 'utf8')))) held.set(name, whole.subarray(at, at + size)); }
-  const hold = async (name, get) => { let body = held.get(name); if (!body) { body = await get(); held.set(name, body); added++; } return body; };
-  const save = () => { if (!added) return; let at = 0; const index = {}; for (const [name, body] of held) { index[name] = [at, body.length]; at += body.length; } writeFileSync(packFile, Buffer.concat([...held.values()])); writeFileSync(indexFile, JSON.stringify(index)); };
+  if (existsSync(indexFile)) { const whole = readFileSync(packFile); for (const [name, [at, size]] of Object.entries(JSON.parse(readFileSync(indexFile, 'utf8')))) if (name.startsWith('service/')) held.set(name, whole.subarray(at, at + size)); }
+  const hold = async (name, get) => { let body = held.get(name); if (!body) { body = await get(); held.set(name, body); if (name.startsWith('service/')) added++; } return body; };
+  const save = () => { if (!added) return; let at = 0; const index = {}; for (const [name, body] of [...held].filter(([name]) => name.startsWith('service/'))) { index[name] = [at, body.length]; at += body.length; } writeFileSync(packFile, Buffer.concat([...held].filter(([name]) => name.startsWith('service/')).map(([, body]) => body))); writeFileSync(indexFile, JSON.stringify(index)); };
   let free = 0; // when the line is free again
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const send = async (stream, body, now) => {

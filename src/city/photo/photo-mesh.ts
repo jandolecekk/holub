@@ -379,13 +379,12 @@ export class PhotoMesh extends THREE.Object3D {
    * Loads the rough town that always stays, so nothing is ever empty, and beside it what the first view needs.
    * Resolves once the rough town is here, even when some of it fails.
    */
-  async warmUp(width: number, depth: number, start: THREE.Vector3, target: THREE.Vector3, progress: (share: number) => void) {
+  async warmUp(width: number, depth: number, camera: THREE.PerspectiveCamera, progress: (share: number) => void) {
     this.area = { width, depth };
-    const list = roughTown(this.tree, width, depth).map((tile) => { const entry = this.entry(tile); entry.base = entry.wantsPhoto = true; entry.weight = 1e6 - tile.center.distanceTo(start); return entry; });
+    const list = roughTown(this.tree, width, depth).map((tile) => { const entry = this.entry(tile); entry.base = entry.wantsPhoto = true; entry.weight = 1e6 - tile.center.distanceTo(camera.position); return entry; });
     this.wishes = [...list];
     this.launch();
-    const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 12000), waiting = () => list.filter((e) => e.shape === 'none' || e.shape === 'loading' || e.photo === 'none' || e.photo === 'loading').length;
-    camera.position.copy(start); camera.lookAt(target); camera.updateMatrixWorld();
+    const waiting = () => list.filter((e) => e.shape === 'none' || e.shape === 'loading' || e.photo === 'none' || e.photo === 'loading').length;
     for (let left = waiting(); left; left = waiting()) {
       progress(1 - left / list.length);
       if (list.every((e) => e.shape !== 'none' && e.photo !== 'none')) this.update(camera);
@@ -402,12 +401,14 @@ export class PhotoMesh extends THREE.Object3D {
    */
   async settle(draw: () => void, seconds: number, progress: (share: number) => void) {
     const from = performance.now();
-    let most = 1;
+    let most = 1, calm = 0;
     for (;;) {
       draw();
       const { missing } = this.stats, over = (performance.now() - from) / 1000 / seconds;
       most = Math.max(most, missing);
-      if ((!missing && !this.queue.length && !this.fresh.length && !this.tree.pending) || over >= 1) break;
+      // Tiles around the view go on loading meanwhile; they are not worth waiting for.
+      calm = missing ? 0 : calm + 1;
+      if (calm > 2 || over >= 1) break;
       progress(Math.max(over, 1 - missing / most));
       await new Promise((r) => setTimeout(r, 25));
     }
