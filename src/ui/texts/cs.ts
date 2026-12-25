@@ -1,4 +1,4 @@
-import { plural, points } from '../../game/czech.ts';
+import { number, plural, points } from '../../game/czech.ts';
 
 /** Every word on screen. Czech is the original; en.ts has the same shape. */
 export const cs = {
@@ -52,7 +52,7 @@ export const cs = {
     penguins: ['(žlutě mlčí)', '(taky ptáci, ale slušní)'],
   },
   pause: { title: 'Holub si sedl', resume: 'Pokračovat', restart: 'Začít znovu', settings: 'Nastavení', home: 'Zpět na úvod', keys: 'Tvoje klávesy' },
-  paper: { label: 'Titulní strana novin', again: 'Letět znovu', save: 'Uložit jako obrázek', home: 'Zpět na úvod' },
+  paper: { label: 'Titulní strana novin', again: 'Letět znovu', save: 'Uložit jako obrázek', share: 'Sdílet', dare: 'Vyzvat kamaráda', home: 'Zpět na úvod' },
   lessons: {
     flap: 'Mávej, ať nabereš výšku', turn: 'Zatoč doleva nebo doprava', climb: 'Zvedni nebo skloň zobák',
     dive: 'Vrhni se střemhlav', drop: 'Pusť to, když je cíl pod tebou', land: 'Slétni na střechu a sedni si',
@@ -127,8 +127,92 @@ export const cs = {
     language: { name: 'Jazyk', auto: 'Podle prohlížeče' },
     relearn: 'Zopakovat výuku letu', relearnDone: 'Výuka začne při letu.',
     reset: ['Vrátit nastavení', 'Rekord a naučené lekce zůstanou.'], resetDone: 'Nastavení je jako nové.',
-    wipe: ['Smazat všechno', 'Rekord, výuka i nastavení v tomto prohlížeči.'],
-    wipeAsk: 'Opravdu smazat rekord, výuku i nastavení? Zpátky to nepůjde.', wipeYes: 'Ano, smazat všechno', wipeNo: 'Nechat být', wipeDone: 'Smazáno. Holub si nic nepamatuje.',
+    wipe: ['Smazat všechno', 'Rekord, úkoly, holuby, archiv, výuku i nastavení v tomto prohlížeči.'],
+    wipeAsk: 'Opravdu smazat rekord, úkoly, holuby, archiv i nastavení? Zpátky to nepůjde.', wipeYes: 'Ano, smazat všechno', wipeNo: 'Nechat být', wipeDone: 'Smazáno. Holub si nic nepamatuje.',
     credits: 'Odkud je město',
+  },
+  menu: {
+    items: { daily: 'Dnešní vydání', tasks: 'Úkoly', birds: 'Holubník', archive: 'Archiv', settings: 'Nastavení', about: 'O hře' },
+    nav: 'Další obrazovky', back: 'Zpět',
+    best: (score: number, title: string) => `Rekord: ${points(score)}. ${title}.`,
+    challenge: (score: number) => `Kamarád tvrdí, že má ${number(score)}. Věříš mu?`, accept: 'Přesvědčit se',
+    stamp: 'Splněno', points,
+    daily: {
+      issue: (n: number) => `${number(n)}. číslo`, fly: 'Letět dnešní vydání',
+      lead: 'Dnes mají všichni stejné inzeráty i stejného holuba. Zítra vyjde nové číslo.',
+      bird: (name: string) => `Dnes letí ${name}`, ads: 'Dnešní inzeráty',
+      best: (score: number) => `Dnes zatím nejlépe: ${points(score)}`, unflown: 'Dnes ještě neletěl. Tedy ty.',
+      dare: 'Vyzvat kamaráda',
+    },
+    tasks: {
+      lead: 'Vyber inzerát a holub se podívá, kde to je.', progress: (done: number, all: number) => `Splněno ${done} z ${all}`,
+      open: 'Hledá se holub', hidden: 'Neotištěno', done: 'Vyřízeno',
+      secret: '???', secretText: 'Tento inzerát redakce odmítla otisknout.', secretAsk: 'Redakce to odmítá komentovat. Zkoušej, co tě napadne.',
+      all: 'Všechno vyřízeno. Inzertní oddělení má volno.',
+    },
+    birds: {
+      choose: 'Vybrat', chosen: 'vybraný', locked: 'zatím nepřiletěl', now: (name: string) => `Příště letí ${name}.`,
+      strength: 'Přednost', weakness: 'Slabina', condition: 'Přiletí, až',
+      mission: (name: string) => `splníš inzerát ${name}`, meals: 'během jednoho letu sníš deset věcí', all: 'splníš všechny inzeráty',
+    },
+    archive: {
+      lead: 'Poslední titulní strany, nejnovější nahoře.', record: 'rekord',
+      empty: 'Zatím nic nevyšlo', emptyText: 'Po každém letu vyjdou noviny a sem se uloží titulní strana. Redakce čeká jen na tebe.',
+      save: 'Uložit jako obrázek', share: 'Sdílet', failed: 'Stranu se nepodařilo vytisknout. Text zůstal.',
+    },
+    share: { shared: 'Odesláno.', copied: 'Zkopírováno. Stačí vložit do zprávy.', failed: 'Sdílení se nepovedlo. Zkus to znovu.' },
+    about: {
+      lead: 'Tři minuty nad skutečnou Prahou při západu slunce. Jsi holub a město je plné čistých věcí.',
+      paper: 'Po každém letu o tobě napíše Večerní vrkot. Noviny, lidé i svatby jsou vymyšlené, domy stojí doopravdy.',
+      data: 'Odkud je město',
+      dataText: 'Mapa a body z OpenStreetMap jsou pod licencí ODbL.',
+      made: 'Z čeho je zbytek',
+      people: 'Lidé:', props: 'Stolky, auto pod plachtou a croissant:', engine: 'Obraz:', free: 'volné dílo CC0',
+      own: 'Holub, jeho peří, voda, nebe, tramvaje a ostatní auta vznikly v kódu téhle hry.',
+      memory: 'Rekord, úkoly a archiv zůstávají jen v tomto prohlížeči.',
+    },
+  },
+  /** The small ads: the ad itself never says how, the condition does. */
+  missions: {
+    transfer: { name: 'Přestupní jízdenka', ad: 'Hledám někoho, kdo označí dvě tramvaje.', condition: 'Tref dvě tramvaje různých linek v jedné sérii.' },
+    soup: { name: 'Polévka dne', ad: 'Přijmeme kuchaře. Létání výhodou.', condition: 'Tref tři zahrádky v jedné sérii.' },
+    tradition: { name: 'Tradice od nepaměti', ad: 'Prastarý recept. Pamatuje i loňský rok.', condition: 'Sněz trdelník a hned dalším zásahem tref turistu.' },
+    bridge: { name: 'Procházka po Karlově mostě', ad: 'Sochy prosí o něco na hlavu. Je zima.', condition: 'Tref pět různých soch na mostě během jednoho letu.' },
+    white: { name: 'Něco bílého', ad: 'Nevěsta má něco starého, nového i půjčeného. Bílé jí chybí.', condition: 'Tref svatbu aspoň ze 40 metrů.' },
+    kafka: { name: 'Dvakrát Kafka', ad: 'Pan K. čeká na zprávu z úřadu. Přijde shora.', condition: 'Tref obě sochy Franze Kafky během jednoho letu.' },
+    nine: { name: 'Přesně v devět', ad: 'Orloj se opozdil. Zaskočíte?', condition: 'Tref cokoli v posledních pěti sekundách.' },
+    hercules: { name: 'Herkulova další práce', ad: 'Dvanáct prací zvládl. Na třináctou nebyl připraven.', condition: 'Tref tři různé sochy Herkula během jednoho letu.' },
+    decent: { name: 'Slušný holub', ad: 'Nález: čisté město. Majitel ať se přihlásí.', condition: 'Dolétej celé kolo a nepusť ani bobek.' },
+    inventory: { name: 'Inventura', ad: 'Přepočítáme vám majetek. Každý kus označíme.', condition: 'Tref turistu, sochu, auto, tramvaj a zahrádku v jedné sérii.' },
+  },
+  birds: {
+    prazak: { name: 'Pražák', strength: 'Umí od všeho trochu.', weakness: 'Žádná, o které by mluvil.' },
+    bochnik: { name: 'Pan Bochník', strength: 'Unese šestnáct dávek místo dvanácti.', weakness: 'Do výšky se mu nechce.' },
+    zavodnik: { name: 'Závodník', strength: 'Je rychlejší než ostatní.', weakness: 'Zatáčí ze široka.' },
+    svatebcanka: { name: 'Svatebčanka', strength: 'Stoupá, jako by nic nevážila.', weakness: 'Do kabelky se jí vejde jen devět dávek.' },
+    mostecky: { name: 'Mostecký', strength: 'Vytočí se i kolem svatozáře.', weakness: 'Nespěchá. Most taky nestojí od včerejška.' },
+    stamgast: { name: 'Štamgast', strength: 'Série mu vydrží déle.', weakness: 'Domů létá trochu křivě. Jinam taky.' },
+    zlaty: { name: 'Zlatý', strength: 'Leskne se.', weakness: 'Ví o tom.' },
+  },
+  surprises: {
+    none: 'Žádné překvapení. I to je zpráva.',
+    feast: 'V půlce letu se ti zásoba sama doplní až po okraj.',
+    rush: 'V půlce letu přijde dvacet vteřin, kdy se všechno počítá dvakrát.',
+    goldenHour: 'V poslední minutě vydrží série dvakrát déle.',
+  },
+  /** From the lowest score up, see src/ui/menu/ranks.ts. */
+  titles: {
+    names: ['Holub na zkoušku', 'Postrach parapetů', 'Postrach podloubí', 'Noční můra myček', 'Kritik barokního sochařství', 'Osobní nepřítel průvodců', 'Důvod ke schůzi zastupitelstva', 'Osmý div Prahy'],
+    next: (missing: number, title: string) => `Do titulu ${title} chybí ${points(missing)}.`,
+  },
+  share: {
+    challenge: (score: number) => `Mám ${points(score)} jako holub nad Prahou. Ty určitě taky, že?`,
+    page: (score: number, headline: string) => `Večerní vrkot píše: ${headline}. Škoda: ${points(score)}.`,
+  },
+  first: {
+    dropNow: 'Teď. Pusť to.', clockStarts: 'Odteď se to počítá. Máš tři minuty.',
+    missionDone: (name: string) => `Splněno: ${name}`, birdUnlocked: (name: string) => `Do holubníku přiletěl ${name}`,
+    feast: 'Nečekaná hostina. Máš plnou zásobu.', rush: 'Špička. Dvacet vteřin se každý zásah počítá dvakrát.',
+    goldenHour: 'Zlatá hodinka. Série teď vydrží dvakrát déle.',
   },
 };

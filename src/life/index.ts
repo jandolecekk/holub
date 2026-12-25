@@ -51,6 +51,9 @@ let current: Life | null = null;
 /** The nearest person in a narrow fan ahead, at the place where they will be in 1.5 s. Null when nobody is there or nothing is loaded yet. */
 export function targetAhead(x: number, z: number, yaw: number, reach: number): { x: number; z: number } | null { return current?.ahead(x, z, yaw, reach) ?? null; }
 
+/** Would a dropping released right now hit somebody or something? */
+export function onTarget(): boolean { return current?.locked ?? false; }
+
 interface Falling extends Body { filmed: boolean; age: number; /** Where it is heading. */ goal: Contact | null }
 
 type Found =
@@ -187,6 +190,8 @@ class Life {
     offer(solid && { kind: 'city', contact: solid });
     return first;
   }
+
+  get locked() { return this.held !== null; }
 
   /**
    * Works out where a dropping released right now would land and shows it. When it would only just miss something,

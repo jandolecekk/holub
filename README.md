@@ -11,7 +11,9 @@ npm install
 npm run dev
 ```
 
-By default By default `W`/`S` climb and descend, `A`/`D` turn, `Space` flaps, `Shift` dives, `E` or a click drops one, `V` looks back, `Esc` pauses. On a surface, `W` walks and `A`/`D` turn on the spot. Every action can be moved to another key, mouse or gamepad button in the settings, which also offer a one-hand and an expert style. On a touch screen, a stick and buttons appear by themselves.
+By default `W`/`S` climb and descend, `A`/`D` turn, `Space` flaps, `Shift` dives, `E` or a click drops one, `V` looks back, `Esc` pauses. On a surface, `W` walks and `A`/`D` turn on the spot. Every action can be moved to another key, mouse or gamepad button in the settings, which also offer a one-hand and an expert style. On a touch screen, a stick and buttons appear by themselves.
+
+The menu is one unbroken shot: the pigeon sits on a ledge above Charles Bridge, the camera moves a little for every screen, and take-off goes straight into the flight. There are ten small ads to answer, seven pigeons to earn, a daily edition that is the same for everyone, an archive of front pages, and a link to challenge a friend. Progress stays in the browser.
 
 - `npm test` runs the flight, city, dropping, placement, scoring, controls and settings tests
 - `npm run build` type-checks and builds

@@ -13,7 +13,7 @@ const count = (n: number, [one, more]: readonly [string, string]) => `${WORDS[n]
 const list = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 
 export const FRAME_EN: Frame = {
-  paper: 'The Evening Coo', motto: 'Independent voice of Prague’s ledges and gutters', price: 'Price: one bread roll', city: 'Prague', locale: 'en-GB',
+  paper: 'The Evening Coo', motto: 'The voice of ledges and gutters', price: 'Price: one bread roll', city: 'Prague', locale: 'en-GB',
   damage: 'Damage this evening', damageRecord: 'Damage this evening, a new record',
   weather: 'Weather', adTitle: 'Dovecote Car Wash', adText: 'Second wash half price. We know why.',
   credit: 'Picture from the game Holub nad Prahou. Source data © IPR Praha, CC BY 4.0, modified. Map © OpenStreetMap contributors.',

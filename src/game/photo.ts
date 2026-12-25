@@ -90,9 +90,9 @@ export class Reporter {
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan((HALF_VIEW * height) / cropHeight));
     camera.updateProjectionMatrix();
     camera.lookAt(target);
-    // Aiming marks and inset pictures belong to the player's screen: userData.playerOnly keeps them out.
+    // Aiming marks, speech bubbles and inset pictures belong to the player's screen: userData.playerOnly keeps them out.
     const hidden: THREE.Object3D[] = [];
-    this.scene.traverseVisible((object) => { if (object.userData.playerOnly) hidden.push(object); });
+    this.scene.traverseVisible((object) => { if (object.userData.playerOnly || object instanceof THREE.Sprite) hidden.push(object); });
     for (const object of hidden) object.visible = false;
     renderer.render(this.scene, camera);
     for (const object of hidden) object.visible = true;
