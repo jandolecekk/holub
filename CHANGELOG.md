@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Pigeon: soft layered feathers, light through the wings, uneven wing beat, folded wings in a dive, eight plumages ready for later
+- Camera: smooth without jumps, looks back on request
+- Controls: any action on any key, mouse or gamepad button, three presets, flight help
+- Settings in five tabs, Czech and English, larger text, reduced motion, automatic picture quality
+- No freeze at the start of the first round
+
 ## 0.1.0 (2026-12-25)
 
 First version with all parts together.

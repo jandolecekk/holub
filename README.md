@@ -11,11 +11,9 @@ npm install
 npm run dev
 ```
 
-`W`/`S` climb and descend, `A`/`D` turn, `Space` flaps, `Shift` dives, `E` or a click drops one, `R` restarts, `Esc` pauses, `M` mutes. On a surface, `W` walks and `A`/`D` turn on the spot.
+By default By default `W`/`S` climb and descend, `A`/`D` turn, `Space` flaps, `Shift` dives, `E` or a click drops one, `V` looks back, `Esc` pauses. On a surface, `W` walks and `A`/`D` turn on the spot. Every action can be moved to another key, mouse or gamepad button in the settings, which also offer a one-hand and an expert style. On a touch screen, a stick and buttons appear by themselves.
 
-A gamepad works as soon as you touch it: left stick or cross steers, A flaps, B or the right trigger dives, X drops, Back restarts. On a touch screen, a stick and buttons appear by themselves.
-
-- `npm test` runs the flight, city, dropping, placement and scoring tests
+- `npm test` runs the flight, city, dropping, placement, scoring, controls and settings tests
 - `npm run build` type-checks and builds
 - `npm run data` rebuilds `public/data` from the open data services; `npm run data -- --routes` only walks, parking and trams
 
@@ -29,7 +27,7 @@ The daylight photos are relit for sunset in the shader: old shadows are evened o
 
 ## Status
 
-Works: the photographed city, sunset, flight, landing, droppings, people and other targets, three-minute rounds with scoring, the newspaper, sound. Later: Brno as a second level. See [docs/plan.md](docs/plan.md).
+Works: the photographed city, sunset, flight, landing, droppings, people and other targets, three-minute rounds with scoring, the newspaper, sound, settings with remappable controls. Later: Brno as a second level. See [docs/plan.md](docs/plan.md).
 
 ## Data
 

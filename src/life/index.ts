@@ -32,7 +32,7 @@ let mayDrop: () => boolean = () => true;
 export function setDropGuard(guard: () => boolean): void { mayDrop = guard; }
 
 let wanted = 0;
-/** Drops one, exactly like pressing E. For gamepad and touch input. */
+/** Drops one. src/input.ts decides which button asks for it. */
 export function requestDrop(): void { wanted = Math.min(2, wanted + 1); }
 
 let closeUps = true;
@@ -51,10 +51,6 @@ type Found =
   | { kind: 'city'; contact: Contact };
 
 export function createLife(context: GameContext): GameSystem {
-  addEventListener('keydown', (event) => { if (event.code === 'KeyE' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) requestDrop(); });
-  // Only clicks on the picture itself count, so menu buttons stay free.
-  addEventListener('pointerdown', (event) => { if (event.button === 0 && event.pointerType === 'mouse' && event.target instanceof HTMLCanvasElement) requestDrop(); });
-
   let life: Life | null = null;
   const data = `${import.meta.env.BASE_URL}data/`;
   const ready = Promise.all([loadRoutes(data), loadCast(data), loadModels(data)]).then(([routes, cast, models]) => { life = new Life(context, routes, cast, models); }).catch((error) => console.error('The city stays empty', error));

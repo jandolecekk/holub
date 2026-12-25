@@ -8,8 +8,11 @@ import { ChaseCamera } from './pigeon/chase-camera.ts';
 import { PigeonEffects } from './pigeon/effects.ts';
 import { startFlight, stepFlight } from './pigeon/flight.ts';
 import { PigeonModel } from './pigeon/model.ts';
+import { motion } from './pigeon/motion.ts';
+import { applyWishes } from './pigeon/tuning.ts';
 import { createSystems } from './systems.ts';
 import { watchLoading } from './ui/loading.ts';
+import { texts } from './ui/texts/index.ts';
 import { Sunset } from './world/light.ts';
 
 const STEP = 1 / 120;
@@ -33,7 +36,7 @@ async function start() {
   const pigeon = new PigeonModel(), effects = new PigeonEffects(), chase = new ChaseCamera();
   scene.add(pigeon.object, effects.object);
   const respawn = () => { flight = spawn(); chase.reset(); effects.reset(); };
-  const input = new Input(() => game.restart());
+  const input = new Input(game.inputHooks);
 
   const systems = createSystems({ scene, city, flight: () => flight });
 
@@ -52,6 +55,8 @@ async function start() {
 
   let last = performance.now(), owed = 0;
   const frame = (now: number) => {
+    if (!game.due(now)) return;
+    input.frame(now);
     // The first frame can carry a time from before the loop started, so never step backwards.
     const dt = game.paused ? 0 : Math.min(Math.max(0, now - last) / 1000, 0.1);
     last = now; owed += dt;
@@ -61,6 +66,10 @@ async function start() {
     cityTime.value = now / 1000;
     pigeon.update(flight, dt);
     for (const system of systems) system.update(dt);
+    const wishes = game.cameraWishes;
+    applyWishes(wishes);
+    motion.reduced = wishes.reduced;
+    chase.lookBack = wishes.lookBack;
     chase.update(flight, city.heights, dt);
     effects.update(flight, pigeon, city.heights, chase.camera, dt);
     sunset.follow(pigeon.object.position, chase.camera.position);
@@ -69,11 +78,11 @@ async function start() {
   renderer.setAnimationLoop(frame);
 
   element('loading').hidden = true;
-  game.open({ renderer, camera: chase.camera, resize, respawn });
+  game.open({ renderer, camera: chase.camera, input, resize, respawn });
   if (import.meta.env.DEV) Object.assign(window, { holub: { city, renderer, scene, sunset, chase, pigeon, effects, flight: () => flight } });
 }
 
 start().catch((error) => {
   console.error(error);
-  element('loading').textContent = 'Holub nevzlétl. Zkus stránku načíst znovu.';
+  element('loading').textContent = texts().loading.failed;
 });
