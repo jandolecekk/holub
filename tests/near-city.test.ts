@@ -45,6 +45,7 @@ test('stains find a packed cell as part of the city', async () => {
   const { near } = town(1), scene = new THREE.Scene();
   await near.warmUp(new THREE.Vector3(20, 10, 20));
   scene.add(near);
+  assert.equal(near.userData.near, true, 'stains find the clean surfaces by this mark');
   const patch = new Skin(scene, new THREE.Object3D()).patch({ x: 20, y: 2.3, z: 20 } as never, new THREE.Vector3(0, -1, 0), 0.5);
   assert.ok(patch);
   assert.ok(Math.abs(patch.point.y - 2) < 0.001 && Math.abs(patch.point.x - 20) < 0.001);

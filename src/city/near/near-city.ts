@@ -52,6 +52,7 @@ export class NearCity extends THREE.Group {
     super();
     this.index = index; this.cuts = cuts; this.source = source; this.folder = folder; this.shared = sharedUniforms(detail, cuts.own);
     this.matrixAutoUpdate = false;
+    this.userData.near = true; // src/life/skin.ts tells clean surfaces from the hidden photo by this
     for (const { column, row, low, high } of index.cells) {
       const entry: Entry = {
         column, row, box: new THREE.Box3(new THREE.Vector3(column * CELL, low, row * CELL), new THREE.Vector3((column + 1) * CELL, high, (row + 1) * CELL)), at: this.square(column, row),
