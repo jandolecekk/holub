@@ -84,7 +84,9 @@ export class Wings {
       }
       if (p.puff > 0) { this.dir.addScaledVector(this.up, p.puff * (0.35 + f.jitter)); this.dir.normalize(); }
       if (f.row === 'primary' && f.t === 1) this.tips[k].copy(this.base).addScaledVector(this.dir, f.length);
-      this.write(this.mesh, i, f.width, f.length, f.length);
+      // Under a closed wing the lining cannot be seen, so it need not be drawn.
+      const seen = p.fold > 0.98 && (f.row === 'armpit' || f.row === 'lining') ? 0 : 1;
+      this.write(this.mesh, i, f.width * seen, f.length * seen, f.length * seen);
     }
 
     for (let k = 0; k < 2; k++) for (let outer = 0; outer < 2; outer++) {

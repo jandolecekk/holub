@@ -147,5 +147,7 @@ export function growFeathers(plumage: Plumage): { feathers: Feather[]; colors: T
     const base = hull(new THREE.Vector3(), side, angle, start, row ? 0.0002 : -0.0016), dir = hull(new THREE.Vector3(), side, end, start + long, 0.0034).sub(base).normalize();
     add({ row: 'contour', side, t, length: long, width, jitter, rest: [base, dir, new THREE.Vector3(side * Math.sin(angle), Math.cos(angle), 0)] }, 'body', paint(new THREE.Color(), start + long * (row ? 0.75 : 0.3), side, angle), [2, 2], 0);
   } });
-  return { feathers, colors, bands: new Float32Array(bands) };
+  // Drawn from the top layer down: seen from above, the depth test then skips most of what lies underneath.
+  const order = feathers.map((_, i) => feathers.length - 1 - i);
+  return { feathers: order.map((i) => feathers[i]), colors: order.map((i) => colors[i]), bands: new Float32Array(order.flatMap((i) => bands.slice(i * 4, i * 4 + 4))) };
 }
