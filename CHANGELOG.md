@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The title keeps bridge, sun and Castle in the picture in every window, phones included
+- Captions stand beside the pigeon or above its wings, so pigeon and landing mark stay free
+- Somebody who was just hit is worth almost nothing for half a minute
+- All open tasks are listed in the corner where there is room
 - Five new tasks from the street: penguins, a car washed twice, a tram ride, a letter for the Castle and a tour group
 - The surprise of a round now happens in the street: a tour, a wedding or a shower. A light shows where the wedding and the letter are
 - Sound follows the wings you see, and there is rain, a tram bell, a car alarm, a crowd and a flock

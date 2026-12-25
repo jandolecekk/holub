@@ -92,7 +92,7 @@ export class Letter {
 const RESPECT = 45;
 const FROM = /^Staroměstské náměstí$/, TO = /U Svatého Jiří|Hradčanské náměstí/;
 export function planLetter({ map }: Pick<City, 'map'>, routes: Routes, footing: Footing): Letter | null {
-  const quiet = [...routes.quiet, ...map.points.statues.filter((s) => isMemorial(s.name)).map((s) => s.at)];
+  const quiet = [...routes.quiet, ...map.points.statues.filter((s) => isMemorial(s.name, ...s.at)).map((s) => s.at)];
   const middle = (name: RegExp): Place | null => {
     const square = routes.squares.find((s) => s.name !== null && name.test(s.name));
     if (!square) return null;

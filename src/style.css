@@ -53,21 +53,31 @@ body[data-phase=loading]::before, body[data-phase=loading]::after, body[data-pha
 #combo i { display: block; height: 2px; margin-top: 8px; background: #17111a80; }
 #combo s { display: block; height: 100%; background: var(--sun); transform-origin: left; }
 
-/* The ad of this round, one at a time. */
+/* The ads of this round that are still open. */
 #task { position: absolute; top: 5.6rem; right: var(--edge); max-width: 16rem; font: 400 1.0625rem/1.25 var(--title); text-align: right; text-shadow: 0 1px 6px #17111acc; }
+#task div + div { margin-top: 0.3rem; }
 
-/* Subtitles */
-#toast .news { color: var(--sun); font-family: var(--title); font-size: 1.5rem; }
-#toast { position: absolute; bottom: 138px; left: 50%; translate: -50%; display: grid; gap: 6px; justify-items: center; width: min(92vw, 620px); }
-#toast div, #hint { padding: 7px 16px; background: var(--shade); color: var(--light); font-size: 1.3125rem; line-height: 1.35; text-align: center; }
+/* Subtitles stand beside the pigeon, whose wings span less than half the height of the picture. It and the mark below it stay free. */
+#captions { position: absolute; left: var(--edge); bottom: 3rem; width: min(24rem, 50vw - 24vh - var(--edge)); display: grid; gap: 6px; justify-items: start; }
+#toast .news { color: var(--sun); font-family: var(--title); font-size: 1.375rem; }
+#toast { display: grid; gap: 6px; justify-items: start; }
+#toast div, #hint { padding: 7px 16px; background: var(--shade); color: var(--light); font-size: 1.1875rem; line-height: 1.35; }
 #toast div { animation: subtitle 3s both; }
 #toast strong { color: var(--sun); font-weight: 400; }
-#toast em { display: block; color: var(--soft); font-size: 1.125rem; }
+#toast em { display: block; color: var(--soft); font-size: 1.0625rem; }
 @keyframes subtitle { 0% { opacity: 0; } 4%, 92% { opacity: 1; } 100% { opacity: 0; } }
-#hint { position: absolute; left: 50%; bottom: 72px; translate: -50%; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 32px); font-size: 1.1875rem; }
+#hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 #hint kbd { flex: none; padding: 5px 9px; border: 1px solid var(--soft); border-radius: 3px; font: 400 1rem/1 var(--text); }
 #hint.done { color: var(--sun); }
 html[data-input=touch] #hint kbd { display: none; }
+/* Above the thumb, on whichever side the stick is. */
+html[data-input=touch] #captions { bottom: 190px; }
+#hud:has(~ #touch.left) #captions { left: auto; right: var(--edge); justify-items: end; }
+/* No room beside the pigeon: they stand right over its wings and grow upwards, away from the close-up picture. */
+@media (max-aspect-ratio: 21/20) {
+  #captions, html[data-input=touch] #captions { inset: auto 0 43%; width: min(92vw, 28rem); margin: 0 auto; justify-items: center; text-align: center; }
+  #toast { justify-items: center; }
+}
 #hold { position: absolute; left: 50%; top: 44%; translate: -50%; padding: 9px 20px 13px; background: var(--shade); font-size: 1.1875rem; }
 #hold i { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--sun); transform-origin: left; scale: 0 1; }
 /* The touch controls belong to the flight only, not over the menus. */
@@ -113,22 +123,24 @@ footer a { color: inherit; pointer-events: auto; }
   .score, .time time { font-size: 1.6875rem; }
   .score { line-height: 40px; }
   .time { left: var(--edge); translate: none; text-align: left; }
-  #combo { top: 78px; }
-  #toast { top: 158px; bottom: auto; }
+  #combo { top: 72px; left: var(--edge); translate: none; transform-origin: 0 0; scale: 0.8; }
   #toast div { font-size: 1.125rem; }
   #toast em { font-size: 1rem; }
-  #hint { bottom: 60px; }
-  html[data-input=touch] #hint { top: 272px; bottom: auto; }
+  #task div + div { display: none; }
   footer { font-size: 0.6875rem; }
 }
 @media (max-height: 560px) {
   :root { --bar: 34px; }
   .button.main { padding: 9px 22px; }
   #combo { top: 64px; scale: 0.8; }
-  #toast { bottom: 92px; }
+  #captions { bottom: 2.25rem; }
+  /* Room for one caption only, below the close-up picture. */
+  #toast > :not(:last-child) { display: none; }
+  #task div + div { display: none; }
   #toast div { font-size: 1.0625rem; }
   #toast em { font-size: 0.9375rem; }
-  #hint { bottom: 40px; font-size: 1.0625rem; }
+  #toast .news { font-size: 1.125rem; }
+  #hint { font-size: 1.0625rem; }
   dialog { padding: 14px 24px; }
   dialog[open] { gap: 2px; }
   dialog h2 { margin: 0; font-size: 1.625rem; }

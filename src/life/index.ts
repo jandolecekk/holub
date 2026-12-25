@@ -427,7 +427,7 @@ class Life {
     if (person.role === 'wedding') { this.lureFor = 0; this.wedding.celebrate(person); this.confetti({ t: 0, ...at, nx: 0, ny: 1, nz: 0, water: false }); }
     this.witness(at, 11, 0.35, person, suspect);
     const site = person.site ?? undefined;
-    this.hit(person.role, null, at, person.role === 'terrace' ? { site, target: site, times: site === undefined ? person.hits : this.count('terrace', site) } : { target: person.id, times: person.hits, unseen, group: party?.guided ? party.id : undefined, groupHits: party?.guided ? party.hits : undefined });
+    this.hit(person.role, null, at, person.role === 'terrace' ? { site, target: site, person: person.id, times: site === undefined ? person.hits : this.count('terrace', site) } : { target: person.id, person: person.id, times: person.hits, unseen, group: party?.guided ? party.id : undefined, groupHits: party?.guided ? party.hits : undefined });
   }
 
   /** How often the same thing was hit, this time included. */
