@@ -45,6 +45,11 @@ async function start() {
   addEventListener('resize', resize);
   resize();
 
+  // Everything is built and its shaders compiled behind the loading screen; later it would freeze the flight.
+  await Promise.all(systems.map((system) => system.ready));
+  chase.update(flight, city.heights, 0);
+  await renderer.compileAsync(scene, chase.camera);
+
   let last = performance.now(), owed = 0;
   const frame = (now: number) => {
     const dt = game.paused ? 0 : Math.min((now - last) / 1000, 0.1);

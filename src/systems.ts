@@ -7,8 +7,8 @@ import type { Flight } from './pigeon/flight.ts';
 /** What every part of the game may use. */
 export interface GameContext { scene: THREE.Scene; city: City; flight: () => Flight }
 
-/** A part of the game that runs once per frame. */
-export interface GameSystem { update(dt: number): void }
+/** A part of the game that runs once per frame. The loading screen waits for `ready`. */
+export interface GameSystem { update(dt: number): void; ready?: Promise<void> }
 
 /** Register new parts here; main.ts stays as it is. */
 export function createSystems(context: GameContext): GameSystem[] {

@@ -57,8 +57,8 @@ export function createLife(context: GameContext): GameSystem {
 
   let life: Life | null = null;
   const data = `${import.meta.env.BASE_URL}data/`;
-  Promise.all([loadRoutes(data), loadCast(data), loadModels(data)]).then(([routes, cast, models]) => { life = new Life(context, routes, cast, models); }).catch((error) => console.error('The city stays empty', error));
-  return { update: (dt) => life?.update(dt) };
+  const ready = Promise.all([loadRoutes(data), loadCast(data), loadModels(data)]).then(([routes, cast, models]) => { life = new Life(context, routes, cast, models); }).catch((error) => console.error('The city stays empty', error));
+  return { ready, update: (dt) => life?.update(dt) };
 }
 
 class Life {
