@@ -1,23 +1,28 @@
 import * as THREE from 'three';
 import { loadCity } from './city/load.ts';
 import { buildCityMeshes, cityTime } from './city/meshes.ts';
-import { Keyboard } from './input.ts';
+import { emit } from './game/events.ts';
+import { game } from './game/index.ts';
+import { Input } from './input.ts';
 import { ChaseCamera } from './pigeon/chase-camera.ts';
+import { PigeonEffects } from './pigeon/effects.ts';
 import { startFlight, stepFlight } from './pigeon/flight.ts';
 import { PigeonModel } from './pigeon/model.ts';
 import { createSystems } from './systems.ts';
+import { watchLoading } from './ui/loading.ts';
 import { Sunset } from './world/light.ts';
 
 const STEP = 1 / 120;
 const element = (id: string) => document.getElementById(id)!;
 
 async function start() {
+  watchLoading();
   const renderer = new THREE.WebGLRenderer({ canvas: element('view') as HTMLCanvasElement, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.9;
   renderer.shadowMap.enabled = true;
 
-  const city = await loadCity(`${import.meta.env.BASE_URL}data/`);
+  const city = await loadCity(`${import.meta.env.BASE_URL}data/`, (share) => emit('load', { share }));
   const scene = new THREE.Scene();
   const sunset = new Sunset(scene, renderer);
   scene.add(buildCityMeshes(city));
@@ -25,40 +30,47 @@ async function start() {
   // Over the Old Town, facing Charles Bridge and the Castle.
   const spawn = () => startFlight(230, 62, 40, THREE.MathUtils.degToRad(-78));
   let flight = spawn();
-  const pigeon = new PigeonModel(), chase = new ChaseCamera();
-  scene.add(pigeon.object);
-  const keyboard = new Keyboard(() => { flight = spawn(); chase.reset(); });
+  const pigeon = new PigeonModel(), effects = new PigeonEffects(), chase = new ChaseCamera();
+  scene.add(pigeon.object, effects.object);
+  const respawn = () => { flight = spawn(); chase.reset(); effects.reset(); };
+  const input = new Input(() => game.restart());
 
   const systems = createSystems({ scene, city, flight: () => flight });
 
   const resize = () => {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.setPixelRatio(game.pixelRatio);
     renderer.setSize(innerWidth, innerHeight, false);
     chase.camera.aspect = innerWidth / innerHeight;
   };
   addEventListener('resize', resize);
   resize();
 
-  const speed = element('speed');
+  // Everything is built and its shaders compiled behind the loading screen; later it would freeze the flight.
+  await Promise.all(systems.map((system) => system.ready));
+  chase.update(flight, city.heights, 0);
+  await renderer.compileAsync(scene, chase.camera);
+
   let last = performance.now(), owed = 0;
   const frame = (now: number) => {
-    const dt = Math.min((now - last) / 1000, 0.1);
+    // The first frame can carry a time from before the loop started, so never step backwards.
+    const dt = game.paused ? 0 : Math.min(Math.max(0, now - last) / 1000, 0.1);
     last = now; owed += dt;
-    const controls = keyboard.read();
-    for (; owed >= STEP; owed -= STEP) stepFlight(flight, controls, city.heights, STEP);
+    // On fast screens some frames simulate nothing; reading then would lose a tap.
+    const controls = owed >= STEP ? game.steer(input.read()) : null;
+    for (; controls && owed >= STEP; owed -= STEP) stepFlight(flight, controls, city.heights, STEP);
     cityTime.value = now / 1000;
-    pigeon.update(flight, now / 1000);
+    pigeon.update(flight, dt);
     for (const system of systems) system.update(dt);
     chase.update(flight, city.heights, dt);
+    effects.update(flight, pigeon, city.heights, chase.camera, dt);
     sunset.follow(pigeon.object.position, chase.camera.position);
-    speed.textContent = flight.perched ? 'sedí' : `${Math.round(flight.speed * 3.6)} km/h`;
     renderer.render(scene, chase.camera);
   };
   renderer.setAnimationLoop(frame);
 
   element('loading').hidden = true;
-  element('help').hidden = speed.hidden = false;
-  if (import.meta.env.DEV) Object.assign(window, { holub: { city, renderer, scene, chase, flight: () => flight } });
+  game.open({ renderer, camera: chase.camera, resize, respawn });
+  if (import.meta.env.DEV) Object.assign(window, { holub: { city, renderer, scene, sunset, chase, pigeon, effects, flight: () => flight } });
 }
 
 start().catch((error) => {

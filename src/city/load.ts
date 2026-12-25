@@ -44,7 +44,7 @@ export interface City {
   waterMasks: { near: THREE.Texture; open: THREE.Texture };
 }
 
-export async function loadCity(base: string): Promise<City> {
+export async function loadCity(base: string, progress: (share: number) => void = () => {}): Promise<City> {
   const request = async (file: string) => {
     const response = await fetch(base + file);
     if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
@@ -71,7 +71,7 @@ export async function loadCity(base: string): Promise<City> {
     size, farSize, terrain: terrainPicture(heights), openWater: waterMasks.open, water: waterMasks.near, arches: heights.arches(),
     farWater: waterMask(water, [], farSize.x, farSize.y, 2048),
   }, bundle.grid));
-  await photo.warmUp(width, depth, new THREE.Vector3(...START));
+  await photo.warmUp(width, depth, new THREE.Vector3(...START), progress);
   return { photo, name: info.name, width, depth, buildings: solid(buildingMesh), bridges: solid(bridgeMesh), map, heights, waterMasks };
 }
 
