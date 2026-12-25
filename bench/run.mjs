@@ -1,6 +1,7 @@
 // node bench/run.mjs [name] [key=value for the page ...] [--mbit=50] [--delay=40] [--trace] [--no-build]
 // Flies the scripted flight in a separate headless Chrome with an empty temporary profile and prints one row per run.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir, cpus } from 'node:os';
 import { join } from 'node:path';
@@ -45,9 +46,9 @@ try {
   let result = null, most = 0;
   const until = Date.now() + 180000;
   while (!result && Date.now() < until) {
-    await new Promise((r) => setTimeout(r, 1500));
+    await new Promise((r) => setTimeout(r, 2500));
     // Memory of all processes of this Chrome, in bytes.
-    const list = execFileSync('ps', ['-axo', 'pid=,ppid=,rss='], { encoding: 'utf8' }).trim().split('\n').map((l) => l.trim().split(/\s+/).map(Number));
+    const list = (await promisify(execFile)('ps', ['-axo', 'pid=,ppid=,rss='])).stdout.trim().split('\n').map((l) => l.trim().split(/\s+/).map(Number));
     most = Math.max(most, list.filter(([p, pp]) => p === chrome.pid || pp === chrome.pid).reduce((s, [, , rss]) => s + rss * 1024, 0));
     result = JSON.parse((await call('Runtime.evaluate', { expression: 'window.benchResult ? JSON.stringify(window.benchResult) : "null"' }, sessionId)).result.value);
   }
