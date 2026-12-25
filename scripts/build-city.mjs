@@ -1,5 +1,5 @@
 // Builds public/data from Prague's open data. Run with `npm run data`.
-// Buildings, bridges, terrain, aerial image: IPR Praha (CC BY). Water and points: OpenStreetMap (ODbL).
+// Buildings, bridges, terrain, photographed mesh: IPR Praha (CC BY). Water and points: OpenStreetMap (ODbL).
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import * as Lerc from 'lerc';
@@ -7,7 +7,8 @@ import * as Lerc from 'lerc';
 const AREA = { west: 14.399, south: 50.0795, east: 14.4285, north: 50.0935 };
 const IPR = 'https://services5.arcgis.com/SBTXIEUGWbqzUecw/arcgis/rest/services';
 const TERRAIN = 'https://tiles.arcgis.com/tiles/SBTXIEUGWbqzUecw/arcgis/rest/services/3D_model_terenu_WEL/ImageServer/tile';
-const ORTHO = 'https://gs-pub.praha.eu/imgs/rest/services/ort/letecke_snimkovani/ImageServer/exportImage';
+// Textured mesh of the whole city from oblique photos, summer 2023, IPR Praha (CC BY). The game streams it.
+const PHOTO_MESH = 'https://tiles.arcgis.com/tiles/SBTXIEUGWbqzUecw/arcgis/rest/services/praha2023_merged_WM/SceneServer/layers/0';
 const OVERPASS = 'https://overpass-api.de/api/interpreter';
 const OUT = new URL('../public/data/', import.meta.url);
 const CACHE = new URL('../.cache/', import.meta.url);
@@ -23,13 +24,18 @@ const width = (box.x1 - box.x0) * scale, depth = (box.y1 - box.y0) * scale;
 const localX = (mx) => (mx - cx) * scale;
 const localZ = (my) => (cy - my) * scale; // north is -z
 
+// How far around the playable area water is mapped.
+const SURROUND = 3000;
+const far = { x0: box.x0 - SURROUND / scale, x1: box.x1 + SURROUND / scale, y0: box.y0 - SURROUND / scale, y1: box.y1 + SURROUND / scale };
+const latOf = (my) => (2 * Math.atan(Math.exp(my / R)) - Math.PI / 2) / RAD, lonOf = (mx) => mx / R / RAD;
+
 async function get(url, options = {}) {
   const key = new URL(createHash('sha1').update(url + (options.body ?? '')).digest('hex'), CACHE);
   try { return await readFile(key); } catch { /* not cached yet */ }
   for (let attempt = 1; ; attempt++) {
     try {
       const res = await fetch(url, {
-        ...options, signal: AbortSignal.timeout(60000),
+        ...options, signal: AbortSignal.timeout(200000),
         headers: { 'User-Agent': 'holub-map-prototype/0.1', Accept: '*/*', ...options.headers },
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -178,8 +184,8 @@ async function buildTerrain() {
   return { nx, nz, heights };
 }
 
-const overpass = (query) => getJson(OVERPASS, {
-  method: 'POST', body: `data=${encodeURIComponent(`[out:json][timeout:50];${query}`)}`,
+const overpass = (query, timeout = 50) => getJson(OVERPASS, {
+  method: 'POST', body: `data=${encodeURIComponent(`[out:json][timeout:${timeout}];${query}`)}`,
   headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
 });
 
@@ -201,8 +207,7 @@ function joinRings(ways) {
   return rings;
 }
 
-function clip(ring) {
-  const hx = width / 2, hz = depth / 2;
+function clip(ring, hx = width / 2, hz = depth / 2) {
   const sides = [[0, 1, -hx], [0, -1, -hx], [1, 1, -hz], [1, -1, -hz]];
   let pts = ring;
   for (const [axis, sign, limit] of sides) {
@@ -217,10 +222,11 @@ function clip(ring) {
   return pts;
 }
 
+const toLocal = (p) => [localX(mercX(p.lon)), localZ(mercY(p.lat))];
+const round = (p) => p.map((v) => Math.round(v * 10) / 10);
+
 async function buildMap() {
   const b = `(${AREA.south},${AREA.west},${AREA.north},${AREA.east})`;
-  const toLocal = (p) => [localX(mercX(p.lon)), localZ(mercY(p.lat))];
-  const round = (p) => p.map((v) => Math.round(v * 10) / 10);
   const waterData = await overpass(`(way[natural=water]${b};relation[natural=water]${b};);out geom;`);
   const outer = [], inner = [];
   for (const e of waterData.elements) {
@@ -242,18 +248,33 @@ async function buildMap() {
     else if (t.outdoor_seating === 'yes') points.terraces.push(p);
     else if (t.memorial !== 'plaque' && t.memorial !== 'stolperstein') points.statues.push({ at: p, name: t.name ?? null });
   }
-  return { water: { outer, inner }, points };
+  const weirs = (await overpass(`way[waterway~"^(weir|dam)$"]${b};out geom;`)).elements.map((e) => e.geometry.map(toLocal).map(round));
+  return { water: { outer, inner }, weirs, points };
+}
+
+/** Lakes and rivers around the area, so the photographed water there can be made to shine too. */
+async function buildFarWater() {
+  const b = `(${latOf(far.y0)},${lonOf(far.x0)},${latOf(far.y1)},${lonOf(far.x1)})`;
+  const waterData = await overpass(`(way[natural=water]${b};relation[natural=water]${b};);out geom;`, 180);
+  const water = { outer: [], inner: [] };
+  for (const e of waterData.elements) {
+    const parts = e.type === 'way' ? [['outer', [e.geometry]]] : ['outer', 'inner'].map((role) =>
+      [role, e.members.filter((m) => m.type === 'way' && (m.role || 'outer') === role).map((m) => m.geometry)]);
+    for (const [role, ways] of parts) for (const ring of joinRings(ways)) {
+      const c = clip(ring.slice(0, -1).map(toLocal), width / 2 + SURROUND, depth / 2 + SURROUND);
+      let area = 0;
+      c.forEach((p, i) => { const q = c[(i + 1) % c.length]; area += p[0] * q[1] - q[0] * p[1]; });
+      if (Math.abs(area) > 4000) water[role].push(c.filter((_, i) => c.length < 40 || i % 2 === 0).map((p) => p.map(Math.round)));
+    }
+  }
+  return water;
 }
 
 await mkdir(OUT, { recursive: true });
 await mkdir(CACHE, { recursive: true });
-const imageWidth = 4096, imageHeight = Math.round((imageWidth * depth) / width);
-const ortho = `${ORTHO}?bbox=${box.x0},${box.y0},${box.x1},${box.y1}&bboxSR=3857&imageSR=3857&size=${imageWidth},${imageHeight}&format=jpg&compressionQuality=80&f=image`;
-const [buildings, bridges, terrain, map, image] = await Promise.all([
-  readLayer('Budovy_3D_WSL1'), readLayer('Budovy_3D_WSL2'), buildTerrain(), buildMap(), get(ortho),
+const [buildings, bridges, terrain, map, farWater] = await Promise.all([
+  readLayer('Budovy_3D_WSL1'), readLayer('Budovy_3D_WSL2'), buildTerrain(), buildMap(), buildFarWater(),
 ]);
-if (image[0] !== 0xff || image[1] !== 0xd8) throw new Error('The aerial image is not a JPEG');
-await writeFile(new URL('ortho.jpg', OUT), image);
 
 let yMin = Infinity, yMax = -Infinity;
 for (const h of terrain.heights) { yMin = Math.min(yMin, h); yMax = Math.max(yMax, h); }
@@ -267,7 +288,8 @@ await writeFile(new URL('terrain.bin', OUT), Buffer.from(Uint16Array.from(terrai
 await writeFile(new URL('map.json', OUT), JSON.stringify(map));
 await writeFile(new URL('city.json', OUT), JSON.stringify({
   name: 'Praha', area: AREA, center: { x: cx, y: cy }, scale, width, depth, yMin, yMax,
-  terrain: { file: 'terrain.bin', nx: terrain.nx, nz: terrain.nz }, ortho: 'ortho.jpg', map: 'map.json', meshes,
+  terrain: { file: 'terrain.bin', nx: terrain.nx, nz: terrain.nz }, photo: PHOTO_MESH, map: 'map.json', meshes,
+  around: { margin: SURROUND, water: farWater },
 }, null, 2));
 console.log(`Area ${width.toFixed(0)} x ${depth.toFixed(0)} m, heights ${yMin.toFixed(1)} to ${yMax.toFixed(1)} m`);
 console.log(`Water ${map.water.outer.length} + ${map.water.inner.length} islands,`, Object.entries(map.points).map(([k, v]) => `${k} ${v.length}`).join(', '));

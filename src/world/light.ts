@@ -1,22 +1,19 @@
 import * as THREE from 'three';
+import { SHADOW_LAYER } from '../city/photo/photo-mesh.ts';
+import { SUN, installAtmosphere } from './atmosphere.ts';
 import { createSky } from './sky.ts';
 
-/** Midsummer sunset over Prague Castle: compass bearing and height above the horizon. */
-const BEARING = 288, ELEVATION = 9;
 const SHADOW_REACH = 260;
 
 export class Sunset {
-  readonly direction: THREE.Vector3;
+  readonly direction = SUN;
   private readonly sun = new THREE.DirectionalLight(0xffb173, 5.2);
   private readonly sky: THREE.Mesh;
 
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
-    const bearing = THREE.MathUtils.degToRad(BEARING), elevation = THREE.MathUtils.degToRad(ELEVATION);
-    this.direction = new THREE.Vector3(
-      Math.sin(bearing) * Math.cos(elevation), Math.sin(elevation), -Math.cos(bearing) * Math.cos(elevation),
-    );
-
-    this.sky = createSky(this.direction);
+    installAtmosphere();
+    renderer.toneMapping = THREE.CustomToneMapping;
+    this.sky = createSky();
 
     // The same sky lights the city and shows up in the river and windows.
     const pmrem = new THREE.PMREMGenerator(renderer), skyScene = new THREE.Scene();
@@ -25,14 +22,15 @@ export class Sunset {
     scene.environmentIntensity = 0.8;
     pmrem.dispose();
 
-    scene.add(this.sky, this.sun, this.sun.target, new THREE.HemisphereLight(0x9fb0d8, 0x6b4a3a, 0.9));
-    scene.fog = new THREE.Fog(0xc9744a, 350, 3600);
+    scene.add(this.sky, this.sun, this.sun.target, new THREE.HemisphereLight(0xa9acc4, 0x6b4a3a, 0.9));
+    scene.fog = new THREE.Fog(0xc9744a); // switches the haze on; atmosphere.ts decides how it looks
 
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.6;
     const camera = this.sun.shadow.camera;
+    camera.layers.enable(SHADOW_LAYER);
     camera.left = camera.bottom = -SHADOW_REACH; camera.right = camera.top = SHADOW_REACH;
     camera.near = 1; camera.far = 1600;
   }
