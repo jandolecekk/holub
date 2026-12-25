@@ -8,7 +8,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--dark); color: var(--light); font: 400 1.0625rem/1.45 var(--text); }
 [hidden] { display: none !important; }
-#view { display: block; width: 100vw; height: 100vh; }
+/* Not just 100vh: on a phone that is taller than the picture we draw, while the browser shows its bars. */
+#view { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 :focus-visible, html[data-input=pad] :focus { outline: 2px solid var(--sun); outline-offset: 4px; }
 
