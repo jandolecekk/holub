@@ -1,28 +1,28 @@
 /** Draws the front page. The same code makes the page on screen and the saved image. */
-import { points } from '../game/czech.ts';
-import { MOTTO, PAPER, type FrontPage } from '../game/newspaper.ts';
+import type { Frame, FrontPage } from '../game/newspaper.ts';
 
-export interface Edition { page: FrontPage; photo: HTMLCanvasElement; score: number; record: boolean; date: Date }
+export interface Edition { page: FrontPage; frame: Frame; photo: HTMLCanvasElement; score: number; record: boolean; date: Date }
 
 export const WIDE = 760;
 const PAPER_COLOR = '#d9d6cc', INK = '#1c1a1d', DROPPING = '#f1f3ea';
-const CREDIT = 'Snímek ze hry Holub nad Prahou. Datový podklad © IPR Praha, CC BY 4.0, upraveno. Mapa © přispěvatelé OpenStreetMap.';
 const TITLE = '"Bodoni 72", Didot, "Bodoni MT", "Noto Serif Display", Georgia, serif';
 const TEXT = '"Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif';
 
-export function drawPaper(canvas: HTMLCanvasElement, edition: Edition, width: number, scale: number): void {
+/** `zoom` enlarges the page for bigger text; the layout gets narrower instead. */
+export function drawPaper(canvas: HTMLCanvasElement, edition: Edition, width: number, scale: number, zoom = 1): void {
   const context = canvas.getContext('2d')!;
   // Two passes: the first one only measures the height.
   const height = Math.ceil(layout(context, edition, width));
+  scale *= zoom;
   canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
-  canvas.style.width = `${width}px`; canvas.style.height = `${height}px`;
+  canvas.style.width = `${width * zoom}px`; canvas.style.height = `${height * zoom}px`;
   context.scale(scale, scale);
   context.fillStyle = PAPER_COLOR;
   context.fillRect(0, 0, width, height);
   layout(context, edition, width);
 }
 
-function layout(c: CanvasRenderingContext2D, { page, photo, score, record, date }: Edition, width: number): number {
+function layout(c: CanvasRenderingContext2D, { page, frame, photo, score, record, date }: Edition, width: number): number {
   const wide = width >= WIDE, margin = wide ? 36 : 16, inner = width - margin * 2;
   const line = (y: number, thick = 1) => { c.fillStyle = INK; c.fillRect(margin, y, inner, thick); };
   const write = (text: string, x: number, y: number, font: string, max: number, leading: number, align: CanvasTextAlign = 'left') => {
@@ -33,17 +33,17 @@ function layout(c: CanvasRenderingContext2D, { page, photo, score, record, date 
   };
 
   let y = margin * 0.7;
-  const size = fit(c, PAPER, inner, wide ? 104 : 60, `700 %px ${TITLE}`);
-  y = write(PAPER, margin, y, `700 ${size}px ${TITLE}`, inner + 20, size * 1.05, 'left') + size * 0.12;
-  if (wide) splat(c, width - margin - 62, 62, 52);
+  const size = fit(c, frame.paper, inner, wide ? 104 : 60, `700 %px ${TITLE}`);
+  y = write(frame.paper, margin, y, `700 ${size}px ${TITLE}`, inner + 20, size * 1.05, 'left') + size * 0.12;
+  if (wide && c.measureText(frame.paper).width < inner - 110) splat(c, width - margin - 62, 62, 52);
   line(y); y += 5;
-  const day = date.toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const day = date.toLocaleDateString(frame.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const small = `500 ${wide ? 14 : 12}px ${TEXT}`;
   if (wide) {
-    write(`Praha, ${day}`, margin, y, small, inner, 18);
-    write(MOTTO, margin, y, small, inner, 18, 'center');
-    y = write('Cena: jeden rohlík', margin, y, small, inner, 18, 'right') + 4;
-  } else y = write(`Praha, ${day}. Cena: jeden rohlík`, margin, y, small, inner, 16) + 4;
+    write(`${frame.city}, ${day}`, margin, y, small, inner, 18);
+    write(frame.motto, margin, y, small, inner, 18, 'center');
+    y = write(frame.price, margin, y, small, inner, 18, 'right') + 4;
+  } else y = write(`${frame.city}, ${day}. ${frame.price}`, margin, y, small, inner, 16) + 4;
   line(y, 3); y += wide ? 16 : 12;
 
   const big = wide ? 50 : 31;
@@ -63,19 +63,19 @@ function layout(c: CanvasRenderingContext2D, { page, photo, score, record, date 
   const box = wide ? pictureWidth : inner;
   c.fillStyle = INK; c.fillRect(margin, under, box, 2);
   c.textAlign = 'left';
-  c.font = `500 15px ${TEXT}`; c.fillText(record ? 'Škoda dnes večer, nový rekord' : 'Škoda dnes večer', margin, under + 23);
-  c.font = `700 38px ${TITLE}`; c.fillText(points(score), margin, under + 60);
+  c.font = `500 15px ${TEXT}`; c.fillText(record ? frame.damageRecord : frame.damage, margin, under + 23);
+  c.font = `700 38px ${TITLE}`; c.fillText(frame.points(score), margin, under + 60);
   c.fillRect(margin, under + 73, box, 1);
   under += 74 + 12;
 
   const half = (box - 20) / 2;
-  const weather = write(page.weather, margin, write('Počasí', margin, under, `700 18px ${TITLE}`, half, 22), body, half, leading);
+  const weather = write(page.weather, margin, write(frame.weather, margin, under, `700 18px ${TITLE}`, half, 22), body, half, leading);
   const right = margin + half + 20;
-  const advert = write('Druhé mytí auta za polovinu. Víme proč.', right, write('Myčka U Holubníku', right, under, `700 18px ${TITLE}`, half, 22), body, half, leading);
+  const advert = write(frame.adText, right, write(frame.adTitle, right, under, `700 18px ${TITLE}`, half, 22), body, half, leading);
   // The picture may be shared without the game, so it carries the credit itself.
   const foot = Math.max(text, weather, advert) + 12;
   line(foot);
-  return write(CREDIT, margin, foot + 5, `400 11px ${TEXT}`, inner, 14) + margin * 0.5;
+  return write(frame.credit, margin, foot + 5, `400 11px ${TEXT}`, inner, 14) + margin * 0.5;
 }
 
 function wrap(c: CanvasRenderingContext2D, text: string, max: number): string[] {

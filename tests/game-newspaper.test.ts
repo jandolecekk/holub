@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { list, number, points } from '../src/game/czech.ts';
 import type { TargetKind } from '../src/game/events.ts';
 import { writeFrontPage } from '../src/game/newspaper.ts';
+import { writeEnglishPage } from '../src/game/newspaper-en.ts';
 import { Round } from '../src/game/round.ts';
 
 const play = (...hits: [TargetKind, string?][]) => {
@@ -38,4 +39,13 @@ test('has a story for a round without hits', () => {
 test('formats numbers and lists', () => {
   assert.equal(number(1234567), '1\u00a0234\u00a0567'); assert.equal(points(3), '3\u00a0body');
   assert.equal(list(['a', 'b', 'c']), 'a, b a c'); assert.equal(list(['a']), 'a');
+});
+
+test('the English edition tells the same facts', () => {
+  const text = (round: Round) => Object.values(writeEnglishPage(round)).flat().join(' ');
+  assert.match(text(play(['tourist'], ['tourist'], ['car'])), /hit one freshly washed car and two tourists\./);
+  assert.match(writeEnglishPage(play(['statue', 'Bruncvík'])).headline, /“Bruncvík”/);
+  assert.match(writeEnglishPage(play(['tram', 'tramvaj 22'])).caption, /^Tram 22 moments after a hit from 30 m\./);
+  assert.doesNotMatch(text(play(['car', 'čerstvě umyté auto'])), /[ěščřžýů]|tourist|statue|wedding|tram/i);
+  assert.match(text(new Round()), /does nothing/);
 });
